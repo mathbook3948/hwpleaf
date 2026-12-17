@@ -63,11 +63,7 @@ pub fn to_markdown(bytes: &[u8]) -> Result<String, Error> {
 /// [`ErrorKind::LimitExceeded`] once it passes their [`Limits`].
 pub fn to_markdown_with(bytes: &[u8], options: &Options) -> Result<String, Error> {
     if cfb::is_compound(bytes) {
-        let mut budget = Budget::new(&options.limits);
-        let source = hwp5::read(bytes, &options.limits, &mut budget)?;
-        let document = convert::convert(&source, &mut budget)?;
-        drop(source);
-        return markdown::render(&document, &mut budget);
+        return render(bytes, options, hwp5::read);
     }
     if bytes.starts_with(HWP_3) {
         return Err(Error::new(
@@ -76,16 +72,24 @@ pub fn to_markdown_with(bytes: &[u8], options: &Options) -> Result<String, Error
         ));
     }
     if bytes.starts_with(&ZIP) {
-        let mut budget = Budget::new(&options.limits);
-        let source = hwpx::read(bytes, &options.limits, &mut budget)?;
-        let document = convert::convert(&source, &mut budget)?;
-        drop(source);
-        return markdown::render(&document, &mut budget);
+        return render(bytes, options, hwpx::read);
     }
     Err(Error::new(
         ErrorKind::NotHwp,
         "the bytes are neither an HWP 5.0 compound file nor an HWPX archive",
     ))
+}
+
+fn render(
+    bytes: &[u8],
+    options: &Options,
+    read: fn(&[u8], &Limits, &mut Budget) -> Result<source::Document, Error>,
+) -> Result<String, Error> {
+    let mut budget = Budget::new(&options.limits);
+    let source = read(bytes, &options.limits, &mut budget)?;
+    let document = convert::convert(&source, &mut budget)?;
+    drop(source);
+    markdown::render(&document, &mut budget)
 }
 
 #[cfg(test)]

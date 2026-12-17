@@ -1,6 +1,4 @@
-use crate::budget::Budget;
 use crate::model::Inline;
-use crate::source;
 
 const PREFIXES: [&str; 5] = [
     "\u{CC28}\u{B840} \u{AC1C}\u{C694}",
@@ -11,22 +9,7 @@ const PREFIXES: [&str; 5] = [
 ];
 const MAX_LEVEL: u8 = 9;
 
-pub(super) fn levels(document: &source::Document, budget: &mut Budget) -> Vec<Option<u8>> {
-    let count = document.styles.len();
-    if !budget.bytes(count.saturating_mul(size_of::<Option<u8>>())) {
-        return Vec::new();
-    }
-    document
-        .styles
-        .iter()
-        .map(|style| {
-            crate::work::add(style.name.len().saturating_add(style.english_name.len()));
-            level(&style.name).or_else(|| level(&style.english_name))
-        })
-        .collect()
-}
-
-fn level(name: &str) -> Option<u8> {
+pub(super) fn level(name: &str) -> Option<u8> {
     let lower = name.trim().to_lowercase();
     let rest = PREFIXES
         .iter()

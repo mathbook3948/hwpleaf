@@ -34,8 +34,8 @@ pub(crate) fn convert(
     budget: &mut Budget,
 ) -> Result<model::Document, Error> {
     let links = links::Links::build(document, budget);
-    let style_levels = style_levels(document, budget);
-    let toc_levels = toc::levels(document, budget);
+    let style_levels = levels_by_style(document, budget, outline_level);
+    let toc_levels = levels_by_style(document, budget, toc::level);
     let mut converter = Converter {
         source: document,
         budget,
@@ -603,9 +603,13 @@ fn outline_level(name: &str) -> Option<usize> {
     (1..=10).contains(&level).then_some(level)
 }
 
-fn style_levels(document: &source::Document, budget: &mut Budget) -> Vec<Option<usize>> {
+fn levels_by_style<T>(
+    document: &source::Document,
+    budget: &mut Budget,
+    level: fn(&str) -> Option<T>,
+) -> Vec<Option<T>> {
     let count = document.styles.len();
-    if !budget.bytes(count.saturating_mul(size_of::<Option<usize>>())) {
+    if !budget.bytes(count.saturating_mul(size_of::<Option<T>>())) {
         return Vec::new();
     }
     document
@@ -613,7 +617,7 @@ fn style_levels(document: &source::Document, budget: &mut Budget) -> Vec<Option<
         .iter()
         .map(|style| {
             crate::work::add(style.name.len().saturating_add(style.english_name.len()));
-            outline_level(&style.name).or_else(|| outline_level(&style.english_name))
+            level(&style.name).or_else(|| level(&style.english_name))
         })
         .collect()
 }

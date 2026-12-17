@@ -1,6 +1,11 @@
 use super::*;
 use crate::model::Cell;
+use crate::model::Inline;
+use crate::model::Pages;
 use crate::model::Row;
+use crate::model::RunningKind;
+use crate::model::Table;
+use crate::model::TextStyle;
 use crate::model::Vertical;
 
 fn text(text: &str) -> Inline {

@@ -200,13 +200,7 @@ fn number_format(code: u32) -> NumberFormat {
 fn numbering(fields: &mut Fields<'_>) -> Numbering {
     let mut levels = Vec::new();
     for _ in 0..NUMBERING_LEVELS {
-        let attributes = fields.u32();
-        fields.skip(HEAD_SIZE - 4);
-        levels.push(NumberLevel {
-            format: fields.counted_utf16(),
-            number: number_format((attributes >> 5) & 0xF),
-            start: 1,
-        });
+        levels.push(number_level(fields));
     }
     let start = u32::from(fields.u16());
     for level in &mut levels {
@@ -219,19 +213,23 @@ fn numbering(fields: &mut Fields<'_>) -> Numbering {
         if fields.left() < HEAD_SIZE + 2 {
             break;
         }
-        let attributes = fields.u32();
-        fields.skip(HEAD_SIZE - 4);
-        levels.push(NumberLevel {
-            format: fields.counted_utf16(),
-            number: number_format((attributes >> 5) & 0xF),
-            start: 1,
-        });
+        levels.push(number_level(fields));
     }
     for level in levels.iter_mut().skip(NUMBERING_LEVELS) {
         let start = fields.u32();
         level.start = if start == 0 { 1 } else { start };
     }
     Numbering { levels }
+}
+
+fn number_level(fields: &mut Fields<'_>) -> NumberLevel {
+    let attributes = fields.u32();
+    fields.skip(HEAD_SIZE - 4);
+    NumberLevel {
+        format: fields.counted_utf16(),
+        number: number_format((attributes >> 5) & 0xF),
+        start: 1,
+    }
 }
 
 fn bullet(fields: &mut Fields<'_>) -> Bullet {

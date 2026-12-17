@@ -273,12 +273,7 @@ impl<'a> Reader<'_, 'a> {
     }
 
     fn push(&mut self, out: &mut Vec<Inline>, inline: Inline) {
-        let heap = match &inline {
-            Inline::Text { text, .. } => text.capacity(),
-            Inline::Control(control) => size_of::<Control>().saturating_add(control.heap()),
-            Inline::LineBreak | Inline::Tab => 0,
-        };
-        if self.budget.node::<Inline>(heap) {
+        if self.budget.node::<Inline>(inline.heap()) {
             out.push(inline);
         }
     }

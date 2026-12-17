@@ -1,0 +1,310 @@
+use std::mem;
+
+use crate::budget::Budget;
+use crate::covering::Covering;
+use crate::model::Block;
+use crate::model::Cell;
+use crate::model::Marker;
+use crate::model::Paragraph;
+use crate::model::Role;
+use crate::model::Table;
+
+use super::COPIES;
+use super::Context;
+use super::Mode;
+use super::cell_list::CellList;
+use super::inline::escape;
+use super::inline::inline_text;
+use super::labelled;
+
+const MAX_GRID_COLUMNS: usize = 1024;
+
+const MAX_COLUMNS: usize = 64;
+
+const MAX_LABEL_CHARS: usize = 64;
+
+struct Placement {
+    row: usize,
+    column: usize,
+    content: usize,
+    origin: bool,
+}
+
+struct Content {
+    text: String,
+    label: bool,
+}
+
+fn placements(table: &Table, budget: &mut Budget) -> (Vec<Placement>, Vec<Content>) {
+    let mut placements = Vec::new();
+    let mut contents = Vec::new();
+    let mut below: Vec<Option<(usize, usize)>> = Vec::new();
+    for (row, cells) in table.rows.iter().enumerate() {
+        crate::work::add(below.len().saturating_add(1));
+        let occupied: Vec<bool> = below.iter().map(Option::is_some).collect();
+        let mut previous = None;
+        for (column, slot) in below.iter_mut().enumerate() {
+            let owner = slot.map(|(owner, _)| owner);
+            if let Some(content) = owner.filter(|owner| previous != Some(*owner)) {
+                if !budget.node::<Placement>(0) {
+                    return (placements, contents);
+                }
+                placements.push(Placement {
+                    row,
+                    column,
+                    content,
+                    origin: false,
+                });
+            }
+            previous = owner;
+            *slot = slot.and_then(|(owner, left)| {
+                left.checked_sub(1)
+                    .filter(|left| *left > 0)
+                    .map(|left| (owner, left))
+            });
+        }
+        while below.last().is_some_and(Option::is_none) {
+            below.pop();
+        }
+        let mut column = 0usize;
+        for cell in &cells.cells {
+            while occupied.get(column).copied().unwrap_or(false) {
+                column = column.saturating_add(1);
+            }
+            if column >= MAX_GRID_COLUMNS {
+                break;
+            }
+            let owner = contents.len();
+            let text = cell_text(cell);
+            if !budget.node::<Content>(text.len().saturating_mul(COPIES))
+                || !budget.node::<Placement>(0)
+            {
+                return (placements, contents);
+            }
+            contents.push(Content {
+                label: is_label(cell, &text),
+                text,
+            });
+            placements.push(Placement {
+                row,
+                column,
+                content: owner,
+                origin: true,
+            });
+            let end = column.saturating_add(span(cell)).min(MAX_GRID_COLUMNS);
+            let left = row_span(cell).saturating_sub(1);
+            if left > 0 {
+                if below.len() < end {
+                    below.resize(end, None);
+                }
+                for slot in below.iter_mut().take(end).skip(column) {
+                    if slot.is_none() {
+                        *slot = Some((owner, left));
+                    }
+                }
+            }
+            column = end;
+        }
+    }
+    placements.sort_by_key(|placement| (placement.row, placement.column));
+    (placements, contents)
+}
+
+struct Grid {
+    rows: Vec<Vec<String>>,
+    columns: usize,
+}
+
+impl Grid {
+    fn of(table: &Table, budget: &mut Budget) -> Self {
+        let (placements, mut contents) = placements(table, budget);
+        let mut starts: Vec<usize> = placements
+            .iter()
+            .filter(|placement| placement.origin)
+            .map(|placement| placement.column)
+            .collect();
+        starts.sort_unstable();
+        starts.dedup();
+        let compact = |column: usize| {
+            starts
+                .partition_point(|start| *start <= column)
+                .saturating_sub(1)
+                .min(MAX_COLUMNS - 1)
+        };
+        let mut rows: Vec<Vec<String>> = vec![Vec::new(); table.rows.len()];
+        for placement in &placements {
+            let Some(content) = contents.get_mut(placement.content) else {
+                continue;
+            };
+            if content.text.is_empty() || !(placement.origin || content.label) {
+                continue;
+            }
+            let Some(slots) = rows.get_mut(placement.row) else {
+                continue;
+            };
+            let index = compact(placement.column);
+            if slots.len() <= index {
+                let added = index.saturating_add(1).saturating_sub(slots.len());
+                if !budget.bytes(added.saturating_mul(size_of::<String>())) {
+                    break;
+                }
+                slots.resize(index + 1, String::new());
+            }
+            if !budget.bytes(content.text.len().saturating_add(4)) {
+                break;
+            }
+            if let Some(slot) = slots.get_mut(index) {
+                if !slot.is_empty() {
+                    slot.push_str("<br>");
+                    slot.push_str(&content.text);
+                } else if content.label {
+                    slot.push_str(&content.text);
+                } else {
+                    *slot = mem::take(&mut content.text);
+                }
+            }
+        }
+        Self {
+            rows,
+            columns: starts.len().min(MAX_COLUMNS),
+        }
+    }
+}
+
+pub(super) fn render_table(table: &Table, budget: &mut Budget) -> String {
+    let grid = Grid::of(table, budget);
+    if grid.columns == 0 {
+        return String::new();
+    }
+    let mut lines = Vec::new();
+    for (index, row) in grid.rows.iter().enumerate() {
+        let mut cells: Vec<&str> = row.iter().map(String::as_str).collect();
+        if index == 0 {
+            cells.resize(grid.columns, "");
+        } else if cells.is_empty() {
+            cells.push("");
+        }
+        lines.push(format!("| {} |", cells.join(" | ")));
+        if index == 0 {
+            lines.push(format!("| {} |", vec!["---"; grid.columns].join(" | ")));
+        }
+    }
+    lines.join("\n")
+}
+
+fn span(cell: &Cell) -> usize {
+    usize::try_from(cell.columns)
+        .unwrap_or(MAX_GRID_COLUMNS)
+        .clamp(1, MAX_GRID_COLUMNS)
+}
+
+fn is_label(cell: &Cell, text: &str) -> bool {
+    !text.contains("<br>")
+        && text.chars().count() <= MAX_LABEL_CHARS
+        && !cell.blocks.iter().any(|block| {
+            matches!(
+                block,
+                Block::Table(_)
+                    | Block::Paragraph(Paragraph {
+                        role: Role::ListItem { .. },
+                        ..
+                    })
+            )
+        })
+}
+
+fn row_span(cell: &Cell) -> usize {
+    usize::try_from(cell.rows).unwrap_or(usize::MAX).max(1)
+}
+
+fn cell_text(cell: &Cell) -> String {
+    let context = Context {
+        mode: Mode::Cell,
+        indent: 0,
+        in_link: false,
+        covering: Covering::default(),
+    };
+    let mut out = String::new();
+    let mut list = CellList::default();
+    let mut after_list = false;
+    for block in &cell.blocks {
+        let part = match block {
+            Block::Paragraph(paragraph) => match &paragraph.role {
+                Role::ListItem { depth, marker } => {
+                    let text = inline_text(&paragraph.inlines, context, false);
+                    if text.is_empty() {
+                        continue;
+                    }
+                    match marker {
+                        Marker::Number(number) => list.push(*depth, Some(*number), &text),
+                        Marker::Label(label) if !label.is_empty() => {
+                            let label = escape(label, true, false);
+                            list.push(*depth, None, &format!("{label} {text}"));
+                        }
+                        Marker::Bullet | Marker::Label(_) => list.push(*depth, None, &text),
+                    }
+                    continue;
+                }
+                Role::Body | Role::Heading { .. } => labelled(
+                    &paragraph.role,
+                    inline_text(&paragraph.inlines, context, false),
+                    true,
+                ),
+            },
+            Block::Table(table) => nested_table_html(table),
+            Block::PageBreak | Block::Running { .. } | Block::Hide { .. } => continue,
+        };
+        if part.is_empty() {
+            continue;
+        }
+        if !list.is_empty() {
+            out.push_str(&mem::take(&mut list).finish());
+            after_list = true;
+        }
+        if out.is_empty() {
+            out = part;
+        } else {
+            if !after_list {
+                out.push_str("<br>");
+            }
+            out.push_str(&part);
+        }
+        after_list = false;
+    }
+    if !list.is_empty() {
+        out.push_str(&list.finish());
+    }
+    out
+}
+
+fn nested_table_html(table: &Table) -> String {
+    let mut html = String::from("<table>");
+    let mut has_text = false;
+    for (index, row) in table.rows.iter().enumerate() {
+        let tag = if index == 0 { "th" } else { "td" };
+        let rows_left = table.rows.len().saturating_sub(index);
+        html.push_str("<tr>");
+        for cell in &row.cells {
+            let text = cell_text(cell);
+            has_text |= !text.is_empty();
+            html.push('<');
+            html.push_str(tag);
+            let columns = span(cell);
+            if columns > 1 {
+                html.push_str(&format!(" colspan=\"{columns}\""));
+            }
+            let rows = row_span(cell).min(rows_left);
+            if rows > 1 {
+                html.push_str(&format!(" rowspan=\"{rows}\""));
+            }
+            html.push('>');
+            html.push_str(&text);
+            html.push_str("</");
+            html.push_str(tag);
+            html.push('>');
+        }
+        html.push_str("</tr>");
+    }
+    html.push_str("</table>");
+    if has_text { html } else { String::new() }
+}
