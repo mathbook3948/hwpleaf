@@ -1,0 +1,456 @@
+/// A document as Hancom's model holds it, whichever file format it was read from.
+///
+/// Shapes, styles, numberings, bullets, and binary items are referred to by index, and nothing
+/// here is Markdown: the conversion decides what a heading, a list, or a link is.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Document {
+    /// The names of the fonts for Hangul text, which a character shape refers to by index.
+    pub(crate) faces: Vec<String>,
+    /// The character shapes, which a run of text refers to by index.
+    pub(crate) char_shapes: Vec<CharShape>,
+    /// The paragraph shapes, which a paragraph refers to by index.
+    pub(crate) para_shapes: Vec<ParaShape>,
+    /// The styles, which a paragraph refers to by index.
+    pub(crate) styles: Vec<Style>,
+    /// The numberings that numbered paragraphs and outline headings count with.
+    pub(crate) numberings: Vec<Numbering>,
+    /// The bullets that bulleted paragraphs use.
+    pub(crate) bullets: Vec<Bullet>,
+    /// The binary items, such as the data of pictures.
+    pub(crate) bin_items: Vec<BinItem>,
+    /// The sections in reading order.
+    pub(crate) sections: Vec<Section>,
+}
+
+/// How a run of text looks.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CharShape {
+    /// Bold.
+    pub(crate) bold: bool,
+    /// Italic.
+    pub(crate) italic: bool,
+    /// Underlined below the text.
+    pub(crate) underline: bool,
+    /// Struck through.
+    pub(crate) strike: bool,
+    /// Raised or lowered.
+    pub(crate) vertical: Baseline,
+    /// The index of the font for Hangul text in [`Document::faces`], if the file names one.
+    pub(crate) face: Option<usize>,
+}
+
+/// Where text sits relative to its baseline.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Baseline {
+    /// On the baseline.
+    #[default]
+    Normal,
+    /// Raised.
+    Superscript,
+    /// Lowered.
+    Subscript,
+}
+
+/// How a paragraph is laid out and what role its shape gives it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ParaShape {
+    /// What the shape makes of its paragraphs.
+    pub(crate) heading: Heading,
+    /// Whether a paragraph of this shape starts a page.
+    pub(crate) page_break_before: bool,
+}
+
+/// What a paragraph shape makes of its paragraphs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Heading {
+    /// Nothing: body text.
+    #[default]
+    None,
+    /// An outline paragraph at a level from 0, counted by the section's outline numbering.
+    Outline {
+        /// The level, from 0.
+        level: u8,
+    },
+    /// A numbered paragraph.
+    Number {
+        /// The index of its numbering, if it names one that exists.
+        numbering: Option<usize>,
+        /// The level, from 0.
+        level: u8,
+    },
+    /// A bulleted paragraph.
+    Bullet {
+        /// The index of its bullet, if it names one that exists.
+        bullet: Option<usize>,
+        /// The level, from 0.
+        level: u8,
+    },
+}
+
+/// A named combination of a paragraph shape and a character shape.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Style {
+    /// Its name in the language of the program that saved the file.
+    pub(crate) name: String,
+    /// Its English name.
+    pub(crate) english_name: String,
+    /// The index of its paragraph shape.
+    pub(crate) para_shape: Option<usize>,
+    /// The index of its character shape.
+    pub(crate) char_shape: Option<usize>,
+}
+
+/// The way a numbering writes a number.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum NumberFormat {
+    /// `1, 2, 3`.
+    #[default]
+    Digit,
+    /// Circled digits.
+    CircledDigit,
+    /// `I, II, III`.
+    UpperRoman,
+    /// `i, ii, iii`.
+    LowerRoman,
+    /// `A, B, C`.
+    UpperLatin,
+    /// `a, b, c`.
+    LowerLatin,
+    /// Circled `A, B, C`.
+    CircledUpperLatin,
+    /// Circled `a, b, c`.
+    CircledLowerLatin,
+    /// Hangul syllables in the order of the alphabet.
+    HangulSyllable,
+    /// Circled Hangul syllables.
+    CircledHangulSyllable,
+    /// Hangul consonants in the order of the alphabet.
+    HangulJamo,
+    /// Circled Hangul consonants.
+    CircledHangulJamo,
+    /// Hangul numerals.
+    HangulNumeral,
+    /// Chinese numerals.
+    Ideograph,
+    /// Circled Chinese numerals.
+    CircledIdeograph,
+}
+
+/// One level of a [`Numbering`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct NumberLevel {
+    /// The text of the label, where `^1` to `^7` stand for the numbers of the levels and the
+    /// capital `^N` for the number of the level itself.
+    pub(crate) format: String,
+    /// How the level writes its number.
+    pub(crate) number: NumberFormat,
+    /// The number the level starts at.
+    pub(crate) start: u32,
+}
+
+/// A way of numbering paragraphs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Numbering {
+    /// The levels from the top.
+    pub(crate) levels: Vec<NumberLevel>,
+}
+
+/// A bullet that marks paragraphs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Bullet {
+    /// The character of the bullet.
+    pub(crate) character: char,
+}
+
+/// A binary item, as the file holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum BinItem {
+    /// A file outside the document, by its path.
+    Link {
+        /// The path.
+        path: String,
+    },
+    /// Data inside the document, with the extension of its file type.
+    Embedding {
+        /// The id the file stores it under.
+        id: u32,
+        /// The extension, without the dot.
+        extension: String,
+    },
+    /// An OLE storage inside the document.
+    Storage {
+        /// The id the file stores it under.
+        id: u32,
+    },
+}
+
+/// A section of the body.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Section {
+    /// The paragraphs in reading order.
+    pub(crate) paragraphs: Vec<Paragraph>,
+    /// The index of the numbering that outline paragraphs count with.
+    pub(crate) outline_numbering: Option<usize>,
+    /// The number of the section's first page, when it sets one.
+    pub(crate) page_start: Option<u32>,
+}
+
+/// A paragraph.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Paragraph {
+    /// The index of its paragraph shape.
+    pub(crate) para_shape: usize,
+    /// The index of its style.
+    pub(crate) style: usize,
+    /// Whether the paragraph starts a page.
+    pub(crate) page_break: bool,
+    /// Whether the paragraph starts a column.
+    pub(crate) column_break: bool,
+    /// Whether the first line of the paragraph is the first line of a page, as the program that
+    /// saved the file laid the page out.
+    pub(crate) starts_page: bool,
+    /// Its content in reading order.
+    pub(crate) content: Vec<Inline>,
+}
+
+/// A piece of the content of a paragraph.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Inline {
+    /// A run of text in one character shape.
+    Text {
+        /// The text.
+        text: String,
+        /// The index of the character shape.
+        char_shape: usize,
+    },
+    /// A line break inside the paragraph.
+    LineBreak,
+    /// A tab.
+    Tab,
+    /// An object anchored at this point.
+    Control(Box<Control>),
+}
+
+/// An object anchored in a paragraph.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Control {
+    /// A table.
+    Table(Table),
+    /// A drawing object, picture, or group.
+    Shape(Shape),
+    /// An equation, as its Hancom script.
+    Equation {
+        /// The script.
+        script: String,
+        /// The alternative text, or empty.
+        description: String,
+        /// Its caption.
+        caption: Caption,
+    },
+    /// A footnote or an endnote.
+    Note {
+        /// Which of the two.
+        kind: NoteKind,
+        /// Its content.
+        paragraphs: Vec<Paragraph>,
+    },
+    /// A header or a footer.
+    HeaderFooter {
+        /// Which of the two.
+        kind: HeaderFooterKind,
+        /// Its content.
+        paragraphs: Vec<Paragraph>,
+    },
+    /// The start of a field, whose content runs to the matching [`Control::FieldEnd`].
+    FieldBegin(Field),
+    /// The end of the innermost open field.
+    FieldEnd,
+    /// A bookmark.
+    Bookmark(String),
+    /// A number that the program counts, such as the number of a footnote.
+    AutoNumber {
+        /// What it counts.
+        kind: AutoNumberKind,
+        /// The number it showed when the file was saved.
+        number: u32,
+    },
+    /// Text with a reading guide beside it, such as furigana.
+    Ruby {
+        /// The text the guide annotates.
+        base: String,
+        /// The guide.
+        reading: String,
+    },
+    /// Characters laid over one another in a single cell, as the text of the characters.
+    Overlap(String),
+    /// A hidden comment.
+    Hidden {
+        /// Its content.
+        paragraphs: Vec<Paragraph>,
+    },
+}
+
+impl Control {
+    /// The bytes of the strings this control owns, not counting the paragraphs inside it, which
+    /// are counted where they are made.
+    pub(crate) fn heap(&self) -> usize {
+        match self {
+            Self::Shape(shape) => shape.description.capacity(),
+            Self::Equation {
+                script,
+                description,
+                ..
+            } => script.capacity().saturating_add(description.capacity()),
+            Self::Bookmark(name) | Self::Overlap(name) => name.capacity(),
+            Self::Ruby { base, reading } => base.capacity().saturating_add(reading.capacity()),
+            Self::FieldBegin(field) => match &field.kind {
+                FieldKind::Hyperlink { target } => target.capacity(),
+                FieldKind::Other(code) => code.capacity(),
+                FieldKind::ClickHere => 0,
+            },
+            Self::Table(_)
+            | Self::Note { .. }
+            | Self::HeaderFooter { .. }
+            | Self::FieldEnd
+            | Self::AutoNumber { .. }
+            | Self::Hidden { .. } => 0,
+        }
+    }
+}
+
+/// Footnote or endnote.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NoteKind {
+    /// A note at the foot of a page.
+    Footnote,
+    /// A note at the end of the document or section.
+    Endnote,
+}
+
+/// Header or footer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HeaderFooterKind {
+    /// At the top of pages.
+    Header,
+    /// At the bottom of pages.
+    Footer,
+}
+
+/// What an automatic number counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AutoNumberKind {
+    /// Pages.
+    Page,
+    /// Footnotes.
+    Footnote,
+    /// Endnotes.
+    Endnote,
+    /// Figures.
+    Figure,
+    /// Tables.
+    Table,
+    /// Equations.
+    Equation,
+    /// Anything else.
+    Other,
+}
+
+/// A field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Field {
+    /// What kind of field.
+    pub(crate) kind: FieldKind,
+}
+
+/// What a field is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum FieldKind {
+    /// A link to a web address, a file, or a bookmark (the target starts with `#`).
+    Hyperlink {
+        /// Where the link goes.
+        target: String,
+    },
+    /// A place to fill in text.
+    ClickHere,
+    /// Any other field, by its four-letter code.
+    Other(String),
+}
+
+/// A table.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Table {
+    /// The number of rows.
+    pub(crate) rows: u32,
+    /// The number of columns.
+    pub(crate) cols: u32,
+    /// The cells in file order. A merged cell is listed once.
+    pub(crate) cells: Vec<Cell>,
+    /// The caption, or empty.
+    pub(crate) caption: Caption,
+}
+
+/// A cell of a table.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Cell {
+    /// The row of its first grid slot.
+    pub(crate) row: u32,
+    /// The column of its first grid slot.
+    pub(crate) col: u32,
+    /// The rows it spans, at least 1.
+    pub(crate) row_span: u32,
+    /// The columns it spans, at least 1.
+    pub(crate) col_span: u32,
+    /// Its content.
+    pub(crate) paragraphs: Vec<Paragraph>,
+}
+
+/// The caption of a table or a shape.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Caption {
+    /// Where the caption sits relative to the object.
+    pub(crate) side: CaptionSide,
+    /// The text of the caption.
+    pub(crate) paragraphs: Vec<Paragraph>,
+}
+
+/// Where a caption sits relative to its object.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum CaptionSide {
+    /// Left of the object.
+    Left,
+    /// Right of the object.
+    Right,
+    /// Above the object.
+    Top,
+    /// Below the object.
+    #[default]
+    Bottom,
+}
+
+/// A drawing object, a picture, or a group of them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Shape {
+    /// What it is.
+    pub(crate) kind: ShapeKind,
+    /// The text written inside it, as in a text box.
+    pub(crate) paragraphs: Vec<Paragraph>,
+    /// The description the author gave it, or empty.
+    pub(crate) description: String,
+    /// Its caption.
+    pub(crate) caption: Caption,
+}
+
+/// What a shape is.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ShapeKind {
+    /// A picture.
+    Picture {
+        /// The index of its binary item, if the file names one that exists.
+        bin_item: Option<usize>,
+    },
+    /// A group of shapes.
+    Group(Vec<Shape>),
+    /// Any other drawing object.
+    #[default]
+    Other,
+}

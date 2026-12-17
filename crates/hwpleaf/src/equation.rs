@@ -2,7 +2,6 @@ mod lexer;
 mod parser;
 mod tree;
 mod words;
-mod work;
 mod writer;
 
 /// Converts the script of a Hancom equation to LaTeX without math delimiters, or returns

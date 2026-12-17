@@ -5,7 +5,7 @@ use super::tree::Seq;
 use super::words::EnvKind;
 use super::words::FontKind;
 use super::words::FracKind;
-use super::work;
+use crate::work;
 
 struct Out {
     buffer: String,
@@ -53,7 +53,7 @@ impl Out {
         let mut font = FontKind::Italic;
         let mut wrapped: Option<FontKind> = None;
         for item in &seq.items {
-            work::tick();
+            work::add(1);
             match &item.node {
                 Node::Font(kind) => {
                     self.close_font(&mut wrapped);
@@ -199,7 +199,7 @@ impl Out {
     fn text(&mut self, text: &str) {
         let mut run = String::new();
         for c in text.chars() {
-            work::tick();
+            work::add(1);
             if is_blank(c) {
                 if c.is_whitespace() {
                     run.push(' ');
@@ -234,7 +234,7 @@ impl Out {
         let mut run = String::new();
         let mut in_text = false;
         for c in text.chars() {
-            work::tick();
+            work::add(1);
             let wide = is_text_script(c);
             if wide != in_text {
                 self.flush_letters(&mut run, in_text);
@@ -280,7 +280,7 @@ impl Out {
             let columns = rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
             self.push("{");
             for _ in 0..columns {
-                work::tick();
+                work::add(1);
                 self.push(&align.to_string());
             }
             self.push("}");

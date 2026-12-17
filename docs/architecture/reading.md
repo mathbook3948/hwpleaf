@@ -1,0 +1,56 @@
+# Reading a document
+
+Decides how an HWP or HWPX file becomes a document model and how the model becomes Markdown.
+
+## Background
+
+HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary records in a compound file and once as OWPML XML in a ZIP package. Reading them through two separate pipelines would let the same document give two different Markdown texts.
+
+## Decisions
+
+- The reader is three stages: a format reader, a shared conversion, and a Markdown renderer.
+- There are two format readers, one for HWP 5.0 and one for HWPX, and each turns its file into the same source model, which mirrors Hancom's document model rather than Markdown.
+- The source model holds the document's character shapes, paragraph shapes, styles, numberings, bullets, and binary items, and its sections, each a list of paragraphs whose content is text runs in a character shape and controls in reading order.
+- Controls are tables, drawing objects with their pictures and text, equations as Hancom equation script, footnotes and endnotes, headers and footers, field starts and ends, bookmarks, automatic numbers, ruby text, and overlapping characters.
+- Shapes, styles, numberings, bullets, and binary items are referred to by index, with the ids each format uses mapped to the same indices.
+- One conversion turns the source model into the Markdown model, so headings, lists, emphasis, tables, notes, and links are decided once for both formats.
+- The Markdown model and renderer are those of docxleaf, written again for hwpleaf, so the two crates write the same Markdown for the same structure.
+- An HWP file is recognized by the compound file signature and an HWPX file by the ZIP signature, and the format reader is chosen from that alone.
+- An HWP 5.0 file's streams are read through a compound file reader, and its records through one cursor over the stream bytes that bounds every size by the bytes left.
+- A record's children are the records after it with a greater level, and the cursor reads them in one pass with no index of the records.
+- Every node that the reader, the conversion, and the Markdown writer build is charged to one memory budget, `Limits::max_memory_bytes`, at its size when it is made.
+- A document that passes the memory budget or the record limit fails with `ErrorKind::LimitExceeded` and no text.
+- A character shape refers to its font name by index, and a style's outline level is read once per style.
+- A password-protected document, a distribution document, and an HWP 3.x file fail with `ErrorKind::Unsupported`.
+- An outline paragraph at level L is a Markdown heading of level L plus 1, capped at 6, and a style named for an outline level N gives level N without a label.
+- A heading takes its label from the outline numbering of its section.
+- A numbered paragraph is a list item at its level, with a label built from the format string of its numbering and the number format of each level.
+- Each numbering counts apart from the others, a level restarts when a shallower level advances, and a level starts at its start number.
+- An unknown number format falls back to digits.
+- A paragraph whose numbering is missing is body text or takes its style's role.
+- A label that is only a number and a period becomes a plain number marker, and any other label is written as text.
+- A bulleted paragraph is a bullet item whatever its bullet character.
+- Bold, italic, underline, strikethrough, superscript, and subscript come from the character shape, and links carry no underline.
+- A ruby control is written as `<ruby>` with its main text and its sub text in `<rt>`, and one with only one of the two is written as that text.
+- An overlapping-characters control is written as its characters in plain text.
+- Fields other than hyperlinks pass their text through unchanged.
+- A hyperlink takes the target of its field command up to the first unescaped semicolon.
+- The first row of a table is its header, and a top-level table is always written as a GFM table with a merged cell shown once.
+- A nested table is written as inline HTML with its spans.
+- Cells are ordered by row and column, rows that hold no cell are dropped, and spans are clamped to the table.
+- A caption is written before or after its table or shape by its side, and its automatic number is written as digits.
+- Footnotes and endnotes share one numbering in order of first reference, and a note drops its own automatic number.
+- A picture is an image whose target is the path of its binary item and whose alt text is its description with whitespace collapsed.
+- A description that starts with Hancom's fixed picture sentence, in Korean or English, and holds only `label: value` lines after it is the automatic description and gives no alt text.
+- The text of a text box or drawing object becomes blocks after the paragraph that holds it.
+- A bookmark is written as an anchor only when a link targets it.
+- A page marker is written when a paragraph starts a page by its line layout, its page-break flag, or its paragraph shape, or when a new section begins, and only when the document has more than one page.
+- Headers, footers, master pages, and hidden comments are read but not written.
+- An equation is converted to LaTeX and written between `$` marks inside its paragraph.
+- An equation that is the only visible content of its paragraph is written as display math between `$$` lines.
+- An equation with an empty script is dropped.
+
+## Open
+
+- Whether a distribution document's body streams are decrypted with the key its own distribution record carries, and then read like any other body stream.
+- How page boundaries, headers, and footers show in the Markdown.

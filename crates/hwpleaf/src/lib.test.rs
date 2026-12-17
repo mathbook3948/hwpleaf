@@ -1,19 +1,50 @@
 use super::*;
+use crate::fixture::Para;
+use crate::fixture::Shapes;
+use crate::fixture::hwp;
+use crate::fixture::paragraphs;
 
 #[test]
 fn bytes_of_another_format_are_not_hwp() {
-    let error = to_markdown(b"%PDF-1.7").unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::NotHwp);
+    for bytes in [&b"%PDF-1.7"[..], b"", b"plain text", b"\xD0\xCF\x11"] {
+        assert_eq!(to_markdown(bytes).unwrap_err().kind(), ErrorKind::NotHwp);
+    }
 }
 
 #[test]
-fn a_compound_file_is_recognized() {
-    let error = to_markdown(&COMPOUND_FILE).unwrap_err();
+fn an_hwp_3_file_is_unsupported_and_the_message_says_so() {
+    let error = to_markdown(b"HWP Document File V3.00 \x1a\x01\x02\x03\x04\x05").unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Unsupported);
+    assert!(error.to_string().contains("3.x"));
 }
 
 #[test]
-fn a_zip_archive_is_recognized() {
-    let error = to_markdown(&ZIP).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::Unsupported);
+fn a_zip_archive_is_unsupported() {
+    assert_eq!(
+        to_markdown(b"PK\x03\x04rest").unwrap_err().kind(),
+        ErrorKind::Unsupported
+    );
+}
+
+#[test]
+fn a_compound_file_signature_alone_is_damaged() {
+    let error = to_markdown(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Damaged);
+}
+
+#[test]
+fn a_document_reads_to_markdown_with_options() {
+    let file = hwp(
+        &Shapes::plain(),
+        &[paragraphs(0, &[Para::new().text("hi")])],
+    );
+    assert_eq!(to_markdown(&file).unwrap(), "hi\n");
+    let options = Options::default().limits(Limits::default());
+    assert_eq!(to_markdown_with(&file, &options).unwrap(), "hi\n");
+    let small = Limits {
+        max_stream_bytes: 10,
+        ..Limits::default()
+    };
+    let error = to_markdown_with(&file, &Options::default().limits(small)).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::LimitExceeded);
 }

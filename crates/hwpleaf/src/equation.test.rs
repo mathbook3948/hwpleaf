@@ -479,9 +479,7 @@ fn assert_well_formed(script: &str) {
 }
 
 fn work_of(script: &str) -> u64 {
-    work::reset();
-    let _ = equation_to_latex(script);
-    work::get()
+    crate::work::measure(|| equation_to_latex(script)).1
 }
 
 fn assert_linear(make: impl Fn(usize) -> String) {

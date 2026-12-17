@@ -1,4 +1,4 @@
-use super::work;
+use crate::work;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind<'s> {
@@ -72,7 +72,7 @@ fn run_end(src: &str, start: usize, accepts: impl Fn(char) -> bool) -> usize {
         if !accepts(c) {
             break;
         }
-        work::tick();
+        work::add(1);
         end += c.len_utf8();
     }
     end
@@ -97,7 +97,7 @@ pub(super) fn tokenize(src: &str) -> Vec<Token<'_>> {
     let mut space_before = true;
     let mut at = 0;
     while let Some(c) = src[at..].chars().next() {
-        work::tick();
+        work::add(1);
         if is_blank(c) {
             space_before = true;
             at += c.len_utf8();
@@ -108,7 +108,7 @@ pub(super) fn tokenize(src: &str) -> Vec<Token<'_>> {
         } else if c == '"' {
             let body = at + 1;
             let close = src[body..].find('"').map_or(src.len(), |i| body + i);
-            work::tick();
+            work::add(1);
             (Kind::Quote(&src[body..close]), (close + 1).min(src.len()))
         } else if c.is_ascii_digit() {
             let end = number_end(src, at);

@@ -13,7 +13,7 @@ use super::words::EnvKind;
 use super::words::Slot;
 use super::words::Word;
 use super::words::lookup;
-use super::work;
+use crate::work;
 
 const PRIME: &str = "\\prime";
 
@@ -198,7 +198,7 @@ fn take_term(items: &mut Vec<Item>) -> Vec<Item> {
     let mut term = Vec::new();
     let mut open = 0usize;
     while let Some(item) = items.pop() {
-        work::tick();
+        work::add(1);
         match bracket_of(&item.node) {
             Some(false) => open += 1,
             Some(true) if open == 0 => {
@@ -250,7 +250,7 @@ impl<'t, 's> Parser<'t, 's> {
     fn sequence(&mut self, depth: u16, mode: Mode) -> (Seq, Stop) {
         let mut items = Vec::new();
         let stop = loop {
-            work::tick();
+            work::add(1);
             let Some(token) = self.peek() else {
                 break Stop::End;
             };
@@ -284,7 +284,7 @@ impl<'t, 's> Parser<'t, 's> {
         let mut block = false;
         let mut open = 0usize;
         while let Some(token) = self.peek() {
-            work::tick();
+            work::add(1);
             let first = items.is_empty();
             match self.class(token) {
                 Class::Glue => {
