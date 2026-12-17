@@ -13,6 +13,14 @@
 //!
 //! A document is untrusted input. Reading one never panics, and [`Limits`] bounds the memory
 //! and nesting it may take.
+//!
+//! # Format documents
+//!
+//! hwpleaf is written from the format documents that Hancom publishes. Hancom asks every product
+//! built from its HWP 5.0 document to carry this sentence, which says that the product was developed
+//! with reference to Hancom's public document of the Hangul file format (.hwp):
+//!
+//! > 본 제품은 한글과컴퓨터의 ᄒᆞᆫ글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
 
 #![warn(missing_docs)]
 

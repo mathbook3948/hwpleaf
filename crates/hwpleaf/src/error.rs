@@ -8,7 +8,7 @@ pub enum ErrorKind {
     /// a PDF, a ZIP archive of another format, or a damaged file. Check the file type before trying again.
     NotHwp,
     /// The document is valid but uses something hwpleaf does not read, such as a password, DRM,
-    /// or an HWPX package. Retrying cannot help.
+    /// or an encrypted HWPX package. Retrying cannot help.
     Unsupported,
     /// The compound file, the archive, or a stream or part that every document has is missing or damaged, so no text
     /// could be read. A damaged part of the body does not cause this: the text read before it
