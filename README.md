@@ -2,7 +2,7 @@
 
 hwpleaf is a Rust library that reads documents from Hancom Office, the HWP 5.0 binary format and the HWPX format, into Markdown.
 
-It is under development. This version reads HWP 5.0 documents, and HWPX is not read yet.
+It is under development. This version reads HWP 5.0 documents, and HWPX is not read yet. Distribution documents (배포용 문서) are read like any other HWP 5.0 file, while documents protected by a password or by DRM are not.
 
 [한국어](https://github.com/mathbook3948/hwpleaf/blob/main/README.ko.md)
 

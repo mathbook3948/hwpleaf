@@ -52,6 +52,11 @@ impl<'a> Cursor<'a> {
         self.header().map(|(record, _)| record)
     }
 
+    /// The record the cursor is at and the offset in the stream just after it.
+    pub(crate) fn peek_end(&self) -> Option<(Record<'a>, usize)> {
+        self.header()
+    }
+
     /// Reads the record the cursor is at, counting it against `budget`, which a failed charge
     /// leaves with no record to give.
     pub(crate) fn take(&mut self, budget: &mut Budget) -> Option<Record<'a>> {

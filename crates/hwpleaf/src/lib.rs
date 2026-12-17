@@ -16,6 +16,7 @@
 
 #![warn(missing_docs)]
 
+mod aes;
 mod budget;
 mod cfb;
 mod convert;
