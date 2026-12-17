@@ -50,35 +50,29 @@ impl Budget {
 
     /// Counts `count` records read, and returns whether they may be read.
     pub(crate) fn records(&mut self, count: usize) -> bool {
-        if self.failure.is_some() {
-            return false;
-        }
-        let count = u64::try_from(count).unwrap_or(u64::MAX);
-        match self.records.checked_sub(count) {
-            Some(left) => {
-                self.records = left;
-                true
-            }
-            None => {
-                self.failure = Some(Failure::Records);
-                false
-            }
-        }
+        self.charge(Failure::Records, count)
     }
 
     /// Charges `count` bytes, and returns whether the budget had them.
     pub(crate) fn bytes(&mut self, count: usize) -> bool {
+        self.charge(Failure::Memory, count)
+    }
+
+    fn charge(&mut self, kind: Failure, count: usize) -> bool {
         if self.failure.is_some() {
             return false;
         }
-        let count = u64::try_from(count).unwrap_or(u64::MAX);
-        match self.bytes.checked_sub(count) {
-            Some(left) => {
-                self.bytes = left;
+        let left = match kind {
+            Failure::Records => &mut self.records,
+            Failure::Memory => &mut self.bytes,
+        };
+        match left.checked_sub(u64::try_from(count).unwrap_or(u64::MAX)) {
+            Some(rest) => {
+                *left = rest;
                 true
             }
             None => {
-                self.failure = Some(Failure::Memory);
+                self.failure = Some(kind);
                 false
             }
         }

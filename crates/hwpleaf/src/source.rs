@@ -305,6 +305,18 @@ pub(crate) enum Control {
     },
 }
 
+impl Inline {
+    /// The heap bytes this piece owns: its text, or the box of its control and the strings the
+    /// control owns.
+    pub(crate) fn heap(&self) -> usize {
+        match self {
+            Self::Text { text, .. } => text.capacity(),
+            Self::Control(control) => size_of::<Control>().saturating_add(control.heap()),
+            Self::LineBreak | Self::Tab => 0,
+        }
+    }
+}
+
 impl Control {
     /// The bytes of the strings this control owns, not counting the paragraphs inside it, which
     /// are counted where they are made.
