@@ -2,6 +2,7 @@ mod commits;
 mod docs;
 mod forbidden_chars;
 mod hooks;
+mod manifest;
 mod readme;
 
 use std::path::Path;
@@ -20,10 +21,11 @@ fn main() -> ExitCode {
         "docs" => docs::check(&workspace_root),
         "docs-write" => docs::write(&workspace_root),
         "hooks" => hooks::check(&workspace_root),
+        "manifest" => manifest::check(&workspace_root),
         "readme" => readme::check(&workspace_root),
         _ => {
             eprintln!(
-                "usage: xtask <commit-msg|commits|forbidden-chars|docs|docs-write|hooks|readme>"
+                "usage: xtask <commit-msg|commits|forbidden-chars|docs|docs-write|hooks|manifest|readme>"
             );
             return ExitCode::from(2);
         }

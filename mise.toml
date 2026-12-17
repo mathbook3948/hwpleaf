@@ -15,6 +15,7 @@ run = [
   "cargo run --quiet --package xtask -- forbidden-chars",
   "cargo run --quiet --package xtask -- docs",
   "cargo run --quiet --package xtask -- hooks",
+  "cargo run --quiet --package xtask -- manifest",
   "cargo run --quiet --package xtask -- readme",
   "cargo deny check licenses bans sources",
 ]

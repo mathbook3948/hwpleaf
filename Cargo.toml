@@ -5,7 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 edition = "2024"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/mathbook3948/docxleaf"
+repository = "https://github.com/mathbook3948/hwpleaf"
 rust-version = "1.100"
 
 [workspace.lints.clippy]
