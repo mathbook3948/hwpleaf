@@ -25,6 +25,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A binary item carries the path of its data in the file, so the target of a picture is chosen by each format reader and not by the conversion.
 - A strikethrough with the three-dimensional line shape is no strikethrough in either format, and a character shape that marks both superscript and subscript is a superscript.
 - An outline or numbered paragraph at level 8 to 10 takes its level from the explicit level in HWPX and from the extended level field of its paragraph shape in HWP 5.0.
+- A `dutmal` element is a ruby control of its main text and sub text, and a `compose` element is an overlapping-characters control of its compose text, the same controls that the ruby and overlap controls of HWP 5.0 give.
 - Change tracking marks, text art, form controls, and master pages are not read, so deleted text that the file keeps stays in the text.
 - An HWP 5.0 file's streams are read through a compound file reader, and its records through one cursor over the stream bytes that bounds every size by the bytes left.
 - A record's children are the records after it with a greater level, and the cursor reads them in one pass with no index of the records.
@@ -42,7 +43,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A bulleted paragraph is a bullet item whatever its bullet character.
 - Bold, italic, underline, strikethrough, superscript, and subscript come from the character shape, and links carry no underline.
 - A ruby control is written as `<ruby>` with its main text and its sub text in `<rt>`, and one with only one of the two is written as that text.
-- An overlapping-characters control is written as its characters in plain text.
+- An overlapping-characters control is written as its characters in plain text with the blanks around them dropped.
 - Fields other than hyperlinks pass their text through unchanged.
 - A hyperlink takes the target of its field command up to the first unescaped semicolon.
 - The first row of a table is its header, and a top-level table is always written as a GFM table with a merged cell shown once.
