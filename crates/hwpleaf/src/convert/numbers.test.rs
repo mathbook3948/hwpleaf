@@ -73,3 +73,10 @@ fn a_label_that_grows_past_the_limit_falls_back_to_the_number() {
     let format = "^1".repeat(100);
     assert_eq!(label(&format, &[NumberFormat::Digit], &[7], 0), "7");
 }
+
+#[test]
+fn the_tenth_level_has_its_own_sign_in_a_label() {
+    let formats = [NumberFormat::Digit; 10];
+    let numbers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    assert_eq!(label("^1.^:", &formats, &numbers, 9), "1.10");
+}

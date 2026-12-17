@@ -1,0 +1,229 @@
+use crate::ErrorKind;
+use crate::Limits;
+use crate::Options;
+use crate::hwpx::fixture::cell;
+use crate::hwpx::fixture::header;
+use crate::hwpx::fixture::hwpx;
+use crate::hwpx::fixture::p;
+use crate::hwpx::fixture::package;
+use crate::hwpx::fixture::run;
+use crate::hwpx::fixture::section;
+use crate::hwpx::fixture::t;
+use crate::hwpx::fixture::table;
+use crate::hwpx::fixture::text;
+use crate::hwpx::fixture::zip;
+
+fn measure(file: &[u8]) -> (u64, usize) {
+    let (text, work) = crate::work::measure(|| crate::to_markdown_with(file, &Options::default()));
+    (work, text.map_or(0, |text| text.len()))
+}
+
+fn assert_linear(build: impl Fn(usize) -> String) {
+    let small = hwpx(&[section(&build(50))]);
+    let large = hwpx(&[section(&build(200))]);
+    let (small_work, small_len) = measure(&small);
+    let (large_work, large_len) = measure(&large);
+    assert!(small_work > 0);
+    assert!(
+        large_work <= 5 * small_work + 4096,
+        "work {small_work} then {large_work}"
+    );
+    assert!(
+        large_len <= 5 * small_len + 4096,
+        "output {small_len} then {large_len}"
+    );
+}
+
+#[test]
+fn many_paragraphs_cost_work_in_proportion() {
+    assert_linear(|n| (0..n * 10).map(|k| text(&format!("p{k}"))).collect());
+}
+
+#[test]
+fn many_runs_in_one_paragraph_cost_work_in_proportion() {
+    assert_linear(|n| {
+        p(&(0..n * 10)
+            .map(|k| run(k as u32 % 7, &t("x")))
+            .collect::<String>())
+    });
+}
+
+#[test]
+fn many_text_pieces_in_one_text_element_cost_work_in_proportion() {
+    assert_linear(|n| text(&"a<hp:tab/>b<hp:lineBreak/>".repeat(n * 10)));
+}
+
+#[test]
+fn many_attributes_on_one_element_cost_work_in_proportion() {
+    assert_linear(|n| {
+        let attributes: String = (0..n * 10).map(|k| format!(" a{k}=\"v\"")).collect();
+        format!("<hp:p{attributes}><hp:run><hp:t>x</hp:t></hp:run></hp:p>")
+    });
+}
+
+#[test]
+fn many_namespace_declarations_cost_work_in_proportion() {
+    assert_linear(|n| {
+        let declarations: String = (0..n * 10)
+            .map(|k| format!(" xmlns:n{k}=\"urn:{k}\""))
+            .collect();
+        format!("<hp:p{declarations}><hp:run><hp:t>x</hp:t></hp:run></hp:p>")
+    });
+}
+
+#[test]
+fn a_table_whose_cells_claim_huge_spans_costs_only_its_cells() {
+    assert_linear(|n| {
+        let cells: Vec<String> = (0..n * 4)
+            .map(|k| {
+                format!(
+                    "<hp:tc>{}<hp:cellAddr colAddr=\"{k}\" rowAddr=\"{}\"/><hp:cellSpan colSpan=\"4294967295\" rowSpan=\"4294967295\"/></hp:tc>",
+                    crate::hwpx::fixture::sub_list(&text("x")),
+                    k * 1000
+                )
+            })
+            .collect();
+        p(&run(0, &table(&[cells])))
+    });
+}
+
+#[test]
+fn many_cells_cost_work_in_proportion() {
+    assert_linear(|n| {
+        let rows: Vec<Vec<String>> = (0..n * 4)
+            .map(|k| vec![cell(0, u32::try_from(k).unwrap(), 1, 1, "c")])
+            .collect();
+        p(&run(0, &table(&rows)))
+    });
+}
+
+#[test]
+fn many_footnotes_cost_work_in_proportion() {
+    assert_linear(|n| {
+        let note = format!(
+            "<hp:ctrl><hp:footNote>{}</hp:footNote></hp:ctrl>",
+            crate::hwpx::fixture::sub_list(&text("note"))
+        );
+        p(&run(0, &note.repeat(n * 5)))
+    });
+}
+
+#[test]
+fn many_switches_cost_work_in_proportion() {
+    assert_linear(|n| {
+        let switch = "<hp:switch><hp:case hp:required-namespace=\"urn:x\"><hp:t>a</hp:t></hp:case><hp:default><hp:t>b</hp:t></hp:default></hp:switch>";
+        p(&run(0, &switch.repeat(n * 10)))
+    });
+}
+
+#[test]
+fn xml_nested_past_the_depth_limit_fails_instead_of_recursing() {
+    let depth = 200_000;
+    let body = format!(
+        "{}{}",
+        "<hp:p><hp:run>".repeat(depth),
+        "</hp:run></hp:p>".repeat(depth)
+    );
+    let bytes = hwpx(&[section(&body)]);
+    assert_eq!(
+        crate::to_markdown(&bytes).unwrap_err().kind(),
+        ErrorKind::LimitExceeded
+    );
+}
+
+#[test]
+fn paragraphs_nested_in_tables_past_the_depth_limit_read_without_recursing_deeper() {
+    let mut body = text("core");
+    for _ in 0..120 {
+        body = p(&run(
+            0,
+            &table(&[vec![format!(
+                "<hp:tc>{}</hp:tc>",
+                crate::hwpx::fixture::sub_list(&body)
+            )]]),
+        ));
+    }
+    let bytes = hwpx(&[section(&body)]);
+    let result = crate::to_markdown(&bytes);
+    assert!(result.is_ok() || result.unwrap_err().kind() == ErrorKind::LimitExceeded);
+}
+
+#[test]
+fn a_zip_bomb_stops_at_the_stream_limit() {
+    let big = vec![b' '; 64 * 1024 * 1024];
+    let head = header();
+    let mut body = b"<hs:sec xmlns:hs=\"x\">".to_vec();
+    body.extend_from_slice(&big);
+    let bytes = zip(
+        &[
+            ("Contents/header.xml", head.as_bytes()),
+            ("Contents/section0.xml", &body),
+        ],
+        true,
+    );
+    let limits = Limits {
+        max_stream_bytes: 1024 * 1024,
+        ..Limits::default()
+    };
+    let error = crate::to_markdown_with(&bytes, &Options::default().limits(limits)).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+}
+
+#[test]
+fn many_small_parts_stop_at_the_total_limit() {
+    let head = header();
+    let body = section(&text("x"));
+    let mut entries: Vec<(String, Vec<u8>)> =
+        vec![("Contents/header.xml".into(), head.into_bytes())];
+    for index in 0..40 {
+        entries.push((
+            format!("Contents/section{index}.xml"),
+            body.clone().into_bytes(),
+        ));
+    }
+    let borrowed: Vec<(&str, &[u8])> = entries
+        .iter()
+        .map(|(n, d)| (n.as_str(), d.as_slice()))
+        .collect();
+    let bytes = zip(&borrowed, true);
+    let limits = Limits {
+        max_total_bytes: 4096,
+        ..Limits::default()
+    };
+    let error = crate::to_markdown_with(&bytes, &Options::default().limits(limits)).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+}
+
+#[test]
+fn more_xml_nodes_than_the_record_budget_fail() {
+    let bytes = hwpx(&[section(
+        &(0..200).map(|k| text(&format!("{k}"))).collect::<String>(),
+    )]);
+    let limits = Limits {
+        max_records: 100,
+        ..Limits::default()
+    };
+    let error = crate::to_markdown_with(&bytes, &Options::default().limits(limits)).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+}
+
+#[test]
+fn a_package_that_lists_the_same_part_many_times_costs_work_in_proportion() {
+    let build = |n: usize| {
+        let items: String = (0..n)
+            .map(|k| format!("<opf:item id=\"i{k}\" href=\"BinData/{k}.png\"/>"))
+            .collect();
+        package(&header(), &[section(&text("x"))], &items, &[])
+    };
+    let (small, _) = measure(&build(500));
+    let (large, _) = measure(&build(2000));
+    assert!(large <= 5 * small + 4096, "work {small} then {large}");
+}
+
+#[test]
+fn every_prefix_of_a_package_is_handled() {
+    let bytes = hwpx(&[section(&(text("a") + &text("b")))]);
+    for length in (0..bytes.len()).step_by(7) {
+        let _ = crate::to_markdown(bytes.get(..length).unwrap());
+    }
+}

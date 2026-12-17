@@ -4,13 +4,13 @@ use std::fmt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ErrorKind {
-    /// The bytes are neither an HWP 5.0 compound file nor a format hwpleaf knows, such as a text file,
-    /// a PDF, or a damaged file. Check the file type before trying again.
+    /// The bytes are neither an HWP 5.0 compound file nor an HWPX package, such as a text file,
+    /// a PDF, a ZIP archive of another format, or a damaged file. Check the file type before trying again.
     NotHwp,
     /// The document is valid but uses something hwpleaf does not read, such as a password, DRM,
     /// or an HWPX package. Retrying cannot help.
     Unsupported,
-    /// The compound file or a stream that every document has is missing or damaged, so no text
+    /// The compound file, the archive, or a stream or part that every document has is missing or damaged, so no text
     /// could be read. A damaged part of the body does not cause this: the text read before it
     /// is returned.
     Damaged,

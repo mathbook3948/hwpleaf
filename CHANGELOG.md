@@ -6,4 +6,6 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 
 - Read HWP 5.0 documents into Markdown: paragraphs, headings, lists, emphasis, tables with merged cells, footnotes and endnotes, links, bookmarks, pictures, text boxes, equations as LaTeX, ruby text, and overlapping characters.
 - Convert Hancom equation scripts to LaTeX.
+- Read HWPX documents into the same Markdown as HWP 5.0, ruby text and overlapping characters included: the OWPML package is read through its container and OPF manifest, within the same limits and the same memory budget, and an encrypted package fails with `ErrorKind::Unsupported`.
+- Fix strikethrough, which a three-dimensional line shape no longer sets, and outline and numbered paragraphs at levels 8 to 10 in HWP 5.0 documents.
 - Read HWP distribution documents (배포용 문서), whose body is AES-encrypted in `ViewText`.

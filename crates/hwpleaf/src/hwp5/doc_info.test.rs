@@ -147,14 +147,13 @@ fn binary_items_are_embedded_linked_or_storages() {
     assert_eq!(
         document.bin_items,
         [
-            BinItem::Embedding {
-                id: 3,
-                extension: "png".to_string()
+            BinItem::Embedded {
+                path: "BinData/BIN0003.png".to_string()
             },
             BinItem::Link {
                 path: "a/bc".to_string()
             },
-            BinItem::Storage { id: 7 },
+            BinItem::Storage,
         ]
     );
 }
@@ -203,4 +202,45 @@ fn the_hangul_face_name_of_a_character_shape_is_kept() {
     };
     assert_eq!(name(0), Some("Gulim"));
     assert_eq!(name(1), None);
+}
+
+#[test]
+fn a_strikethrough_whose_line_shape_is_three_dimensional_is_no_strikethrough() {
+    let shapes = Shapes {
+        char_shapes: vec![
+            char_shape(STRIKE | (15 << 26)),
+            char_shape(STRIKE | (7 << 26)),
+        ],
+        ..Shapes::default()
+    };
+    let document = read_shapes(&shapes);
+    assert!(!document.char_shapes[0].strike);
+    assert!(document.char_shapes[1].strike);
+}
+
+#[test]
+fn a_paragraph_shape_past_level_7_takes_its_level_from_the_extended_field() {
+    let deeper = |level: u32, extended: u32| {
+        let mut data = para_shape(1, level, 0);
+        data.extend(extended.to_le_bytes());
+        data
+    };
+    let shapes = Shapes {
+        para_shapes: vec![deeper(6, 8), deeper(6, 0), deeper(3, 8), deeper(6, 10)],
+        ..Shapes::default()
+    };
+    let levels: Vec<Heading> = read_shapes(&shapes)
+        .para_shapes
+        .iter()
+        .map(|shape| shape.heading)
+        .collect();
+    assert_eq!(
+        levels,
+        [
+            Heading::Outline { level: 8 },
+            Heading::Outline { level: 6 },
+            Heading::Outline { level: 3 },
+            Heading::Outline { level: 6 },
+        ]
+    );
 }

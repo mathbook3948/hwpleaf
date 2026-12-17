@@ -19,6 +19,14 @@ fn records_are_counted_until_the_limit() {
 }
 
 #[test]
+fn several_records_are_counted_at_once() {
+    let mut budget = Budget::new(&limits(5, 100));
+    assert!(budget.records(3));
+    assert!(!budget.records(3));
+    assert_eq!(budget.check().unwrap_err().kind(), ErrorKind::LimitExceeded);
+}
+
+#[test]
 fn bytes_are_charged_until_the_limit_and_a_failure_stays() {
     let mut budget = Budget::new(&limits(10, 100));
     assert!(budget.bytes(60));

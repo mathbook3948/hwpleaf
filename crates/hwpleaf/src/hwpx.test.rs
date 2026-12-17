@@ -1,0 +1,583 @@
+use super::*;
+use crate::hwpx::fixture::cell;
+use crate::hwpx::fixture::header;
+use crate::hwpx::fixture::hwpx as build;
+use crate::hwpx::fixture::markdown;
+use crate::hwpx::fixture::one;
+use crate::hwpx::fixture::p;
+use crate::hwpx::fixture::package;
+use crate::hwpx::fixture::pp;
+use crate::hwpx::fixture::run;
+use crate::hwpx::fixture::section;
+use crate::hwpx::fixture::section_with;
+use crate::hwpx::fixture::sub_list;
+use crate::hwpx::fixture::t;
+use crate::hwpx::fixture::table;
+use crate::hwpx::fixture::text;
+use crate::hwpx::fixture::zip;
+use crate::source::Control;
+use crate::source::Inline;
+
+fn read_document(bytes: &[u8]) -> Document {
+    read(bytes, &Limits::default(), &mut Budget::unlimited()).unwrap()
+}
+
+fn kind(bytes: &[u8]) -> ErrorKind {
+    crate::to_markdown(bytes).unwrap_err().kind()
+}
+
+#[test]
+fn a_paragraph_is_its_text() {
+    assert_eq!(markdown(&text("hello")), "hello\n");
+    assert_eq!(markdown(&(text("a") + &text("b"))), "a\n\nb\n");
+}
+
+#[test]
+fn sections_come_in_the_order_of_the_spine() {
+    let bytes = build(&[section(&text("first")), section(&text("second"))]);
+    let document = read_document(&bytes);
+    assert_eq!(document.sections.len(), 2);
+    let hpf = crate::hwpx::fixture::content_hpf(2, "").replace(
+        "<opf:itemref idref=\"section0\"/><opf:itemref idref=\"section1\"/>",
+        "<opf:itemref idref=\"section1\"/><opf:itemref idref=\"section0\"/>",
+    );
+    let (one, two) = (section(&text("first")), section(&text("second")));
+    let bytes = zip(
+        &[
+            (
+                "META-INF/container.xml",
+                crate::hwpx::fixture::CONTAINER.as_bytes(),
+            ),
+            ("Contents/content.hpf", hpf.as_bytes()),
+            ("Contents/header.xml", header().as_bytes()),
+            ("Contents/section0.xml", one.as_bytes()),
+            ("Contents/section1.xml", two.as_bytes()),
+        ],
+        false,
+    );
+    assert_eq!(
+        crate::to_markdown(&bytes).unwrap(),
+        "<!-- page 1 -->\n\nsecond\n\n<!-- page 2 -->\n\nfirst\n"
+    );
+}
+
+#[test]
+fn a_section_named_twice_in_another_case_is_read_once() {
+    let hpf = crate::hwpx::fixture::content_hpf(
+        1,
+        "<opf:item id=\"again\" href=\"contents/SECTION0.xml\" media-type=\"application/xml\"/>",
+    )
+    .replace(
+        "<opf:itemref idref=\"section0\"/>",
+        "<opf:itemref idref=\"section0\"/><opf:itemref idref=\"again\"/>",
+    );
+    let body = section(&text("once"));
+    let bytes = zip(
+        &[
+            (
+                "META-INF/container.xml",
+                crate::hwpx::fixture::CONTAINER.as_bytes(),
+            ),
+            ("Contents/content.hpf", hpf.as_bytes()),
+            ("Contents/header.xml", header().as_bytes()),
+            ("Contents/section0.xml", body.as_bytes()),
+        ],
+        false,
+    );
+    assert_eq!(crate::to_markdown(&bytes).unwrap(), "once\n");
+}
+
+#[test]
+fn a_package_without_a_manifest_reads_the_default_parts() {
+    let body = section(&text("plain"));
+    let head = header();
+    let bytes = zip(
+        &[
+            ("Contents/header.xml", head.as_bytes()),
+            ("Contents/section0.xml", body.as_bytes()),
+        ],
+        false,
+    );
+    assert_eq!(crate::to_markdown(&bytes).unwrap(), "plain\n");
+}
+
+#[test]
+fn a_zip_that_is_not_hwpx_is_not_hwp() {
+    assert_eq!(
+        kind(&zip(&[("word/document.xml", b"<w/>")], false)),
+        ErrorKind::NotHwp
+    );
+    let head = header();
+    let bytes = zip(&[("Contents/header.xml", head.as_bytes())], false);
+    assert_eq!(kind(&bytes), ErrorKind::NotHwp);
+}
+
+#[test]
+fn an_encrypted_package_is_unsupported() {
+    let manifest = b"<manifest><manifest:encryption-data/></manifest>";
+    let bytes = package(
+        &header(),
+        &[section(&text("x"))],
+        "",
+        &[("META-INF/manifest.xml", manifest)],
+    );
+    assert_eq!(kind(&bytes), ErrorKind::Unsupported);
+}
+
+#[test]
+fn emphasis_comes_from_the_character_shape() {
+    let body = p(&[
+        run(1, &t("b")),
+        run(2, &t("i")),
+        run(3, &t("u")),
+        run(4, &t("s")),
+        run(5, &t("p")),
+        run(6, &t("q")),
+    ]
+    .concat());
+    let md = markdown(&body);
+    assert_eq!(
+        md,
+        "<strong>b</strong>*i*<u>u</u>~~s~~<sup>p</sup><sub>q</sub>\n"
+    );
+}
+
+#[test]
+fn a_shape_that_marks_both_script_positions_is_a_superscript() {
+    let head = header().replace(
+        "<hh:charPr id=\"6\"><hh:fontRef hangul=\"0\"/><hh:subscript/>",
+        "<hh:charPr id=\"6\"><hh:fontRef hangul=\"0\"/><hh:supscript/><hh:subscript/>",
+    );
+    let bytes = package(&head, &[section(&p(&run(6, &t("x"))))], "", &[]);
+    let document = read_document(&bytes);
+    assert_eq!(
+        document.char_shapes[6].vertical,
+        crate::source::Baseline::Superscript
+    );
+}
+
+#[test]
+fn a_strikethrough_with_a_three_d_shape_is_no_line() {
+    let head = header().replace(
+        "<hh:strikeout shape=\"SOLID\"/>",
+        "<hh:strikeout shape=\"3D\"/>",
+    );
+    let document = read_document(&package(&head, &[section(&text("x"))], "", &[]));
+    assert!(!document.char_shapes[4].strike);
+    let document = read_document(&one(&text("x")));
+    assert!(document.char_shapes[4].strike);
+}
+
+#[test]
+fn the_header_gives_the_hangul_font_and_underline_below_only() {
+    let head = header().replace(
+        "<hh:charPr id=\"2\"><hh:fontRef hangul=\"0\"/>",
+        "<hh:charPr id=\"2\"><hh:fontRef hangul=\"0\"/><hh:underline type=\"TOP\"/>",
+    );
+    let document = read_document(&package(&head, &[section(&text("x"))], "", &[]));
+    let face = document.char_shapes[0].face.unwrap();
+    assert_eq!(document.faces[face], "Batang");
+    assert!(document.char_shapes[3].underline);
+    assert!(!document.char_shapes[2].underline);
+}
+
+#[test]
+fn line_breaks_tabs_and_special_spaces_are_text_pieces() {
+    let body =
+        text("a<hp:lineBreak/>b<hp:tab/>c<hp:nbSpace/>d<hp:fwSpace/>e<hp:hyphen/>f<hp:hypen/>g");
+    assert_eq!(markdown(&body), "a\\\nb\tc d e-f-g\n");
+}
+
+#[test]
+fn text_pieces_of_the_same_shape_join_across_runs() {
+    let body = p(&(run(0, &t("ab")) + &run(0, &t("cd")) + &run(1, &t("ef"))));
+    let document = read_document(&one(&body));
+    let content = &document.sections[0].paragraphs[0].content;
+    assert_eq!(content.len(), 2);
+    assert_eq!(markdown(&body), "abcd**ef**\n");
+}
+
+#[test]
+fn an_outline_paragraph_is_a_heading_with_the_label_of_the_outline_numbering() {
+    let first = section_with("", "<hp:secPr outlineShapeIDRef=\"1\"/>");
+    let body = first.replace(
+        "</hs:sec>",
+        &(pp(1, &run(0, &t("Top"))) + &pp(2, &run(0, &t("Sub"))) + "</hs:sec>"),
+    );
+    let md = crate::to_markdown(&build(&[body])).unwrap();
+    assert_eq!(md, "# 1. Top\n\n## \u{AC00}. Sub\n");
+}
+
+#[test]
+fn a_style_named_for_an_outline_level_is_a_heading_without_a_label() {
+    let body = format!(
+        "<hp:p paraPrIDRef=\"0\" styleIDRef=\"1\">{}</hp:p>",
+        run(0, &t("Styled"))
+    );
+    assert_eq!(markdown(&body), "### Styled\n");
+}
+
+#[test]
+fn numbered_and_bulleted_paragraphs_are_list_items() {
+    let body = pp(3, &run(0, &t("one"))) + &pp(3, &run(0, &t("two"))) + &pp(4, &run(0, &t("dot")));
+    let md = markdown(&body);
+    assert!(md.contains("1. one"), "{md}");
+    assert!(md.contains("2. two"), "{md}");
+    assert!(md.contains("- dot"), "{md}");
+}
+
+#[test]
+fn a_paragraph_that_names_no_numbering_is_body_text() {
+    let head = header().replace(
+        "idRef=\"1\" level=\"0\"/></hh:paraPr><hh:paraPr id=\"4\"",
+        "idRef=\"9\" level=\"0\"/></hh:paraPr><hh:paraPr id=\"4\"",
+    );
+    let bytes = package(&head, &[section(&pp(3, &run(0, &t("loose"))))], "", &[]);
+    assert_eq!(crate::to_markdown(&bytes).unwrap(), "loose\n");
+}
+
+#[test]
+fn the_branch_of_a_switch_that_names_a_known_namespace_is_taken() {
+    let document = read_document(&one(&text("x")));
+    assert_eq!(
+        document.para_shapes[7].heading,
+        crate::source::Heading::Outline { level: 8 }
+    );
+    let head = header().replace("2016/paragraph", "2099/unknown");
+    let document = read_document(&package(&head, &[section(&text("x"))], "", &[]));
+    assert_eq!(
+        document.para_shapes[7].heading,
+        crate::source::Heading::None
+    );
+}
+
+#[test]
+fn a_switch_inside_a_run_gives_its_default_branch() {
+    let body = p(&run(
+        0,
+        "<hp:switch><hp:case hp:required-namespace=\"urn:unknown\"><hp:t>case</hp:t></hp:case><hp:default><hp:t>default</hp:t></hp:default></hp:switch>",
+    ));
+    assert_eq!(markdown(&body), "default\n");
+}
+
+#[test]
+fn a_hyperlink_field_makes_a_link_to_the_target_of_its_command() {
+    let begin = "<hp:ctrl><hp:fieldBegin type=\"HYPERLINK\"><hp:parameters><hp:stringParam name=\"Command\">https\\://example.com/a\\;b;1;0;</hp:stringParam></hp:parameters></hp:fieldBegin></hp:ctrl>";
+    let body = p(&(run(0, &(begin.to_string() + &t("click")))
+        + &run(0, "<hp:ctrl><hp:fieldEnd/></hp:ctrl>")
+        + &run(0, &t(" after"))));
+    assert_eq!(markdown(&body), "[click](https://example.com/a;b) after\n");
+}
+
+#[test]
+fn a_bookmark_is_an_anchor_only_when_a_link_targets_it() {
+    let mark = "<hp:ctrl><hp:bookmark name=\"spot\"/></hp:ctrl>";
+    let alone = markdown(&p(&run(0, &(mark.to_string() + &t("x")))));
+    assert_eq!(alone, "x\n");
+    let link = "<hp:ctrl><hp:fieldBegin type=\"HYPERLINK\"><hp:parameters><hp:stringParam name=\"Command\">#spot;1;0;</hp:stringParam></hp:parameters></hp:fieldBegin></hp:ctrl>";
+    let body = p(&run(0, &(mark.to_string() + &t("x"))))
+        + &p(&run(
+            0,
+            &(link.to_string() + &t("go") + "<hp:ctrl><hp:fieldEnd/></hp:ctrl>"),
+        ));
+    let md = markdown(&body);
+    assert!(
+        md.contains("<a id=\"spot\"></a>") || md.contains("(#spot)"),
+        "{md}"
+    );
+}
+
+#[test]
+fn a_footnote_is_a_note_reference_and_a_note() {
+    let note = format!(
+        "<hp:ctrl><hp:footNote>{}</hp:footNote></hp:ctrl>",
+        sub_list(&p(&run(
+            0,
+            "<hp:ctrl><hp:autoNum num=\"1\" numType=\"FOOTNOTE\"/></hp:ctrl><hp:t> the note</hp:t>"
+        )))
+    );
+    let md = markdown(&p(&run(0, &(t("body") + &note))));
+    assert_eq!(md, "body[^1]\n\n[^1]: the note\n");
+}
+
+#[test]
+fn headers_footers_and_hidden_comments_are_read_but_not_written() {
+    for tag in ["header", "footer", "hiddenComment"] {
+        let ctrl = format!(
+            "<hp:ctrl><hp:{tag}>{}</hp:{tag}></hp:ctrl>",
+            sub_list(&text("inside"))
+        );
+        assert_eq!(markdown(&p(&run(0, &(t("body") + &ctrl)))), "body\n");
+    }
+}
+
+#[test]
+fn a_table_has_cells_by_address_and_spans() {
+    let rows = vec![
+        vec![cell(0, 0, 2, 1, "head"), cell(2, 0, 1, 1, "x")],
+        vec![
+            cell(0, 1, 1, 1, "a"),
+            cell(1, 1, 1, 1, "b"),
+            cell(2, 1, 1, 1, "c"),
+        ],
+    ];
+    let md = markdown(&p(&run(0, &table(&rows))));
+    assert!(md.starts_with("| head |  | x |"), "{md}");
+    assert!(md.contains("| a | b | c |"), "{md}");
+    let document = read_document(&one(&p(&run(0, &table(&rows)))));
+    let crate::source::Inline::Control(control) = &document.sections[0].paragraphs[0].content[0]
+    else {
+        panic!("no control");
+    };
+    let crate::source::Control::Table(table) = &**control else {
+        panic!("no table");
+    };
+    assert_eq!((table.rows, table.cols, table.cells.len()), (2, 1, 5));
+    assert_eq!(table.cells[0].col_span, 2);
+}
+
+#[test]
+fn a_caption_goes_by_its_side() {
+    let caption = |side: &str| {
+        format!(
+            "<hp:caption side=\"{side}\">{}</hp:caption>",
+            sub_list(&text("cap"))
+        )
+    };
+    let inner = table(&[vec![cell(0, 0, 1, 1, "c")]]);
+    let top = markdown(&p(&run(
+        0,
+        &inner.replace("<hp:tr>", &(caption("TOP") + "<hp:tr>")),
+    )));
+    assert!(top.starts_with("cap\n"), "{top}");
+    let bottom = markdown(&p(&run(
+        0,
+        &inner.replace("<hp:tr>", &(caption("BOTTOM") + "<hp:tr>")),
+    )));
+    assert!(bottom.trim_end().ends_with("cap"), "{bottom}");
+}
+
+#[test]
+fn a_picture_names_its_package_item_and_describes_itself() {
+    let pic = "<hp:pic><hc:img binaryItemIDRef=\"image1\"/><hp:shapeComment>a  red\ncat</hp:shapeComment></hp:pic>";
+    let items = "<opf:item id=\"image1\" href=\"BinData/image1.png\" media-type=\"image/png\" isEmbeded=\"1\"/>";
+    let bytes = package(&header(), &[section(&p(&run(0, pic)))], items, &[]);
+    assert_eq!(
+        crate::to_markdown(&bytes).unwrap(),
+        "![a red cat](BinData/image1.png)\n"
+    );
+}
+
+#[test]
+fn a_picture_that_names_no_item_has_no_target() {
+    let pic = "<hp:pic><hc:img binaryItemIDRef=\"nothing\"/></hp:pic>";
+    assert_eq!(markdown(&p(&run(0, pic))), "![]()\n");
+}
+
+#[test]
+fn a_linked_item_is_a_link_and_an_embedded_one_is_data() {
+    let items = "<opf:item id=\"a\" href=\"BinData/a.png\" isEmbeded=\"0\"/><opf:item id=\"b\" href=\"BinData/b.png\" isEmbeded=\"1\"/><opf:item id=\"c\" href=\"Other/c.png\"/>";
+    let bytes = package(&header(), &[section(&text("x"))], items, &[]);
+    let document = read_document(&bytes);
+    assert_eq!(
+        document.bin_items,
+        [
+            crate::source::BinItem::Link {
+                path: "BinData/a.png".into()
+            },
+            crate::source::BinItem::Embedded {
+                path: "BinData/b.png".into()
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_group_gives_its_pictures_and_the_text_of_its_shapes() {
+    let items = "<opf:item id=\"i\" href=\"BinData/i.png\" isEmbeded=\"1\"/>";
+    let group = format!(
+        "<hp:container><hp:pic><hc:img binaryItemIDRef=\"i\"/></hp:pic><hp:rect><hp:drawText>{}</hp:drawText></hp:rect></hp:container>",
+        sub_list(&text("boxed"))
+    );
+    let bytes = package(&header(), &[section(&p(&run(0, &group)))], items, &[]);
+    assert_eq!(
+        crate::to_markdown(&bytes).unwrap(),
+        "![](BinData/i.png)\n\nboxed\n"
+    );
+}
+
+#[test]
+fn the_text_of_a_text_box_follows_the_paragraph_that_holds_it() {
+    let rect = format!(
+        "<hp:rect><hp:drawText>{}</hp:drawText></hp:rect>",
+        sub_list(&text("inside"))
+    );
+    assert_eq!(
+        markdown(&p(&run(0, &(t("before") + &rect)))),
+        "before\n\ninside\n"
+    );
+}
+
+#[test]
+fn an_equation_is_its_script_with_its_description_kept_apart() {
+    let eq = "<hp:equation><hp:shapeComment>desc</hp:shapeComment><hp:script>a over b</hp:script></hp:equation>";
+    let document = read_document(&one(&p(&run(0, eq))));
+    let crate::source::Inline::Control(control) = &document.sections[0].paragraphs[0].content[0]
+    else {
+        panic!("no control");
+    };
+    let crate::source::Control::Equation {
+        script,
+        description,
+        ..
+    } = &**control
+    else {
+        panic!("no equation");
+    };
+    assert_eq!(
+        (script.as_str(), description.as_str()),
+        ("a over b", "desc")
+    );
+}
+
+#[test]
+fn automatic_numbers_of_figures_and_tables_are_written_and_pages_are_not() {
+    let body = p(&run(
+        0,
+        "<hp:ctrl><hp:autoNum num=\"3\" numType=\"PICTURE\"/></hp:ctrl><hp:ctrl><hp:autoNum num=\"9\" numType=\"PAGE\"/></hp:ctrl><hp:t>x</hp:t>",
+    ));
+    assert_eq!(markdown(&body), "3x\n");
+}
+
+#[test]
+fn a_page_marker_is_written_for_each_way_a_paragraph_can_start_a_page() {
+    let flagged = "<hp:p paraPrIDRef=\"0\" styleIDRef=\"0\"><hp:run charPrIDRef=\"0\"><hp:t>b</hp:t></hp:run><hp:linesegarray><hp:lineseg flags=\"393217\"/></hp:linesegarray></hp:p>";
+    let unflagged = "<hp:p paraPrIDRef=\"0\" styleIDRef=\"0\"><hp:run charPrIDRef=\"0\"><hp:t>b</hp:t></hp:run><hp:linesegarray><hp:lineseg flags=\"393216\"/></hp:linesegarray></hp:p>";
+    let broken = "<hp:p paraPrIDRef=\"0\" styleIDRef=\"0\" pageBreak=\"1\"><hp:run charPrIDRef=\"0\"><hp:t>b</hp:t></hp:run></hp:p>";
+    for (second, pages) in [(flagged, true), (unflagged, false), (broken, true)] {
+        let md = markdown(&(text("a") + second));
+        assert_eq!(md.contains("<!-- page 2 -->"), pages, "{md}");
+    }
+    let md = markdown(&(text("a") + &pp(5, &run(0, &t("b")))));
+    assert!(md.contains("<!-- page 2 -->"), "{md}");
+}
+
+#[test]
+fn another_year_and_prefix_of_the_same_namespaces_read_the_same() {
+    let swap = |text: String| {
+        text.replace("hancom.co.kr/hwpml/2011/", "hancom.co.kr/hwpml/2016/")
+            .replace("hp:", "q:")
+            .replace("xmlns:hp=", "xmlns:q=")
+    };
+    let body = swap(section(&text("same")));
+    let head = swap(header());
+    let bytes = package(&head, &[body], "", &[]);
+    assert_eq!(crate::to_markdown(&bytes).unwrap(), "same\n");
+}
+
+#[test]
+fn a_section_broken_after_it_began_keeps_the_text_before_the_break() {
+    let broken = section(&(text("kept") + "<hp:p><hp:run><hp:t>lost")).replace("</hs:sec>", "");
+    let bytes = package(&header(), &[broken], "", &[]);
+    let md = crate::to_markdown(&bytes).unwrap();
+    assert!(md.starts_with("kept"), "{md}");
+}
+
+#[test]
+fn a_part_that_is_no_xml_is_damaged() {
+    let bytes = package(&header(), &["not xml at all".to_string()], "", &[]);
+    assert_eq!(kind(&bytes), ErrorKind::Damaged);
+}
+
+#[test]
+fn a_named_section_that_is_missing_from_the_archive_is_skipped() {
+    let hpf = crate::hwpx::fixture::content_hpf(2, "");
+    let body = section(&text("only"));
+    let head = header();
+    let bytes = zip(
+        &[
+            ("Contents/content.hpf", hpf.as_bytes()),
+            ("Contents/header.xml", head.as_bytes()),
+            ("Contents/section0.xml", body.as_bytes()),
+        ],
+        false,
+    );
+    assert_eq!(crate::to_markdown(&bytes).unwrap(), "only\n");
+}
+
+#[test]
+fn the_section_outline_numbering_and_start_page_come_from_the_section_properties() {
+    let first = "<hp:secPr outlineShapeIDRef=\"1\"><hp:startNum page=\"5\"/></hp:secPr>";
+    let document = read_document(&build(&[section_with(&text("x"), first)]));
+    assert_eq!(document.sections[0].outline_numbering, Some(0));
+    assert_eq!(document.sections[0].page_start, Some(5));
+}
+
+#[test]
+fn a_nested_control_past_the_depth_limit_is_dropped() {
+    let mut body = text("deep");
+    for _ in 0..10 {
+        body = p(&run(
+            0,
+            &table(&[vec![format!("<hp:tc>{}</hp:tc>", sub_list(&body))]]),
+        ));
+    }
+    let limits = Limits {
+        max_depth: 3,
+        ..Limits::default()
+    };
+    let bytes = one(&body);
+    let md = crate::to_markdown_with(&bytes, &crate::Options::default().limits(limits)).unwrap();
+    assert!(!md.contains("deep"));
+    assert!(crate::to_markdown(&bytes).unwrap().contains("deep"));
+}
+
+#[test]
+fn a_dutmal_is_ruby_text_with_its_main_and_sub_text() {
+    let dutmal = "<hp:dutmal posType=\"TOP\"><hp:mainText>\u{6F22}\u{5B57}</hp:mainText><hp:subText>kanji</hp:subText></hp:dutmal>";
+    let body = p(&run(0, &(t("a ") + dutmal + &t(" b"))));
+    assert_eq!(
+        markdown(&body),
+        "a <ruby>\u{6F22}\u{5B57}<rt>kanji</rt></ruby> b\n"
+    );
+    let document = read_document(&one(&body));
+    let Inline::Control(control) = &document.sections[0].paragraphs[0].content[1] else {
+        panic!("no control");
+    };
+    assert_eq!(
+        **control,
+        Control::Ruby {
+            base: "\u{6F22}\u{5B57}".to_string(),
+            reading: "kanji".to_string(),
+        }
+    );
+}
+
+#[test]
+fn a_dutmal_with_one_side_is_plain_text() {
+    let only_main = "<hp:dutmal><hp:mainText>base</hp:mainText></hp:dutmal>";
+    let only_sub = "<hp:dutmal><hp:subText>guide</hp:subText></hp:dutmal>";
+    let body = p(&run(0, only_main)) + &p(&run(0, only_sub));
+    assert_eq!(markdown(&body), "base\n\nguide\n");
+}
+
+#[test]
+fn a_compose_is_its_characters_in_plain_text() {
+    let compose = "<hp:compose circleType=\"CHAR\" composeType=\"OVERLAP\" charPrCnt=\"1\" composeText=\"AB\"><hp:charPr prIDRef=\"0\"/></hp:compose>";
+    let body = p(&run(0, &(t("x ") + compose + &t(" y"))));
+    assert_eq!(markdown(&body), "x AB y\n");
+    let document = read_document(&one(&body));
+    let Inline::Control(control) = &document.sections[0].paragraphs[0].content[1] else {
+        panic!("no control");
+    };
+    assert_eq!(**control, Control::Overlap("AB".to_string()));
+}
+
+#[test]
+fn a_dutmal_inside_a_control_wrapper_is_read_too() {
+    let body = p(&run(
+        0,
+        "<hp:ctrl><hp:dutmal><hp:mainText>a</hp:mainText><hp:subText>b</hp:subText></hp:dutmal></hp:ctrl>",
+    ));
+    assert_eq!(markdown(&body), "<ruby>a<rt>b</rt></ruby>\n");
+}

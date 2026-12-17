@@ -45,10 +45,16 @@ impl Budget {
 
     /// Counts one record read, and returns whether it may be read.
     pub(crate) fn record(&mut self) -> bool {
+        self.records(1)
+    }
+
+    /// Counts `count` records read, and returns whether they may be read.
+    pub(crate) fn records(&mut self, count: usize) -> bool {
         if self.failure.is_some() {
             return false;
         }
-        match self.records.checked_sub(1) {
+        let count = u64::try_from(count).unwrap_or(u64::MAX);
+        match self.records.checked_sub(count) {
             Some(left) => {
                 self.records = left;
                 true

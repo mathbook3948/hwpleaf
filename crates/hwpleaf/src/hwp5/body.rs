@@ -374,7 +374,7 @@ impl<'a> Reader<'_, 'a> {
                 let command = fields.counted_utf16();
                 let kind = match other {
                     HYPERLINK => FieldKind::Hyperlink {
-                        target: hyperlink_target(&command),
+                        target: crate::source::hyperlink_target(&command),
                     },
                     CLICK_HERE => FieldKind::ClickHere,
                     _ => FieldKind::Other(String::from_utf8_lossy(&other.to_be_bytes()).into()),
@@ -572,19 +572,6 @@ fn common_description(data: &[u8]) -> String {
     let mut fields = Fields::new(data);
     fields.seek(COMMON_DESCRIPTION_AT);
     fields.counted_utf16()
-}
-
-fn hyperlink_target(command: &str) -> String {
-    let mut target = String::new();
-    let mut characters = command.chars();
-    while let Some(character) = characters.next() {
-        match character {
-            '\\' => target.extend(characters.next()),
-            ';' => break,
-            other => target.push(other),
-        }
-    }
-    target.trim().to_string()
 }
 
 fn parameter_string(data: &[u8]) -> Option<String> {

@@ -2,7 +2,7 @@
 
 hwpleaf는 한컴오피스 문서(HWP 5.0 바이너리 형식과 HWPX 형식)를 Markdown으로 읽는 Rust 라이브러리입니다.
 
-아직 개발 중입니다. 이 버전은 HWP 5.0 문서를 읽고, HWPX는 아직 읽지 못합니다. 배포용 문서도 다른 HWP 5.0 문서처럼 읽고, 암호나 DRM으로 보호한 문서는 읽지 못합니다.
+아직 개발 중입니다. 이 버전은 HWP 5.0 문서와 HWPX 문서를 읽으며, 같은 문서를 어느 형식으로 저장해도 같은 Markdown이 나옵니다. 배포용 문서도 다른 HWP 5.0 문서처럼 읽고, 암호나 DRM으로 보호한 문서는 읽지 못합니다.
 
 [English](https://github.com/mathbook3948/hwpleaf/blob/main/README.md)
 
