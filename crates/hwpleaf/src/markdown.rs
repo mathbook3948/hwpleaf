@@ -193,7 +193,7 @@ struct Template {
 fn render_running(document: &Document, index: usize, budget: &mut Budget) -> Option<Template> {
     let running = document.running.get(index)?;
     crate::work::add(running.blocks.len());
-    let numbered = running.numbered && !mentions_slot(&running.blocks);
+    let numbered = running.numbered;
     let mut lists = Layout::default();
     let mut blocks = Blocks::default();
     for block in &running.blocks {
@@ -207,50 +207,6 @@ fn render_running(document: &Document, index: usize, budget: &mut Budget) -> Opt
         text,
         numbered,
         length: 0,
-    })
-}
-
-fn mentions_slot(blocks: &[Block]) -> bool {
-    blocks.iter().any(|block| match block {
-        Block::Paragraph(paragraph) => {
-            crate::work::add(1);
-            let in_role = match &paragraph.role {
-                Role::Heading {
-                    label: Some(label), ..
-                } => label.contains(SLOT),
-                Role::ListItem {
-                    marker: Marker::Label(label),
-                    ..
-                } => label.contains(SLOT),
-                _ => false,
-            };
-            in_role || inlines_mention_slot(&paragraph.inlines)
-        }
-        Block::Table(table) => table
-            .rows
-            .iter()
-            .flat_map(|row| &row.cells)
-            .any(|cell| mentions_slot(&cell.blocks)),
-        Block::PageBreak | Block::Running { .. } | Block::Hide { .. } => false,
-    })
-}
-
-fn inlines_mention_slot(inlines: &[Inline]) -> bool {
-    inlines.iter().any(|inline| {
-        crate::work::add(1);
-        match inline {
-            Inline::Text { text, .. } => text.contains(SLOT),
-            Inline::Link { target, inlines } => {
-                target.contains(SLOT) || inlines_mention_slot(inlines)
-            }
-            Inline::Anchor(name) => name.contains(SLOT),
-            Inline::Ruby { base, reading } => base.contains(SLOT) || reading.contains(SLOT),
-            Inline::Math { latex, .. } => latex.contains(SLOT),
-            Inline::Image { alt, target } => {
-                alt.contains(SLOT) || target.as_deref().is_some_and(|t| t.contains(SLOT))
-            }
-            Inline::LineBreak | Inline::NoteRef(_) | Inline::PageNumber => false,
-        }
     })
 }
 

@@ -72,7 +72,8 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A header is written between `<!-- header -->` and `<!-- /header -->` after the page marker and a footer between `<!-- footer -->` and `<!-- /footer -->` at the end of the page, and a document of one page writes them too.
 - A page hiding control hides the header, the footer, or both on the page that holds it, and nothing else it can hide is written.
 - An automatic page number in a header or footer shows the number of the page marker it is under, and an automatic page number in the body, and the page number position control, write nothing since the page marker holds the number.
-- A header or footer is converted and rendered once, with its page number left as a slot that each page fills by splicing its digits into the rendered text, so a page costs the size of its output and a text that holds the slot character, U+FDD0, shows no page number.
+- A header or footer is converted and rendered once, with its page number left as a slot that each page fills by splicing its digits into the rendered text, so a page costs the size of its output.
+- Unicode noncharacters, which are U+FDD0 to U+FDEF and every code point whose low 16 bits are FFFE or FFFF, carry no text and are dropped where each reader decodes text, so the slot character never occurs in document text.
 - A showing after its first is written only while all repeated showings together stay within the body written so far plus 64 KiB, so repetition at most doubles the output beyond that allowance.
 - A bookmark or paragraph in a header or footer gives no anchor.
 - An equation is converted to LaTeX and written between `$` marks inside its paragraph.

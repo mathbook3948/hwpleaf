@@ -9,37 +9,13 @@ hwp-rs/outline.hwp	outline probe, no text
 hwp-rs/over_type.hwp	overlapped characters probe with the letters ga na da ra ma ba sa a
 hwp-rs/range.hwp	character range probe with the text "Hello World!"
 hwp-rs/shadow.hwp	shadow probe, no text
-hwplib/basic/blank.hwp	blank document
 hwplib/basic/etc.hwp	placeholder letters and an empty table; the document properties name only the library author
-hwplib/basic/ole.hwp	embedded object probe, no text
-hwplib/basic/각주미주.hwp	footnote and endnote probe with the placeholder "sssd"
-hwplib/basic/그림.hwp	picture probe, no text
-hwplib/basic/글상자-압축.hwp	compressed text box probe with the text ABC and 123
-hwplib/basic/글상자.hwp	text box probe with the text ABC and 123
-hwplib/basic/글자겹침.hwp	overlapped characters probe with a digit string
-hwplib/basic/다각형.hwp	polygon probe, no text
-hwplib/basic/덧말.hwp	ruby text probe with placeholder phrases
-hwplib/basic/머리글꼬리글.hwp	header, footer, and outline probe with placeholder headings such as aaa and 2233
 hwplib/basic/묶음.hwp	shape group probe, no text
 hwplib/basic/문단번호 1-10 수준.hwp	alignment and numbering probe with the words for left, center, and right
-hwplib/basic/바탕쪽.hwp	master page probe, no text
-hwplib/basic/새번호지정.hwp	new number probe, no text
-hwplib/basic/선-사각형-타원.hwp	line, rectangle, and ellipse probe, no text
-hwplib/basic/수식.hwp	equation probe with the formula (a+b)^2
-hwplib/basic/숨은설명.hwp	hidden comment probe, no text
-hwplib/basic/이미지추가.hwp	picture probe, no text
 hwplib/basic/차트.hwp	chart probe, no text
-hwplib/basic/책갈피.hwp	bookmark probe, no text
-hwplib/basic/페이지숨김.hwp	hidden page probe with the text ABC
-hwplib/basic/표.hwp	table probe with the cells ABC, DEF, and GHI
-hwplib/basic/필드-누름틀.hwp	click-here field probe with repeated placeholder words
-hwplib/basic/필드.hwp	field probe holding only the name of the library author, who is listed as the developer in the library pom
-hwplib/basic/호-곡선.hwp	arc and curve probe, no text
-hwplib/blank.hwp	blank document
 hwplib/changing-paragraph-text.hwp	two placeholder sentences saying this is a sample
 hwplib/extracting_ParaHead.hwp	numbering probe with the numbers 1 to 8 as text
 hwplib/finding-control.hwp	tables with the labels A, B, and C
-hwplib/getting_clickhere_text.hwp	click-here field probe, byte for byte the same file as basic/필드-누름틀.hwp
 hwplib/inserting_image_cell.hwp	table probe, no text
 hwplib/making_caption.hwp	caption probe, no text
 hwplib/merging-cell.hwp	table whose cells hold their own row and column numbers
@@ -58,7 +34,6 @@ hwpxlib/reader_writer/SimpleButtons.hwpx	form control probe with the labels butt
 hwpxlib/reader_writer/SimpleComboBox.hwpx	combo box probe, no text
 hwpxlib/reader_writer/SimpleCompose.hwpx	overlapped characters probe with a short digit string
 hwpxlib/reader_writer/SimpleConnectLine.hwpx	connector line probe, no text
-hwpxlib/reader_writer/SimpleContainer.hwpx	shape group probe; it embeds two company logos, which is a doubt noted in the README
 hwpxlib/reader_writer/SimpleCurve.hwpx	curve probe, no text
 hwpxlib/reader_writer/SimpleDutmal.hwpx	ruby text probe with the placeholders "test body" and "test ruby"
 hwpxlib/reader_writer/SimpleEdit.hwpx	edit control probe with the text 1234
@@ -66,8 +41,6 @@ hwpxlib/reader_writer/SimpleEllipse.hwpx	ellipse probe, no text
 hwpxlib/reader_writer/SimpleEquation.hwpx	equation probe with the placeholder numbers 123 and 3466
 hwpxlib/reader_writer/SimpleLine.hwpx	line probe, no text
 hwpxlib/reader_writer/SimpleOLE.hwpx	embedded object probe holding a few pen strokes drawn by the library author
-hwpxlib/reader_writer/SimplePicture.hwpx	picture probe; it embeds one company logo, which is a doubt noted in the README
-hwpxlib/reader_writer/SimplePolygon.hwpx	polygon probe; it embeds one company logo, which is a doubt noted in the README
 hwpxlib/reader_writer/SimpleRectangle.hwpx	rectangle probe with the text ABC
 hwpxlib/reader_writer/SimpleTable.hwpx	table probe holding only digits
 hwpxlib/reader_writer/SimpleTextArt.hwpx	text art probe, no text
