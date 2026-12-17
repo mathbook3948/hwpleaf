@@ -1,4 +1,5 @@
 mod body;
+mod distribution;
 mod doc_info;
 mod header;
 mod records;
@@ -24,6 +25,7 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
     let mut streams = Streams::new(compound, limits);
     let header = header::read(&mut streams)?;
     streams.set_compressed(header.compressed);
+    streams.set_distribution(header.distribution);
     let info = streams
         .read(&["DocInfo"])?
         .ok_or_else(|| Error::new(ErrorKind::Damaged, "the document has no DocInfo stream"))?;
@@ -31,21 +33,19 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
     drop(info);
     budget.check()?;
     let mut index = 0usize;
-    loop {
-        let name = format!("Section{index}");
-        let Some(data) = streams.read(&["BodyText", &name])? else {
-            break;
-        };
+    while let Some(data) = streams.read_section(index)? {
         let section = body::read_section(&data, limits.max_depth, budget);
         budget.check()?;
         document.sections.push(section);
         index = index.saturating_add(1);
     }
     if document.sections.is_empty() {
-        return Err(Error::new(
-            ErrorKind::Damaged,
-            "the document has no BodyText stream",
-        ));
+        let message = if header.distribution {
+            "the distribution document has no ViewText section stream"
+        } else {
+            "the document has no BodyText section stream"
+        };
+        return Err(Error::new(ErrorKind::Damaged, message));
     }
     Ok(document)
 }

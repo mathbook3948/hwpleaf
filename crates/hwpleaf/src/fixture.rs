@@ -657,6 +657,10 @@ pub(crate) fn compress(data: &[u8]) -> Vec<u8> {
     miniz_oxide::deflate::compress_to_vec(data, 6)
 }
 
+pub(crate) const FLAG_DISTRIBUTION: u32 = 1 << 2;
+
+pub(crate) const DISTRIBUTION_KEY: [u8; 16] = *b"fixture key 0123";
+
 pub(crate) fn hwp_with(attributes: u32, info: &[u8], sections: &[Vec<u8>]) -> Vec<u8> {
     let pack = |data: &[u8]| {
         if attributes & FLAG_COMPRESSED != 0 {
@@ -667,9 +671,25 @@ pub(crate) fn hwp_with(attributes: u32, info: &[u8], sections: &[Vec<u8>]) -> Ve
     };
     let header = file_header(attributes);
     let info = pack(info);
-    let bodies: Vec<Vec<u8>> = sections.iter().map(|section| pack(section)).collect();
+    let bodies: Vec<Vec<u8>> = sections
+        .iter()
+        .enumerate()
+        .map(|(index, section)| {
+            let body = pack(section);
+            if attributes & FLAG_DISTRIBUTION != 0 {
+                view_stream(0x0102_0300 | index as u32, &DISTRIBUTION_KEY, &body)
+            } else {
+                body
+            }
+        })
+        .collect();
+    let storage = if attributes & FLAG_DISTRIBUTION != 0 {
+        "ViewText"
+    } else {
+        "BodyText"
+    };
     let names: Vec<String> = (0..bodies.len())
-        .map(|index| format!("BodyText/Section{index}"))
+        .map(|index| format!("{storage}/Section{index}"))
         .collect();
     let mut streams: Vec<(&str, &[u8])> = vec![("FileHeader", &header), ("DocInfo", &info)];
     for (name, body) in names.iter().zip(&bodies) {
@@ -695,4 +715,135 @@ impl Shapes {
 
 pub(crate) fn markdown(shapes: &Shapes, paras: &[Para]) -> String {
     crate::to_markdown(&hwp(shapes, &[paragraphs(0, paras)])).unwrap()
+}
+
+fn sbox() -> [u8; 256] {
+    let multiply = |mut a: u8, mut b: u8| {
+        let mut product = 0u8;
+        while b != 0 {
+            if b & 1 != 0 {
+                product ^= a;
+            }
+            let carry = a & 0x80;
+            a <<= 1;
+            if carry != 0 {
+                a ^= 0x1B;
+            }
+            b >>= 1;
+        }
+        product
+    };
+    let mut table = [0u8; 256];
+    for (x, slot) in table.iter_mut().enumerate() {
+        let mut inverse = 0u8;
+        for candidate in 1..=255u8 {
+            if multiply(x as u8, candidate) == 1 {
+                inverse = candidate;
+            }
+        }
+        *slot = inverse
+            ^ inverse.rotate_left(1)
+            ^ inverse.rotate_left(2)
+            ^ inverse.rotate_left(3)
+            ^ inverse.rotate_left(4)
+            ^ 0x63;
+    }
+    table
+}
+
+fn times_two(byte: u8) -> u8 {
+    (byte << 1) ^ if byte & 0x80 != 0 { 0x1B } else { 0 }
+}
+
+pub(crate) fn aes_encrypt_ecb(key: &[u8; 16], data: &[u8]) -> Vec<u8> {
+    assert_eq!(data.len() % 16, 0);
+    let sbox = sbox();
+    let mut words: Vec<[u8; 4]> = key.chunks(4).map(|word| word.try_into().unwrap()).collect();
+    let mut constant = 1u8;
+    for at in 4..44 {
+        let mut word = words[at - 1];
+        if at % 4 == 0 {
+            word.rotate_left(1);
+            word = word.map(|byte| sbox[usize::from(byte)]);
+            word[0] ^= constant;
+            constant = times_two(constant);
+        }
+        let earlier = words[at - 4];
+        words.push(std::array::from_fn(|n| word[n] ^ earlier[n]));
+    }
+    let round_key = |round: usize| -> Vec<u8> { words[round * 4..round * 4 + 4].concat() };
+    let mut out = Vec::new();
+    for block in data.chunks(16) {
+        let mut state: Vec<u8> = block.to_vec();
+        let xor_key = |state: &mut Vec<u8>, round: usize| {
+            for (byte, key_byte) in state.iter_mut().zip(round_key(round)) {
+                *byte ^= key_byte;
+            }
+        };
+        xor_key(&mut state, 0);
+        for round in 1..=10 {
+            let substituted: Vec<u8> = state.iter().map(|byte| sbox[usize::from(*byte)]).collect();
+            let mut shifted = vec![0u8; 16];
+            for column in 0..4 {
+                for row in 0..4 {
+                    shifted[column * 4 + row] = substituted[((column + row) % 4) * 4 + row];
+                }
+            }
+            state = shifted;
+            if round != 10 {
+                for column in state.chunks_mut(4) {
+                    let [a, b, c, d]: [u8; 4] = column.try_into().unwrap();
+                    let (a2, b2, c2, d2) = (times_two(a), times_two(b), times_two(c), times_two(d));
+                    column[0] = a2 ^ b2 ^ b ^ c ^ d;
+                    column[1] = a ^ b2 ^ c2 ^ c ^ d;
+                    column[2] = a ^ b ^ c2 ^ d2 ^ d;
+                    column[3] = a2 ^ a ^ b ^ c ^ d2;
+                }
+            }
+            xor_key(&mut state, round);
+        }
+        out.extend(state);
+    }
+    out
+}
+
+pub(crate) fn pad_stream(seed: u32) -> Vec<u8> {
+    let mut state = seed;
+    let mut next = move || {
+        state = state.wrapping_mul(214_013).wrapping_add(2_531_011);
+        (state >> 16) & 0x7FFF
+    };
+    let mut pad = Vec::new();
+    while pad.len() < 256 {
+        let value = (next() & 0xFF) as u8;
+        let count = (next() & 0x0F) + 1;
+        pad.extend(std::iter::repeat_n(value, count as usize));
+    }
+    pad.truncate(256);
+    pad
+}
+
+pub(crate) fn distribution_record(seed: u32, key: &[u8; 16]) -> Vec<u8> {
+    let pad = pad_stream(seed);
+    let mut plain = vec![0u8; 256];
+    plain[..4].copy_from_slice(&seed.to_le_bytes());
+    for (byte, mask) in plain.iter_mut().zip(&pad).take(4) {
+        *byte ^= mask;
+    }
+    let offset = (seed & 0x0F) as usize + 4;
+    plain[offset..offset + 16].copy_from_slice(key);
+    plain
+        .iter()
+        .zip(pad)
+        .map(|(byte, mask)| byte ^ mask)
+        .collect()
+}
+
+pub(crate) fn view_stream(seed: u32, key: &[u8; 16], body: &[u8]) -> Vec<u8> {
+    let mut stream = record(28, 0, &distribution_record(seed, key));
+    let missing = 16 - body.len() % 16;
+    let mut padded = body.to_vec();
+    padded.extend(std::iter::repeat_n(missing as u8, missing));
+    stream.extend(aes_encrypt_ecb(key, &padded));
+    stream
 }

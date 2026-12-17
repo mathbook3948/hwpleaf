@@ -16,6 +16,8 @@ pub(crate) struct Header {
     pub(crate) version: [u8; 4],
     /// Whether the streams are compressed.
     pub(crate) compressed: bool,
+    /// Whether the body is in encrypted `ViewText` streams.
+    pub(crate) distribution: bool,
 }
 
 /// Reads and checks the FileHeader stream.
@@ -42,12 +44,6 @@ pub(crate) fn read(streams: &mut Streams<'_>) -> Result<Header, Error> {
             "the document is protected by a password",
         ));
     }
-    if attributes & DISTRIBUTION != 0 {
-        return Err(Error::new(
-            ErrorKind::Unsupported,
-            "the document is a distribution document, whose body is encrypted",
-        ));
-    }
     if attributes & DRM != 0 {
         return Err(Error::new(
             ErrorKind::Unsupported,
@@ -57,5 +53,6 @@ pub(crate) fn read(streams: &mut Streams<'_>) -> Result<Header, Error> {
     Ok(Header {
         version,
         compressed: attributes & COMPRESSED != 0,
+        distribution: attributes & DISTRIBUTION != 0,
     })
 }
