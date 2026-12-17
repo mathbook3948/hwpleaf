@@ -6,6 +6,32 @@ use crate::source::CaptionSide;
 use crate::source::Shape;
 use crate::source::ShapeKind;
 
+const AUTOMATIC_SENTENCES: [&str; 3] = [
+    "\u{ADF8}\u{B9BC}\u{C785}\u{B2C8}\u{B2E4}.",
+    "\u{ADF8}\u{B9BC} \u{C785}\u{B2C8}\u{B2E4}.",
+    "This is Picture.",
+];
+
+fn alt_text(description: &str) -> String {
+    if is_automatic(description) {
+        return String::new();
+    }
+    description.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn is_automatic(description: &str) -> bool {
+    let text = description.trim();
+    AUTOMATIC_SENTENCES
+        .iter()
+        .filter_map(|sentence| text.strip_prefix(sentence))
+        .any(|rest| {
+            rest.lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .all(|line| line.contains(':'))
+        })
+}
+
 impl Converter<'_> {
     /// The pictures of a shape as images, and its text and caption as blocks around the
     /// paragraph that holds it.
@@ -25,11 +51,7 @@ impl Converter<'_> {
         crate::work::add(1);
         match &shape.kind {
             ShapeKind::Picture { bin_item } => inlines.push(Inline::Image {
-                alt: shape
-                    .description
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" "),
+                alt: alt_text(&shape.description),
                 target: bin_item.and_then(|index| self.bin_target(index)),
             }),
             ShapeKind::Group(children) => {

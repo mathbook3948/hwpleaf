@@ -11,13 +11,13 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - The reader is three stages: a format reader, a shared conversion, and a Markdown renderer.
 - There are two format readers, one for HWP 5.0 and one for HWPX, and each turns its file into the same source model, which mirrors Hancom's document model rather than Markdown.
 - The source model holds the document's character shapes, paragraph shapes, styles, numberings, bullets, and binary items, and its sections, each a list of paragraphs whose content is text runs in a character shape and controls in reading order.
-- Controls are tables, drawing objects with their pictures and text, equations as Hancom equation script, footnotes and endnotes, headers and footers, field starts and ends, bookmarks, and automatic numbers.
+- Controls are tables, drawing objects with their pictures and text, equations as Hancom equation script, footnotes and endnotes, headers and footers, field starts and ends, bookmarks, automatic numbers, ruby text, and overlapping characters.
 - Shapes, styles, numberings, bullets, and binary items are referred to by index, with the ids each format uses mapped to the same indices.
 - One conversion turns the source model into the Markdown model, so headings, lists, emphasis, tables, notes, and links are decided once for both formats.
 - The Markdown model and renderer are those of docxleaf, written again for hwpleaf, so the two crates write the same Markdown for the same structure.
 - An HWP file is recognized by the compound file signature and an HWPX file by the ZIP signature, and the format reader is chosen from that alone.
 - An HWPX file is a ZIP package read through its container file and OPF manifest, with the header from the manifest item named header, and the sections in the order of the spine, or by the number in their names when the manifest lists none.
-- A ZIP reader and an XML reader of the crate's own bound every entry, byte, node, and nesting depth by the same `Limits` as the HWP 5.0 reader, charging each ZIP entry, XML element, attribute, namespace declaration, and run of text to the record budget.
+- A ZIP reader and an XML reader of the crate's own bound every entry, byte, node, and nesting depth by the same `Limits` as the HWP 5.0 reader, charging each ZIP entry, XML element, attribute, namespace declaration, and run of text to the record budget and, at its size, to the memory budget.
 - HWPX elements are matched by namespace family and local name, never by prefix, and any year of a Hancom namespace counts as the same family.
 - A part of XML that breaks after its root began keeps the tree up to there, and a document type declaration is refused.
 - A `switch` takes the first case that requires only the 2016 paragraph or unit namespaces, and otherwise its default.
@@ -26,9 +26,12 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A strikethrough with the three-dimensional line shape is no strikethrough in either format, and a character shape that marks both superscript and subscript is a superscript.
 - An outline or numbered paragraph at level 8 to 10 takes its level from the explicit level in HWPX and from the extended level field of its paragraph shape in HWP 5.0.
 - Change tracking marks, text art, form controls, and master pages are not read, so deleted text that the file keeps stays in the text.
-- An HWP 5.0 file's streams are read through a compound file reader, and its records through one record reader that bounds every size by the bytes left.
-- A distribution document's body streams are decrypted with the key its own distribution record carries, and then read like any other body stream.
-- A password-protected document and an HWP 3.x file fail with `ErrorKind::Unsupported`.
+- An HWP 5.0 file's streams are read through a compound file reader, and its records through one cursor over the stream bytes that bounds every size by the bytes left.
+- A record's children are the records after it with a greater level, and the cursor reads them in one pass with no index of the records.
+- Every node that either format reader, the conversion, and the Markdown writer build, and every id map of the HWPX header, is charged to one memory budget, `Limits::max_memory_bytes`, at its size when it is made.
+- A document that passes the memory budget or the record limit fails with `ErrorKind::LimitExceeded` and no text.
+- A character shape refers to its font name by index, and a style's outline level is read once per style.
+- A password-protected document, a distribution document, and an HWP 3.x file fail with `ErrorKind::Unsupported`.
 - An outline paragraph at level L is a Markdown heading of level L plus 1, capped at 6, and a style named for an outline level N gives level N without a label.
 - A heading takes its label from the outline numbering of its section.
 - A numbered paragraph is a list item at its level, with a label built from the format string of its numbering and the number format of each level.
@@ -38,6 +41,8 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A label that is only a number and a period becomes a plain number marker, and any other label is written as text.
 - A bulleted paragraph is a bullet item whatever its bullet character.
 - Bold, italic, underline, strikethrough, superscript, and subscript come from the character shape, and links carry no underline.
+- A ruby control is written as `<ruby>` with its main text and its sub text in `<rt>`, and one with only one of the two is written as that text.
+- An overlapping-characters control is written as its characters in plain text.
 - Fields other than hyperlinks pass their text through unchanged.
 - A hyperlink takes the target of its field command up to the first unescaped semicolon.
 - The first row of a table is its header, and a top-level table is always written as a GFM table with a merged cell shown once.
@@ -46,13 +51,16 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A caption is written before or after its table or shape by its side, and its automatic number is written as digits.
 - Footnotes and endnotes share one numbering in order of first reference, and a note drops its own automatic number.
 - A picture is an image whose target is the path of its binary item and whose alt text is its description with whitespace collapsed.
+- A description that starts with Hancom's fixed picture sentence, in Korean or English, and holds only `label: value` lines after it is the automatic description and gives no alt text.
 - The text of a text box or drawing object becomes blocks after the paragraph that holds it.
 - A bookmark is written as an anchor only when a link targets it.
 - A page marker is written when a paragraph starts a page by its line layout, its page-break flag, or its paragraph shape, or when a new section begins, and only when the document has more than one page.
 - Headers, footers, master pages, and hidden comments are read but not written.
-- An equation is written as its script in inline code until the script is converted to LaTeX.
+- An equation is converted to LaTeX and written between `$` marks inside its paragraph.
+- An equation that is the only visible content of its paragraph is written as display math between `$$` lines.
+- An equation with an empty script is dropped.
 
 ## Open
 
-- How Hancom equation script maps to LaTeX.
+- Whether a distribution document's body streams are decrypted with the key its own distribution record carries, and then read like any other body stream.
 - How page boundaries, headers, and footers show in the Markdown.

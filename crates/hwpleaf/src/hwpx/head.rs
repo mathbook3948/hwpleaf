@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use crate::budget::Budget;
 use crate::hwpx::switch::expanded;
 use crate::source::Baseline;
 use crate::source::Bullet;
@@ -25,6 +26,7 @@ pub(crate) struct Refs {
 }
 
 const NO_INDEX: usize = usize::MAX;
+const MAP_ENTRY: usize = 48;
 
 impl Refs {
     pub(crate) fn char_shape(&self, id: Option<u32>) -> usize {
@@ -52,9 +54,9 @@ pub(crate) fn number(value: Option<&str>) -> Option<u32> {
     value.and_then(|text| text.trim().parse().ok())
 }
 
-/// Reads the definitions of `Contents/header.xml` into `document`, and returns the indices
-/// that its ids map to.
-pub(crate) fn read(tree: &Tree, document: &mut Document) -> Refs {
+/// Reads the definitions of `Contents/header.xml` into `document`, charging each to `budget`,
+/// and returns the indices that its ids map to.
+pub(crate) fn read(tree: &Tree, document: &mut Document, budget: &mut Budget) -> Refs {
     let mut refs = Refs::default();
     let Some(root) = tree.root() else {
         return refs;
@@ -62,7 +64,7 @@ pub(crate) fn read(tree: &Tree, document: &mut Document) -> Refs {
     let Some(list) = root.child(Ns::Head, "refList") else {
         return refs;
     };
-    let faces = hangul_faces(list);
+    let faces = hangul_faces(list, document, budget);
     let mut bullets: HashMap<u32, usize> = HashMap::new();
     let mut groups: Vec<Element<'_>> = list.elements().collect();
     groups.sort_by_key(|group| !matches!(group.name(), "numberings" | "bullets"));
@@ -72,18 +74,23 @@ pub(crate) fn read(tree: &Tree, document: &mut Document) -> Refs {
                 for item in group.elements().filter(|e| e.is(Ns::Head, "charPr")) {
                     crate::work::add(1);
                     let id = number(item.attribute("id"));
-                    note(&mut refs.char_shapes, id, document.char_shapes.len());
-                    document.char_shapes.push(char_shape(item, &faces));
+                    let shape = char_shape(item, &faces);
+                    if !keep(budget, &mut document.char_shapes, shape, 0, |index| {
+                        note(&mut refs.char_shapes, id, index);
+                    }) {
+                        break;
+                    }
                 }
             }
             "paraProperties" => {
                 for item in group.elements().filter(|e| e.is(Ns::Head, "paraPr")) {
                     crate::work::add(1);
                     let id = number(item.attribute("id"));
-                    note(&mut refs.para_shapes, id, document.para_shapes.len());
-                    document.para_shapes.push(ParaShape::default());
-                    if let Some(shape) = document.para_shapes.last_mut() {
-                        *shape = para_shape(item, &refs, &bullets);
+                    let shape = para_shape(item, &refs, &bullets);
+                    if !keep(budget, &mut document.para_shapes, shape, 0, |index| {
+                        note(&mut refs.para_shapes, id, index);
+                    }) {
+                        break;
                     }
                 }
             }
@@ -91,19 +98,29 @@ pub(crate) fn read(tree: &Tree, document: &mut Document) -> Refs {
                 for item in group.elements().filter(|e| e.is(Ns::Head, "numbering")) {
                     crate::work::add(1);
                     let id = number(item.attribute("id"));
-                    note(&mut refs.numberings, id, document.numberings.len());
-                    document.numberings.push(numbering(item));
+                    let value = numbering(item, budget);
+                    if !keep(budget, &mut document.numberings, value, 0, |index| {
+                        note(&mut refs.numberings, id, index);
+                    }) {
+                        break;
+                    }
                 }
             }
             "bullets" => {
                 for item in group.elements().filter(|e| e.is(Ns::Head, "bullet")) {
                     crate::work::add(1);
                     let id = number(item.attribute("id"));
-                    note(&mut bullets, id, document.bullets.len());
-                    document.bullets.push(bullet(item));
+                    if !keep(budget, &mut document.bullets, bullet(item), 0, |index| {
+                        note(&mut bullets, id, index);
+                    }) {
+                        break;
+                    }
                 }
             }
             _ => {}
+        }
+        if !budget.alive() {
+            return refs;
         }
     }
     for item in list
@@ -114,15 +131,35 @@ pub(crate) fn read(tree: &Tree, document: &mut Document) -> Refs {
     {
         crate::work::add(1);
         let id = number(item.attribute("id"));
-        note(&mut refs.styles, id, document.styles.len());
-        document.styles.push(Style {
+        let style = Style {
             name: item.attribute("name").unwrap_or_default().to_string(),
             english_name: item.attribute("engName").unwrap_or_default().to_string(),
             para_shape: index_of(&refs.para_shapes, item.attribute("paraPrIDRef")),
             char_shape: index_of(&refs.char_shapes, item.attribute("charPrIDRef")),
-        });
+        };
+        let heap = style.name.len().saturating_add(style.english_name.len());
+        if !keep(budget, &mut document.styles, style, heap, |index| {
+            note(&mut refs.styles, id, index);
+        }) {
+            break;
+        }
     }
     refs
+}
+
+fn keep<T>(
+    budget: &mut Budget,
+    items: &mut Vec<T>,
+    item: T,
+    heap: usize,
+    mut placed: impl FnMut(usize),
+) -> bool {
+    if !budget.node::<T>(heap) || !budget.bytes(MAP_ENTRY) {
+        return false;
+    }
+    placed(items.len());
+    items.push(item);
+    true
 }
 
 fn note(map: &mut HashMap<u32, usize>, id: Option<u32>, index: usize) {
@@ -135,7 +172,11 @@ fn index_of(map: &HashMap<u32, usize>, id: Option<&str>) -> Option<usize> {
     number(id).and_then(|id| map.get(&id).copied())
 }
 
-fn hangul_faces(list: Element<'_>) -> HashMap<u32, String> {
+fn hangul_faces(
+    list: Element<'_>,
+    document: &mut Document,
+    budget: &mut Budget,
+) -> HashMap<u32, usize> {
     let mut faces = HashMap::new();
     let Some(group) = list.child(Ns::Head, "fontfaces") else {
         return faces;
@@ -146,10 +187,13 @@ fn hangul_faces(list: Element<'_>) -> HashMap<u32, String> {
         }
         for font in face.elements().filter(|e| e.is(Ns::Head, "font")) {
             crate::work::add(1);
-            if let Some(id) = number(font.attribute("id")) {
-                faces
-                    .entry(id)
-                    .or_insert_with(|| font.attribute("face").unwrap_or_default().to_string());
+            let name = font.attribute("face").unwrap_or_default().to_string();
+            let id = number(font.attribute("id"));
+            let heap = name.len();
+            if !keep(budget, &mut document.faces, name, heap, |index| {
+                note(&mut faces, id, index);
+            }) {
+                break;
             }
         }
         break;
@@ -157,7 +201,7 @@ fn hangul_faces(list: Element<'_>) -> HashMap<u32, String> {
     faces
 }
 
-fn char_shape(item: Element<'_>, faces: &HashMap<u32, String>) -> CharShape {
+fn char_shape(item: Element<'_>, faces: &HashMap<u32, usize>) -> CharShape {
     let mut shape = CharShape::default();
     for child in expanded(item) {
         match child.name() {
@@ -174,10 +218,7 @@ fn char_shape(item: Element<'_>, faces: &HashMap<u32, String>) -> CharShape {
                 shape.vertical = Baseline::Subscript
             }
             "fontRef" => {
-                if let Some(name) = number(child.attribute("hangul")).and_then(|id| faces.get(&id))
-                {
-                    shape.face.clone_from(name);
-                }
+                shape.face = index_of(faces, child.attribute("hangul"));
             }
             _ => {}
         }
@@ -235,17 +276,21 @@ fn number_format(name: &str) -> NumberFormat {
     }
 }
 
-fn numbering(item: Element<'_>) -> Numbering {
+fn numbering(item: Element<'_>, budget: &mut Budget) -> Numbering {
     let whole = number(item.attribute("start")).unwrap_or(0);
     let mut heads: Vec<(u32, NumberLevel)> = Vec::new();
     for head in item.elements().filter(|e| e.is(Ns::Head, "paraHead")) {
         crate::work::add(1);
         let level = number(head.attribute("level")).unwrap_or(0);
         let start = number(head.attribute("start")).unwrap_or(0);
+        let format = head.text();
+        if !budget.node::<(u32, NumberLevel)>(format.len()) {
+            break;
+        }
         heads.push((
             level,
             NumberLevel {
-                format: head.text(),
+                format,
                 number: number_format(head.attribute("numFormat").unwrap_or_default()),
                 start: if start == 0 { whole.max(1) } else { start },
             },

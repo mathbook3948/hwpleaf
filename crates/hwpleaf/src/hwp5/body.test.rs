@@ -6,9 +6,7 @@ use crate::source::Control;
 use crate::source::Inline;
 
 fn read(bytes: &[u8]) -> Section {
-    let mut budget = u64::MAX;
-    let records = Records::parse(bytes, &mut budget).unwrap();
-    read_section(&records, 64)
+    read_section(bytes, 64, &mut Budget::unlimited())
 }
 
 fn texts(paragraph: &Paragraph) -> Vec<(String, usize)> {
@@ -299,8 +297,32 @@ fn nesting_past_the_depth_limit_is_dropped_without_recursing() {
         inner = Para::new().control(11, b"tbl ", crate::fixture::table(1, 1, 1, &cells, &[]));
     }
     let bytes = inner.bytes(0);
-    let mut budget = u64::MAX;
-    let records = Records::parse(&bytes, &mut budget).unwrap();
-    let section = read_section(&records, 8);
+    let section = read_section(&bytes, 8, &mut Budget::unlimited());
     assert_eq!(section.paragraphs.len(), 1);
+}
+
+#[test]
+fn ruby_and_overlap_controls_give_their_texts() {
+    let para = Para::new()
+        .control(23, b"tdut", crate::fixture::ruby(1, "main", "sub"))
+        .control(23, b"tcps", crate::fixture::overlap(1, "ab"));
+    let section = read(&para.bytes(0));
+    let controls: Vec<&Control> = section.paragraphs[0]
+        .content
+        .iter()
+        .filter_map(|inline| match inline {
+            Inline::Control(control) => Some(&**control),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        controls,
+        [
+            &Control::Ruby {
+                base: "main".into(),
+                reading: "sub".into()
+            },
+            &Control::Overlap("ab".into())
+        ]
+    );
 }

@@ -21,3 +21,6 @@ quick-xml = "0.42.0"
 
 [package.metadata.docs.rs]
 targets = ["x86_64-unknown-linux-gnu"]
+
+[dev-dependencies]
+peak_alloc = "0.3.0"

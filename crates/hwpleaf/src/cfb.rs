@@ -118,13 +118,14 @@ impl<'b> Compound<'b> {
                 .ok()?
                 .checked_add(skip)?
                 .checked_mul(sector)?;
-            data.extend_from_slice(source.get(at..at.checked_add(sector)?)?);
+            let whole = source.get(at..at.checked_add(sector)?)?;
+            let wanted = size.saturating_sub(data.len()).min(sector);
+            data.extend_from_slice(whole.get(..wanted)?);
             current = *table.get(usize::try_from(current).ok()?)?;
         }
         if data.len() < size {
             return None;
         }
-        data.truncate(size);
         Some(data)
     }
 }

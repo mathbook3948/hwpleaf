@@ -1,9 +1,10 @@
 use super::*;
+use crate::limits::Limits;
 
 const HP: &str = "http://www.hancom.co.kr/hwpml/2011/paragraph";
 
 fn parse(text: &str) -> Tree {
-    Tree::parse(text.as_bytes(), 64, &mut u64::MAX.clone(), &["t"]).unwrap()
+    Tree::parse(text.as_bytes(), 64, &mut Budget::unlimited(), &["t"]).unwrap()
 }
 
 fn names(element: Element<'_>) -> Vec<String> {
@@ -73,7 +74,7 @@ fn control_characters_are_dropped_from_text() {
 
 #[test]
 fn a_document_type_is_refused() {
-    let error = Tree::parse(b"<!DOCTYPE r []><r/>", 64, &mut u64::MAX.clone(), &[]).unwrap_err();
+    let error = Tree::parse(b"<!DOCTYPE r []><r/>", 64, &mut Budget::unlimited(), &[]).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Damaged);
 }
 
@@ -90,7 +91,7 @@ fn a_part_cut_after_its_root_began_keeps_what_was_read() {
 #[test]
 fn a_part_without_a_root_is_damaged() {
     for text in ["", "plain text", "<!-- x -->", "<"] {
-        let error = Tree::parse(text.as_bytes(), 64, &mut u64::MAX.clone(), &[]).unwrap_err();
+        let error = Tree::parse(text.as_bytes(), 64, &mut Budget::unlimited(), &[]).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Damaged, "{text:?}");
     }
 }
@@ -105,7 +106,7 @@ fn a_second_root_ends_the_part() {
 fn a_byte_order_mark_and_invalid_utf8_are_tolerated() {
     let mut bytes = vec![0xEF, 0xBB, 0xBF];
     bytes.extend_from_slice(b"<t>a\xFFb</t>");
-    let tree = Tree::parse(&bytes, 64, &mut u64::MAX.clone(), &[]).unwrap();
+    let tree = Tree::parse(&bytes, 64, &mut Budget::unlimited(), &[]).unwrap();
     assert_eq!(tree.root().unwrap().text(), "a\u{FFFD}b");
 }
 
@@ -113,20 +114,24 @@ fn a_byte_order_mark_and_invalid_utf8_are_tolerated() {
 fn nesting_past_the_depth_limit_fails_with_limit_exceeded() {
     let depth = 64 * 16 + 40;
     let text = format!("{}{}", "<a>".repeat(depth), "</a>".repeat(depth));
-    let error = Tree::parse(text.as_bytes(), 64, &mut u64::MAX.clone(), &[]).unwrap_err();
+    let error = Tree::parse(text.as_bytes(), 64, &mut Budget::unlimited(), &[]).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::LimitExceeded);
     let text = format!("{}{}", "<a>".repeat(100), "</a>".repeat(100));
-    assert!(Tree::parse(text.as_bytes(), 64, &mut u64::MAX.clone(), &[]).is_ok());
+    assert!(Tree::parse(text.as_bytes(), 64, &mut Budget::unlimited(), &[]).is_ok());
+}
+
+fn records(count: u64) -> Budget {
+    Budget::new(&Limits {
+        max_records: count,
+        ..Limits::default()
+    })
 }
 
 #[test]
 fn every_node_counts_against_the_record_budget() {
     let text = "<r><a x=\"1\" y=\"2\"/><b/>text</r>";
-    let mut budget = 100;
-    Tree::parse(text.as_bytes(), 64, &mut budget, &[]).unwrap();
-    assert_eq!(budget, 100 - 6);
-    let mut small = 5;
-    let error = Tree::parse(text.as_bytes(), 64, &mut small, &[]).unwrap_err();
+    Tree::parse(text.as_bytes(), 64, &mut records(6), &[]).unwrap();
+    let error = Tree::parse(text.as_bytes(), 64, &mut records(5), &[]).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::LimitExceeded);
 }
 
@@ -136,7 +141,21 @@ fn namespace_declarations_count_against_the_record_budget() {
         .map(|n| format!(" xmlns:p{n}=\"urn:{n}\""))
         .collect();
     let text = format!("<r{declarations}/>");
-    let mut budget = 40;
-    let error = Tree::parse(text.as_bytes(), 64, &mut budget, &[]).unwrap_err();
+    let error = Tree::parse(text.as_bytes(), 64, &mut records(40), &[]).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+    Tree::parse(text.as_bytes(), 64, &mut records(51), &[]).unwrap();
+}
+
+#[test]
+fn every_node_is_charged_to_the_memory_budget() {
+    let text = format!("<r>{}</r>", "<a x=\"yyyy\">zzzz</a>".repeat(100));
+    let small = |bytes: u64| {
+        Budget::new(&Limits {
+            max_memory_bytes: bytes,
+            ..Limits::default()
+        })
+    };
+    let error = Tree::parse(text.as_bytes(), 64, &mut small(4096), &[]).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+    Tree::parse(text.as_bytes(), 64, &mut small(1 << 20), &[]).unwrap();
 }

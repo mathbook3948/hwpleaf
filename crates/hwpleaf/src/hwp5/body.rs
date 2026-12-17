@@ -1,8 +1,10 @@
 use std::collections::HashMap;
 use std::collections::VecDeque;
 
+use crate::budget::Budget;
+use crate::hwp5::records::Cursor;
 use crate::hwp5::records::Fields;
-use crate::hwp5::records::Records;
+use crate::hwp5::records::Record;
 use crate::source::AutoNumberKind;
 use crate::source::Caption;
 use crate::source::CaptionSide;
@@ -41,6 +43,8 @@ const HEADER: u32 = id(b"head");
 const FOOTER: u32 = id(b"foot");
 const BOOKMARK: u32 = id(b"bokm");
 const AUTO_NUMBER: u32 = id(b"atno");
+const RUBY: u32 = id(b"tdut");
+const OVERLAP: u32 = id(b"tcps");
 const HIDDEN_COMMENT: u32 = id(b"tcmt");
 const PICTURE: u32 = id(b"$pic");
 const CONTAINER: u32 = id(b"$con");
@@ -48,6 +52,7 @@ const HYPERLINK: u32 = id(b"%hlk");
 const CLICK_HERE: u32 = id(b"%clk");
 
 const MAX_DEPTH: usize = 128;
+const PENDING_MAP_ENTRY: usize = 48;
 const FIRST_LINE_OF_PAGE: u32 = 1;
 const PICTURE_BIN_ITEM_AT: usize = 71;
 const COMMON_DESCRIPTION_AT: usize = 44;
@@ -60,15 +65,17 @@ const fn id(name: &[u8; 4]) -> u32 {
     u32::from_be_bytes(*name)
 }
 
-/// Reads the paragraphs of one `BodyText` section stream.
-pub(crate) fn read_section(records: &Records<'_>, max_depth: usize) -> Section {
+/// Reads the paragraphs of one `BodyText` section stream, charging every node it builds to
+/// `budget`.
+pub(crate) fn read_section(bytes: &[u8], max_depth: usize, budget: &mut Budget) -> Section {
     let mut reader = Reader {
-        records,
+        cursor: Cursor::new(bytes),
+        budget,
         max_depth: max_depth.min(MAX_DEPTH),
         outline: None,
         page_start: None,
     };
-    let paragraphs = reader.paragraphs(0, records.len(), 0);
+    let paragraphs = reader.top();
     Section {
         paragraphs,
         outline_numbering: reader.outline,
@@ -77,67 +84,74 @@ pub(crate) fn read_section(records: &Records<'_>, max_depth: usize) -> Section {
 }
 
 struct Reader<'r, 'a> {
-    records: &'r Records<'a>,
+    cursor: Cursor<'a>,
+    budget: &'r mut Budget,
     max_depth: usize,
     outline: Option<usize>,
     page_start: Option<u32>,
 }
 
-struct Pending {
-    index: usize,
-    id: u32,
-}
+type Pending = HashMap<u32, VecDeque<Option<Control>>>;
 
-impl Reader<'_, '_> {
-    fn paragraphs(&mut self, start: usize, end: usize, depth: usize) -> Vec<Paragraph> {
+impl<'a> Reader<'_, 'a> {
+    fn peek(&self) -> Option<Record<'a>> {
+        if self.budget.alive() {
+            self.cursor.peek()
+        } else {
+            None
+        }
+    }
+
+    fn take(&mut self) -> Option<Record<'a>> {
+        self.cursor.take(self.budget)
+    }
+
+    fn child(&mut self, level: u16) -> Option<Record<'a>> {
+        if self.peek()?.level > level {
+            self.take()
+        } else {
+            None
+        }
+    }
+
+    fn skip_below(&mut self, level: u16) {
+        while self.child(level).is_some() {}
+    }
+
+    fn top(&mut self) -> Vec<Paragraph> {
         let mut paragraphs = Vec::new();
-        let mut index = start;
-        while index < end {
-            if self
-                .records
-                .get(index)
-                .is_some_and(|r| r.tag == PARA_HEADER)
-            {
-                paragraphs.push(self.paragraph(index, depth));
+        while let Some(record) = self.take() {
+            if record.tag == PARA_HEADER {
+                paragraphs.push(self.paragraph(record, 0));
             }
-            index = self.records.end(index).max(index.saturating_add(1));
+            self.skip_below(record.level);
         }
         paragraphs
     }
 
-    fn list(&mut self, header: usize, parent_end: usize, depth: usize) -> (Vec<Paragraph>, usize) {
-        let Some(record) = self.records.get(header) else {
-            return (Vec::new(), parent_end);
-        };
-        let level = record.level;
-        let wanted = usize::from(Fields::new(record.data).u16());
+    fn list(&mut self, header: Record<'a>, depth: usize) -> Vec<Paragraph> {
+        let wanted = usize::from(Fields::new(header.data).u16());
         let mut paragraphs = Vec::new();
-        let mut next = header.saturating_add(1);
-        let own_end = self.records.end(header);
-        while next < own_end && paragraphs.len() < wanted {
-            if self.records.get(next).is_some_and(|r| r.tag == PARA_HEADER) {
-                paragraphs.push(self.paragraph(next, depth));
+        while let Some(child) = self.child(header.level) {
+            if child.tag == PARA_HEADER && paragraphs.len() < wanted {
+                paragraphs.push(self.paragraph(child, depth));
             }
-            next = self.records.end(next).max(next.saturating_add(1));
+            self.skip_below(child.level);
         }
-        let mut after = own_end.max(header.saturating_add(1));
-        while after < parent_end && paragraphs.len() < wanted {
-            let Some(sibling) = self.records.get(after) else {
+        while paragraphs.len() < wanted {
+            let Some(next) = self.peek() else {
                 break;
             };
-            if sibling.tag != PARA_HEADER || sibling.level != level {
+            if next.tag != PARA_HEADER || next.level != header.level {
                 break;
             }
-            paragraphs.push(self.paragraph(after, depth));
-            after = self.records.end(after).max(after.saturating_add(1));
+            self.take();
+            paragraphs.push(self.paragraph(next, depth));
         }
-        (paragraphs, after)
+        paragraphs
     }
 
-    fn paragraph(&mut self, index: usize, depth: usize) -> Paragraph {
-        let Some(header) = self.records.get(index) else {
-            return Paragraph::default();
-        };
+    fn paragraph(&mut self, header: Record<'a>, depth: usize) -> Paragraph {
         let mut fields = Fields::new(header.data);
         fields.skip(8);
         let para_shape = usize::from(fields.u16());
@@ -150,16 +164,20 @@ impl Reader<'_, '_> {
             column_break: divide & 0x08 != 0,
             ..Paragraph::default()
         };
+        if !self.budget.node::<Paragraph>(0) {
+            return paragraph;
+        }
         let mut text: &[u8] = &[];
         let mut runs: Vec<(u32, usize)> = Vec::new();
-        let mut controls: Vec<Pending> = Vec::new();
-        for child in self.records.children(index) {
-            let Some(record) = self.records.get(child) else {
-                continue;
-            };
+        let mut pending = Pending::new();
+        while let Some(record) = self.child(header.level) {
             match record.tag {
                 PARA_TEXT => text = record.data,
-                PARA_CHAR_SHAPE => runs = char_shape_runs(record.data),
+                PARA_CHAR_SHAPE => {
+                    if self.budget.bytes(record.data.len().saturating_mul(2)) {
+                        runs = char_shape_runs(record.data);
+                    }
+                }
                 PARA_LINE_SEG => {
                     let mut fields = Fields::new(record.data);
                     fields.seek(LINE_SEGMENT_FLAGS_AT);
@@ -167,41 +185,38 @@ impl Reader<'_, '_> {
                 }
                 CTRL_HEADER => {
                     let id = Fields::new(record.data).u32();
-                    controls.push(Pending { index: child, id });
+                    let control = self.control(record, depth);
+                    if self.budget.node::<Option<Control>>(PENDING_MAP_ENTRY) {
+                        pending.entry(id).or_default().push_back(control);
+                    }
                 }
                 _ => {}
             }
+            self.skip_below(record.level);
         }
-        paragraph.content = self.content(text, &runs, &controls, depth);
+        paragraph.content = self.content(text, &runs, pending);
         paragraph
     }
 
-    fn content(
-        &mut self,
-        text: &[u8],
-        runs: &[(u32, usize)],
-        controls: &[Pending],
-        depth: usize,
-    ) -> Vec<Inline> {
+    fn content(&mut self, text: &[u8], runs: &[(u32, usize)], mut queues: Pending) -> Vec<Inline> {
+        let mut out = Vec::new();
+        if !self.budget.bytes(text.len().saturating_mul(2)) {
+            return out;
+        }
         let units: Vec<u16> = text
             .as_chunks::<2>()
             .0
             .iter()
             .map(|pair| u16::from_le_bytes(*pair))
             .collect();
-        let mut out = Vec::new();
         let mut buffer: Vec<u16> = Vec::new();
         let mut buffer_shape = 0usize;
         let mut run = 0usize;
-        let mut queues: HashMap<u32, VecDeque<usize>> = HashMap::new();
-        for pending in controls {
-            queues
-                .entry(pending.id)
-                .or_default()
-                .push_back(pending.index);
-        }
         let mut position = 0usize;
         while let Some(&unit) = units.get(position) {
+            if !self.budget.alive() {
+                break;
+            }
             crate::work::add(1);
             while runs
                 .get(run.saturating_add(1))
@@ -216,7 +231,7 @@ impl Reader<'_, '_> {
             };
             if unit >= 32 || matches!(unit, 24 | 30 | 31) {
                 if !buffer.is_empty() && buffer_shape != shape {
-                    flush(&mut out, &mut buffer, buffer_shape);
+                    self.flush(&mut out, &mut buffer, buffer_shape);
                 }
                 buffer_shape = shape;
                 buffer.push(match unit {
@@ -228,35 +243,69 @@ impl Reader<'_, '_> {
                 continue;
             }
             if matches!(unit, 1..=12 | 14..=23) {
-                flush(&mut out, &mut buffer, buffer_shape);
+                self.flush(&mut out, &mut buffer, buffer_shape);
             }
             match unit {
-                10 => out.push(Inline::LineBreak),
-                9 => out.push(Inline::Tab),
-                4 => out.push(Inline::Control(Box::new(Control::FieldEnd))),
+                10 => self.push(&mut out, Inline::LineBreak),
+                9 => self.push(&mut out, Inline::Tab),
+                4 => self.push(&mut out, Inline::Control(Box::new(Control::FieldEnd))),
                 1..=3 | 11 | 12 | 14..=18 | 21..=23 => {
                     let wanted = embedded_id(&units, position);
                     let next = queues.get_mut(&wanted).and_then(VecDeque::pop_front);
-                    if let Some(control) = next.and_then(|at| self.control(at, depth)) {
-                        out.push(Inline::Control(Box::new(control)));
+                    if let Some(control) = next.flatten() {
+                        self.push(&mut out, Inline::Control(Box::new(control)));
                     }
                 }
                 _ => {}
             }
             position = position.saturating_add(width);
         }
-        flush(&mut out, &mut buffer, buffer_shape);
+        self.flush(&mut out, &mut buffer, buffer_shape);
         out
     }
 
-    fn control(&mut self, index: usize, depth: usize) -> Option<Control> {
-        let record = self.records.get(index)?;
+    fn push(&mut self, out: &mut Vec<Inline>, inline: Inline) {
+        let heap = match &inline {
+            Inline::Text { text, .. } => text.capacity(),
+            Inline::Control(control) => size_of::<Control>().saturating_add(control.heap()),
+            Inline::LineBreak | Inline::Tab => 0,
+        };
+        if self.budget.node::<Inline>(heap) {
+            out.push(inline);
+        }
+    }
+
+    fn flush(&mut self, out: &mut Vec<Inline>, buffer: &mut Vec<u16>, char_shape: usize) {
+        if buffer.is_empty() {
+            return;
+        }
+        let text = String::from_utf16_lossy(buffer);
+        buffer.clear();
+        self.push(out, Inline::Text { text, char_shape });
+    }
+
+    fn control(&mut self, record: Record<'a>, depth: usize) -> Option<Control> {
         let mut fields = Fields::new(record.data);
         let kind = fields.u32();
         if depth >= self.max_depth {
             return None;
         }
-        let end = self.records.end(index);
+        let control = self.control_of(kind, record, fields, depth)?;
+        let heap = control.heap();
+        if self.budget.bytes(heap) {
+            Some(control)
+        } else {
+            None
+        }
+    }
+
+    fn control_of(
+        &mut self,
+        kind: u32,
+        record: Record<'a>,
+        mut fields: Fields<'a>,
+        depth: usize,
+    ) -> Option<Control> {
         match kind {
             SECTION_DEFINITION => {
                 fields.skip(14);
@@ -266,16 +315,16 @@ impl Reader<'_, '_> {
                 self.page_start = (page > 0).then_some(u32::from(page));
                 None
             }
-            TABLE_CONTROL => Some(Control::Table(self.table(index, depth))),
-            SHAPE_CONTROL => Some(Control::Shape(self.shape_object(index, depth))),
-            EQUATION => Some(self.equation(index, depth)),
+            TABLE_CONTROL => Some(Control::Table(self.table(record, depth))),
+            SHAPE_CONTROL => Some(Control::Shape(self.shape_object(record, depth))),
+            EQUATION => Some(self.equation(record, depth)),
             FOOTNOTE | ENDNOTE => {
                 let note = if kind == FOOTNOTE {
                     NoteKind::Footnote
                 } else {
                     NoteKind::Endnote
                 };
-                let paragraphs = self.first_list(index, end, depth);
+                let paragraphs = self.first_list(record, depth);
                 Some(Control::Note {
                     kind: note,
                     paragraphs,
@@ -287,16 +336,22 @@ impl Reader<'_, '_> {
                 } else {
                     HeaderFooterKind::Footer
                 };
-                let paragraphs = self.first_list(index, end, depth);
+                let paragraphs = self.first_list(record, depth);
                 Some(Control::HeaderFooter {
                     kind: which,
                     paragraphs,
                 })
             }
             HIDDEN_COMMENT => Some(Control::Hidden {
-                paragraphs: self.first_list(index, end, depth),
+                paragraphs: self.first_list(record, depth),
             }),
-            BOOKMARK => Some(Control::Bookmark(self.bookmark_name(index))),
+            BOOKMARK => Some(Control::Bookmark(self.bookmark_name(record))),
+            RUBY => {
+                let base = fields.counted_utf16();
+                let reading = fields.counted_utf16();
+                Some(Control::Ruby { base, reading })
+            }
+            OVERLAP => Some(Control::Overlap(fields.counted_utf16())),
             AUTO_NUMBER => {
                 let attributes = fields.u32();
                 let number = u32::from(fields.u16());
@@ -330,26 +385,20 @@ impl Reader<'_, '_> {
         }
     }
 
-    fn first_list(&mut self, index: usize, end: usize, depth: usize) -> Vec<Paragraph> {
-        let mut next = index.saturating_add(1);
-        while next < end {
-            if self.records.get(next).is_some_and(|r| r.tag == LIST_HEADER) {
-                return self.list(next, end, depth.saturating_add(1)).0;
+    fn first_list(&mut self, control: Record<'a>, depth: usize) -> Vec<Paragraph> {
+        while let Some(child) = self.child(control.level) {
+            if child.tag == LIST_HEADER {
+                return self.list(child, depth.saturating_add(1));
             }
-            next = self.records.end(next).max(next.saturating_add(1));
+            self.skip_below(child.level);
         }
         Vec::new()
     }
 
-    fn table(&mut self, index: usize, depth: usize) -> Table {
-        let end = self.records.end(index);
+    fn table(&mut self, control: Record<'a>, depth: usize) -> Table {
         let mut table = Table::default();
         let mut seen_table = false;
-        let mut next = index.saturating_add(1);
-        while next < end {
-            let Some(record) = self.records.get(next) else {
-                break;
-            };
+        while let Some(record) = self.child(control.level) {
             match record.tag {
                 TABLE => {
                     let mut fields = Fields::new(record.data);
@@ -357,12 +406,10 @@ impl Reader<'_, '_> {
                     table.rows = u32::from(fields.u16());
                     table.cols = u32::from(fields.u16());
                     seen_table = true;
-                    next = self.records.end(next).max(next.saturating_add(1));
                 }
                 LIST_HEADER if !seen_table => {
-                    let (caption, after) = self.caption(next, end, depth);
-                    table.caption = caption;
-                    next = after;
+                    table.caption = self.caption(record, depth);
+                    continue;
                 }
                 LIST_HEADER => {
                     let mut fields = Fields::new(record.data);
@@ -371,24 +418,27 @@ impl Reader<'_, '_> {
                     let row = u32::from(fields.u16());
                     let col_span = u32::from(fields.u16()).max(1);
                     let row_span = u32::from(fields.u16()).max(1);
-                    let (paragraphs, after) = self.list(next, end, depth.saturating_add(1));
-                    table.cells.push(Cell {
-                        row,
-                        col,
-                        row_span,
-                        col_span,
-                        paragraphs,
-                    });
-                    next = after;
+                    let paragraphs = self.list(record, depth.saturating_add(1));
+                    if self.budget.node::<Cell>(0) {
+                        table.cells.push(Cell {
+                            row,
+                            col,
+                            row_span,
+                            col_span,
+                            paragraphs,
+                        });
+                    }
+                    continue;
                 }
-                _ => next = self.records.end(next).max(next.saturating_add(1)),
+                _ => {}
             }
+            self.skip_below(record.level);
         }
         table
     }
 
-    fn caption(&mut self, header: usize, end: usize, depth: usize) -> (Caption, usize) {
-        let mut fields = Fields::new(self.records.get(header).map_or(&[][..], |r| r.data));
+    fn caption(&mut self, header: Record<'a>, depth: usize) -> Caption {
+        let mut fields = Fields::new(header.data);
         fields.seek(CAPTION_DIRECTION_AT);
         let side = match fields.u32() & 3 {
             0 => CaptionSide::Left,
@@ -396,64 +446,47 @@ impl Reader<'_, '_> {
             2 => CaptionSide::Top,
             _ => CaptionSide::Bottom,
         };
-        let (paragraphs, after) = self.list(header, end, depth.saturating_add(1));
-        (Caption { side, paragraphs }, after)
+        let paragraphs = self.list(header, depth.saturating_add(1));
+        Caption { side, paragraphs }
     }
 
-    fn shape_object(&mut self, index: usize, depth: usize) -> Shape {
-        let end = self.records.end(index);
-        let description = self
-            .records
-            .get(index)
-            .map(|record| common_description(record.data))
-            .unwrap_or_default();
+    fn shape_object(&mut self, control: Record<'a>, depth: usize) -> Shape {
+        let description = common_description(control.data);
         let mut caption = Caption::default();
         let mut shape = Shape::default();
-        let mut next = index.saturating_add(1);
-        while next < end {
-            let Some(record) = self.records.get(next) else {
-                break;
-            };
+        while let Some(record) = self.child(control.level) {
             match record.tag {
                 LIST_HEADER => {
-                    let (found, after) = self.caption(next, end, depth);
-                    caption = found;
-                    next = after;
+                    caption = self.caption(record, depth);
+                    continue;
                 }
                 SHAPE_COMPONENT => {
-                    shape = self.shape_component(next, depth.saturating_add(1));
-                    next = self.records.end(next).max(next.saturating_add(1));
+                    shape = self.shape_component(record, depth.saturating_add(1));
                 }
-                _ => next = self.records.end(next).max(next.saturating_add(1)),
+                _ => {}
             }
+            self.skip_below(record.level);
         }
         shape.description = description;
         shape.caption = caption;
         shape
     }
 
-    fn shape_component(&mut self, index: usize, depth: usize) -> Shape {
-        let end = self.records.end(index);
-        let kind = self
-            .records
-            .get(index)
-            .map_or(0, |record| Fields::new(record.data).u32());
+    fn shape_component(&mut self, component: Record<'a>, depth: usize) -> Shape {
+        let kind = Fields::new(component.data).u32();
         let mut shape = Shape::default();
         let mut children = Vec::new();
-        let mut next = index.saturating_add(1);
-        while next < end {
-            let Some(record) = self.records.get(next) else {
-                break;
-            };
+        while let Some(record) = self.child(component.level) {
             match record.tag {
                 LIST_HEADER if shape.paragraphs.is_empty() => {
-                    let (paragraphs, after) = self.list(next, end, depth.saturating_add(1));
-                    shape.paragraphs = paragraphs;
-                    next = after;
+                    shape.paragraphs = self.list(record, depth.saturating_add(1));
                     continue;
                 }
                 SHAPE_COMPONENT if kind == CONTAINER && depth < self.max_depth => {
-                    children.push(self.shape_component(next, depth.saturating_add(1)));
+                    let child = self.shape_component(record, depth.saturating_add(1));
+                    if self.budget.node::<Shape>(0) {
+                        children.push(child);
+                    }
                 }
                 SHAPE_COMPONENT_PICTURE if kind == PICTURE => {
                     let mut fields = Fields::new(record.data);
@@ -465,7 +498,7 @@ impl Reader<'_, '_> {
                 }
                 _ => {}
             }
-            next = self.records.end(next).max(next.saturating_add(1));
+            self.skip_below(record.level);
         }
         if kind == CONTAINER {
             shape.kind = ShapeKind::Group(children);
@@ -473,20 +506,11 @@ impl Reader<'_, '_> {
         shape
     }
 
-    fn equation(&mut self, index: usize, depth: usize) -> Control {
-        let description = self
-            .records
-            .get(index)
-            .map(|record| common_description(record.data))
-            .unwrap_or_default();
+    fn equation(&mut self, control: Record<'a>, depth: usize) -> Control {
+        let description = common_description(control.data);
         let mut script = String::new();
         let mut caption = Caption::default();
-        let end = self.records.end(index);
-        let mut next = index.saturating_add(1);
-        while next < end {
-            let Some(record) = self.records.get(next) else {
-                break;
-            };
+        while let Some(record) = self.child(control.level) {
             match record.tag {
                 EQEDIT => {
                     let mut fields = Fields::new(record.data);
@@ -494,14 +518,12 @@ impl Reader<'_, '_> {
                     script = fields.counted_utf16();
                 }
                 LIST_HEADER => {
-                    let (found, after) = self.caption(next, end, depth);
-                    caption = found;
-                    next = after;
+                    caption = self.caption(record, depth);
                     continue;
                 }
                 _ => {}
             }
-            next = self.records.end(next).max(next.saturating_add(1));
+            self.skip_below(record.level);
         }
         Control::Equation {
             script,
@@ -510,26 +532,19 @@ impl Reader<'_, '_> {
         }
     }
 
-    fn bookmark_name(&self, index: usize) -> String {
-        for child in self.records.children(index) {
-            if let Some(record) = self.records.get(child)
+    fn bookmark_name(&mut self, control: Record<'a>) -> String {
+        let mut name = String::new();
+        while let Some(record) = self.child(control.level) {
+            if name.is_empty()
                 && record.tag == CTRL_DATA
-                && let Some(name) = parameter_string(record.data)
+                && let Some(found) = parameter_string(record.data)
             {
-                return name;
+                name = found;
             }
+            self.skip_below(record.level);
         }
-        String::new()
+        name
     }
-}
-
-fn flush(out: &mut Vec<Inline>, buffer: &mut Vec<u16>, char_shape: usize) {
-    if buffer.is_empty() {
-        return;
-    }
-    let text = String::from_utf16_lossy(buffer);
-    buffer.clear();
-    out.push(Inline::Text { text, char_shape });
 }
 
 fn embedded_id(units: &[u16], position: usize) -> u32 {

@@ -17,7 +17,7 @@ use crate::hwpx::fixture::text;
 use crate::hwpx::fixture::zip;
 
 fn read_document(bytes: &[u8]) -> Document {
-    read(bytes, &Limits::default()).unwrap()
+    read(bytes, &Limits::default(), &mut Budget::unlimited()).unwrap()
 }
 
 fn kind(bytes: &[u8]) -> ErrorKind {
@@ -147,7 +147,8 @@ fn the_header_gives_the_hangul_font_and_underline_below_only() {
         "<hh:charPr id=\"2\"><hh:fontRef hangul=\"0\"/><hh:underline type=\"TOP\"/>",
     );
     let document = read_document(&package(&head, &[section(&text("x"))], "", &[]));
-    assert_eq!(document.char_shapes[0].face, "Batang");
+    let face = document.char_shapes[0].face.unwrap();
+    assert_eq!(document.faces[face], "Batang");
     assert!(document.char_shapes[3].underline);
     assert!(!document.char_shapes[2].underline);
 }

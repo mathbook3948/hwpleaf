@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
 
+use crate::budget::Budget;
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::limits::Limits;
@@ -15,6 +16,7 @@ const MANIFEST: &str = "META-INF/manifest.xml";
 const ENCRYPTION: &[u8] = b"encryption-data";
 const PACKAGE_TYPE: &str = "application/hwpml-package+xml";
 const MAX_SECTIONS: usize = 65536;
+const MAP_ENTRY: usize = 48;
 
 /// One file the package lists.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,7 +39,7 @@ pub(crate) struct Package {
 pub(crate) fn read(
     archive: &mut Archive<'_>,
     limits: &Limits,
-    records: &mut u64,
+    budget: &mut Budget,
 ) -> Result<Package, Error> {
     if let Some(manifest) = archive.read(MANIFEST)?
         && manifest
@@ -49,12 +51,12 @@ pub(crate) fn read(
             "the document is encrypted, and hwpleaf reads no encrypted HWPX packages",
         ));
     }
-    let located = package_path(archive, limits, records)?;
+    let located = package_path(archive, limits, budget)?;
     let mut package = Package::default();
     let mut spine: Vec<String> = Vec::new();
     let path = located.unwrap_or_else(|| DEFAULT_PACKAGE.to_string());
     if let Some(bytes) = archive.read(&path)? {
-        let tree = Tree::parse(&bytes, limits.max_depth, records, &[])?;
+        let tree = Tree::parse(&bytes, limits.max_depth, budget, &[])?;
         let base = path.rsplit_once('/').map_or("", |(dir, _)| dir).to_string();
         if let Some(root) = tree.root() {
             for part in root.elements() {
@@ -63,13 +65,15 @@ pub(crate) fn read(
                     "manifest" if part.ns() == Ns::Opf => {
                         for item in part.elements().filter(|e| e.is(Ns::Opf, "item")) {
                             crate::work::add(1);
+                            let id = item.attribute("id").unwrap_or_default().to_string();
+                            let href =
+                                resolve(archive, &base, item.attribute("href").unwrap_or_default());
+                            if !budget.node::<Item>(id.len() + href.len()) {
+                                break;
+                            }
                             package.items.push(Item {
-                                id: item.attribute("id").unwrap_or_default().to_string(),
-                                href: resolve(
-                                    archive,
-                                    &base,
-                                    item.attribute("href").unwrap_or_default(),
-                                ),
+                                id,
+                                href,
                                 embedded: item.attribute("isEmbeded") != Some("0"),
                             });
                         }
@@ -77,7 +81,11 @@ pub(crate) fn read(
                     "spine" if part.ns() == Ns::Opf => {
                         for item in part.elements().filter(|e| e.is(Ns::Opf, "itemref")) {
                             crate::work::add(1);
-                            spine.push(item.attribute("idref").unwrap_or_default().to_string());
+                            let idref = item.attribute("idref").unwrap_or_default().to_string();
+                            if !budget.node::<String>(idref.len()) {
+                                break;
+                            }
+                            spine.push(idref);
                         }
                     }
                     _ => {}
@@ -85,6 +93,7 @@ pub(crate) fn read(
             }
         }
     }
+    budget.check()?;
     package.header = package
         .items
         .iter()
@@ -92,6 +101,8 @@ pub(crate) fn read(
             item.id == "header" || file_name(&item.href).eq_ignore_ascii_case("header.xml")
         })
         .map_or_else(|| DEFAULT_HEADER.to_string(), |item| item.href.clone());
+    budget.bytes(package.items.len().saturating_mul(2 * MAP_ENTRY));
+    budget.check()?;
     let mut by_id: HashMap<&str, &Item> = HashMap::new();
     for item in &package.items {
         by_id.entry(item.id.as_str()).or_insert(item);
@@ -116,6 +127,10 @@ pub(crate) fn read(
         sections.sort_by_key(|href| section_number(href));
         sections.truncate(MAX_SECTIONS);
     }
+    for section in &sections {
+        budget.node::<String>(section.len());
+    }
+    budget.check()?;
     package.sections = sections;
     if package.sections.is_empty() {
         let mut index = 0usize;
@@ -124,22 +139,26 @@ pub(crate) fn read(
             if !archive.contains(&name) || index >= MAX_SECTIONS {
                 break;
             }
+            if !budget.node::<String>(name.len()) {
+                break;
+            }
             package.sections.push(name);
             index = index.saturating_add(1);
         }
     }
+    budget.check()?;
     Ok(package)
 }
 
 fn package_path(
     archive: &mut Archive<'_>,
     limits: &Limits,
-    records: &mut u64,
+    budget: &mut Budget,
 ) -> Result<Option<String>, Error> {
     let Some(bytes) = archive.read(CONTAINER)? else {
         return Ok(None);
     };
-    let tree = Tree::parse(&bytes, limits.max_depth, records, &[])?;
+    let tree = Tree::parse(&bytes, limits.max_depth, budget, &[])?;
     let Some(root) = tree.root() else {
         return Ok(None);
     };

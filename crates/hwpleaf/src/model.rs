@@ -7,13 +7,6 @@ pub(crate) struct Document {
     pub(crate) notes: Vec<Note>,
 }
 
-impl Document {
-    /// Renders the document as CommonMark with GitHub tables and footnotes.
-    pub(crate) fn to_markdown(&self) -> String {
-        crate::markdown::render(self)
-    }
-}
-
 /// A block of the body, a table cell, or a note.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Block {
@@ -112,12 +105,24 @@ pub(crate) enum Inline {
     },
     /// The start of a bookmark that a link in the document points to.
     Anchor(String),
+    /// Text with a reading guide above it, such as furigana.
+    Ruby {
+        /// The text the guide annotates.
+        base: String,
+        /// The guide.
+        reading: String,
+    },
     /// A line break inside the paragraph.
     LineBreak,
     /// A reference to the note at this index of [`Document::notes`].
     NoteRef(usize),
-    /// An equation as LaTeX, inside the text.
-    Math(String),
+    /// An equation as LaTeX.
+    Math {
+        /// The LaTeX, without delimiters.
+        latex: String,
+        /// Whether it stands on its own lines, which it may only when it is all its paragraph holds.
+        display: bool,
+    },
     /// A picture, by its alternative text.
     Image {
         /// The alternative text, or empty.

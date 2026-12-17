@@ -4,6 +4,8 @@
 /// here is Markdown: the conversion decides what a heading, a list, or a link is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Document {
+    /// The names of the fonts for Hangul text, which a character shape refers to by index.
+    pub(crate) faces: Vec<String>,
     /// The character shapes, which a run of text refers to by index.
     pub(crate) char_shapes: Vec<CharShape>,
     /// The paragraph shapes, which a paragraph refers to by index.
@@ -33,8 +35,8 @@ pub(crate) struct CharShape {
     pub(crate) strike: bool,
     /// Raised or lowered.
     pub(crate) vertical: Baseline,
-    /// The name of the font for Hangul text, or empty.
-    pub(crate) face: String,
+    /// The index of the font for Hangul text in [`Document::faces`], if the file names one.
+    pub(crate) face: Option<usize>,
 }
 
 /// Where text sits relative to its baseline.
@@ -267,11 +269,48 @@ pub(crate) enum Control {
         /// The number it showed when the file was saved.
         number: u32,
     },
+    /// Text with a reading guide beside it, such as furigana.
+    Ruby {
+        /// The text the guide annotates.
+        base: String,
+        /// The guide.
+        reading: String,
+    },
+    /// Characters laid over one another in a single cell, as the text of the characters.
+    Overlap(String),
     /// A hidden comment.
     Hidden {
         /// Its content.
         paragraphs: Vec<Paragraph>,
     },
+}
+
+impl Control {
+    /// The bytes of the strings this control owns, not counting the paragraphs inside it, which
+    /// are counted where they are made.
+    pub(crate) fn heap(&self) -> usize {
+        match self {
+            Self::Shape(shape) => shape.description.capacity(),
+            Self::Equation {
+                script,
+                description,
+                ..
+            } => script.capacity().saturating_add(description.capacity()),
+            Self::Bookmark(name) | Self::Overlap(name) => name.capacity(),
+            Self::Ruby { base, reading } => base.capacity().saturating_add(reading.capacity()),
+            Self::FieldBegin(field) => match &field.kind {
+                FieldKind::Hyperlink { target } => target.capacity(),
+                FieldKind::Other(code) => code.capacity(),
+                FieldKind::ClickHere => 0,
+            },
+            Self::Table(_)
+            | Self::Note { .. }
+            | Self::HeaderFooter { .. }
+            | Self::FieldEnd
+            | Self::AutoNumber { .. }
+            | Self::Hidden { .. } => 0,
+        }
+    }
 }
 
 /// Footnote or endnote.

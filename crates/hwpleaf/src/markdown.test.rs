@@ -25,10 +25,14 @@ fn body(inlines: Vec<Inline>) -> Block {
 }
 
 fn render_blocks(blocks: Vec<Block>) -> String {
-    render(&Document {
-        blocks,
-        notes: Vec::new(),
-    })
+    render(
+        &Document {
+            blocks,
+            notes: Vec::new(),
+        },
+        &mut Budget::unlimited(),
+    )
+    .unwrap()
 }
 
 fn cell(blocks: Vec<Block>, columns: u32, rows: u32) -> Cell {
@@ -206,11 +210,49 @@ fn an_anchor_is_an_html_anchor_with_an_escaped_name() {
 
 #[test]
 fn math_is_dollar_delimited_and_adjacent_math_is_separated() {
-    let block = body(vec![
-        Inline::Math("a".to_string()),
-        Inline::Math("b".to_string()),
-    ]);
+    let block = body(vec![math("a", false), math("b", false)]);
     assert_eq!(render_blocks(vec![block]), "$a$ $b$\n");
+}
+
+fn math(latex: &str, display: bool) -> Inline {
+    Inline::Math {
+        latex: latex.to_string(),
+        display,
+    }
+}
+
+#[test]
+fn display_math_stands_on_its_own_lines_except_in_a_heading_or_a_cell() {
+    assert_eq!(
+        render_blocks(vec![body(vec![math("a", true)])]),
+        "$$\na\n$$\n"
+    );
+    let heading = Block::Paragraph(Paragraph {
+        role: Role::Heading {
+            level: 2,
+            label: None,
+        },
+        inlines: vec![math("a", true)],
+    });
+    assert_eq!(render_blocks(vec![heading]), "## $a$\n");
+    let table = Block::Table(Table {
+        rows: vec![Row {
+            cells: vec![cell(vec![body(vec![math("a|b", true)])], 1, 1)],
+        }],
+    });
+    assert_eq!(render_blocks(vec![table]), "| $a\\|b$ |\n| --- |\n");
+}
+
+#[test]
+fn display_math_in_a_list_item_is_indented_with_its_text() {
+    let item = Block::Paragraph(Paragraph {
+        role: Role::ListItem {
+            depth: 0,
+            marker: Marker::Bullet,
+        },
+        inlines: vec![math("a", true)],
+    });
+    assert_eq!(render_blocks(vec![item]), "- $$\n  a\n  $$\n");
 }
 
 #[test]
@@ -370,5 +412,8 @@ fn notes_are_defined_after_the_body_and_indent_their_further_paragraphs() {
             blocks: vec![body(vec![text("first")]), body(vec![text("second")])],
         }],
     };
-    assert_eq!(render(&document), "x[^1]\n\n[^1]: first\n\n    second\n");
+    assert_eq!(
+        render(&document, &mut Budget::unlimited()).unwrap(),
+        "x[^1]\n\n[^1]: first\n\n    second\n"
+    );
 }

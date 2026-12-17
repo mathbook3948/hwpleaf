@@ -199,3 +199,46 @@ fn nested_tables_cost_work_in_proportion_and_stop_at_the_limit() {
         "{small_work} {large_work}"
     );
 }
+
+#[test]
+fn a_long_style_name_costs_work_once_whatever_the_paragraphs_that_use_it() {
+    fn build(count: usize) -> Vec<u8> {
+        let mut shapes = Shapes::plain();
+        shapes.styles = vec![crate::fixture::style(
+            &format!("\u{AC1C}\u{C694} {}", "0".repeat(3000)),
+            "",
+            0,
+            0,
+        )];
+        let mut section = Vec::new();
+        for _ in 0..count {
+            section.extend(Para::new().text("x").bytes(0));
+        }
+        hwp(&shapes, &[section])
+    }
+    let (small_work, _) = measure(&build(50));
+    let (large_work, _) = measure(&build(200));
+    assert!(
+        large_work <= 5 * small_work + 4096,
+        "{small_work} {large_work}"
+    );
+    assert!(small_work < 20_000, "{small_work}");
+}
+
+#[test]
+fn empty_records_cost_work_in_proportion_and_no_memory_in_the_index() {
+    assert_linear(|n| vec![0u8; n * 400]);
+}
+
+#[test]
+fn many_text_runs_after_many_open_fields_cost_work_in_proportion() {
+    assert_linear(|n| {
+        let mut para = Para::new();
+        for _ in 0..n {
+            para = para
+                .control(3, b"%hlk", crate::fixture::field(1, b"%hlk", "a"))
+                .text("t");
+        }
+        paragraphs(0, &[para])
+    });
+}

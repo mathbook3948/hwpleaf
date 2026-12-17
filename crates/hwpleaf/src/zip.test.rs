@@ -2,7 +2,7 @@ use super::*;
 use crate::hwpx::fixture::zip;
 
 fn open(bytes: &[u8]) -> Result<Archive<'_>, Error> {
-    Archive::open(bytes, &Limits::default(), &mut u64::MAX.clone())
+    Archive::open(bytes, &Limits::default(), &mut Budget::unlimited())
 }
 
 fn kind<T: std::fmt::Debug>(result: Result<T, Error>) -> ErrorKind {
@@ -76,12 +76,26 @@ fn bytes_that_are_not_a_zip_are_not_hwp() {
 #[test]
 fn more_entries_than_the_record_budget_are_refused() {
     let bytes = zip(&[("a", b"1"), ("b", b"2"), ("c", b"3")], false);
-    let mut records = 2;
-    let result = Archive::open(&bytes, &Limits::default(), &mut records);
+    let few = |records: u64| {
+        Budget::new(&Limits {
+            max_records: records,
+            ..Limits::default()
+        })
+    };
+    let result = Archive::open(&bytes, &Limits::default(), &mut few(2));
     assert_eq!(kind(result), ErrorKind::LimitExceeded);
-    let mut records = 10;
-    Archive::open(&bytes, &Limits::default(), &mut records).unwrap();
-    assert_eq!(records, 7);
+    Archive::open(&bytes, &Limits::default(), &mut few(3)).unwrap();
+}
+
+#[test]
+fn the_entries_are_charged_to_the_memory_budget() {
+    let bytes = zip(&[("a", b"1"), ("b", b"2"), ("c", b"3")], false);
+    let mut small = Budget::new(&Limits {
+        max_memory_bytes: 64,
+        ..Limits::default()
+    });
+    let result = Archive::open(&bytes, &Limits::default(), &mut small);
+    assert_eq!(kind(result), ErrorKind::LimitExceeded);
 }
 
 #[test]
@@ -91,7 +105,7 @@ fn an_entry_over_the_stream_limit_is_refused() {
         max_stream_bytes: 9,
         ..Limits::default()
     };
-    let mut archive = Archive::open(&bytes, &limits, &mut u64::MAX.clone()).unwrap();
+    let mut archive = Archive::open(&bytes, &limits, &mut Budget::unlimited()).unwrap();
     assert_eq!(kind(archive.read("a.txt")), ErrorKind::LimitExceeded);
 }
 
@@ -102,7 +116,7 @@ fn the_total_limit_spans_reads() {
         max_total_bytes: 15,
         ..Limits::default()
     };
-    let mut archive = Archive::open(&bytes, &limits, &mut u64::MAX.clone()).unwrap();
+    let mut archive = Archive::open(&bytes, &limits, &mut Budget::unlimited()).unwrap();
     assert!(archive.read("a").unwrap().is_some());
     assert_eq!(kind(archive.read("b")), ErrorKind::LimitExceeded);
 }

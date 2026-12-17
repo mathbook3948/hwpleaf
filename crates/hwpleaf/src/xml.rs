@@ -6,6 +6,7 @@ use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::BytesStart;
 use quick_xml::events::Event;
 
+use crate::budget::Budget;
 use crate::error::Error;
 use crate::error::ErrorKind;
 
@@ -14,6 +15,8 @@ const XMLNS: &str = "xmlns";
 const HANCOM: &str = "http://www.hancom.co.kr/hwpml/";
 const MAX_DEPTH_PER_LEVEL: usize = 16;
 const DEPTH_SLACK: usize = 32;
+const POOL_SLACK: usize = 2;
+const NAMESPACE_ENTRY: usize = 96;
 
 /// The family of an element's namespace. Hancom has written the same family under several
 /// years, so the year does not count.
@@ -161,27 +164,22 @@ fn index_of(length: usize) -> Result<u32, Error> {
         })
 }
 
-fn charge(records: &mut u64, count: usize) -> Result<(), Error> {
-    let count = u64::try_from(count).unwrap_or(u64::MAX);
-    *records = records.checked_sub(count).ok_or_else(|| {
-        Error::new(
-            ErrorKind::LimitExceeded,
-            "the document holds more XML nodes than the limits allow",
-        )
-    })?;
-    Ok(())
+fn paid(budget: &Budget) -> Result<(), Error> {
+    budget.check()
 }
 
 impl Tree {
     /// Parses `bytes` as one XML part.
     ///
-    /// Every element, attribute, and run of text counts one against `records`. Elements may
-    /// nest `max_depth` controls deep, which the depth of the XML follows. A part that is cut or
-    /// broken after its root began keeps the tree up to there. Whitespace between elements is dropped unless the parent is one of `keep_blank`.
+    /// Every element, attribute, namespace declaration, and run of text counts one record, and
+    /// each is charged to `budget` at its size in the tree. Elements may nest `max_depth`
+    /// controls deep, which the depth of the XML follows. A part that is cut or broken after its
+    /// root began keeps the tree up to there. Whitespace between elements is dropped unless the
+    /// parent is one of `keep_blank`.
     pub(crate) fn parse(
         bytes: &[u8],
         max_depth: usize,
-        records: &mut u64,
+        budget: &mut Budget,
         keep_blank: &[&str],
     ) -> Result<Self, Error> {
         let text = decode(bytes);
@@ -202,7 +200,7 @@ impl Tree {
             depth,
             keep_blank,
         };
-        let outcome = parsing.read(&text, &mut tree, records);
+        let outcome = parsing.read(&text, &mut tree, budget);
         match outcome {
             Ok(()) => {}
             Err(failure) => {
@@ -239,8 +237,15 @@ impl Tree {
         text_of(&self.pool, span)
     }
 
-    fn add_text(&mut self, chain: &mut Chain, chunk: &str, records: &mut u64) -> Result<(), Error> {
+    fn add_text(
+        &mut self,
+        chain: &mut Chain,
+        chunk: &str,
+        budget: &mut Budget,
+    ) -> Result<(), Error> {
         let end = self.pool.len();
+        budget.bytes(chunk.len().saturating_mul(POOL_SLACK));
+        paid(budget)?;
         if let Some(NodeData::Text(last)) = self.nodes.get_mut(chain.last as usize)
             && last.span.0 as usize + last.span.1 as usize == end
         {
@@ -250,7 +255,9 @@ impl Tree {
             self.pool.push_str(chunk);
             return Ok(());
         }
-        charge(records, 1)?;
+        budget.record();
+        budget.node::<NodeData>(0);
+        paid(budget)?;
         let start = index_of(end)?;
         let len = index_of(chunk.len())?;
         index_of(end.saturating_add(chunk.len()))?;
@@ -433,14 +440,14 @@ struct Parsing<'k> {
 }
 
 impl Parsing<'_> {
-    fn read(&mut self, text: &str, tree: &mut Tree, records: &mut u64) -> Result<(), Failure> {
+    fn read(&mut self, text: &str, tree: &mut Tree, budget: &mut Budget) -> Result<(), Failure> {
         let mut reader = Reader::from_str(text);
         loop {
             crate::work::add(1);
             let event = reader.read_event().map_err(syntax)?;
             match event {
-                Event::Start(start) => self.start(&start, tree, records, false)?,
-                Event::Empty(start) => self.start(&start, tree, records, true)?,
+                Event::Start(start) => self.start(&start, tree, budget, false)?,
+                Event::Empty(start) => self.start(&start, tree, budget, true)?,
                 Event::End(_) => {
                     let Some(closed) = self.open.pop() else {
                         return Err(syntax("an end tag closes no element"));
@@ -449,11 +456,11 @@ impl Parsing<'_> {
                 }
                 Event::Text(chunk) => {
                     let content = chunk.xml10_content();
-                    self.text(tree, &content, records)?;
+                    self.text(tree, &content, budget)?;
                 }
                 Event::CData(chunk) => {
                     let content = chunk.xml10_content();
-                    self.text(tree, &content, records)?;
+                    self.text(tree, &content, budget)?;
                 }
                 Event::GeneralRef(reference) => {
                     let resolved = match reference.resolve_char_ref() {
@@ -461,7 +468,7 @@ impl Parsing<'_> {
                         _ => resolve_predefined_entity(&reference).map(str::to_string),
                     };
                     if let Some(resolved) = resolved {
-                        self.text(tree, &resolved, records)?;
+                        self.text(tree, &resolved, budget)?;
                     }
                 }
                 Event::DocType(_) => return Err(syntax("a part declares a document type")),
@@ -480,7 +487,7 @@ impl Parsing<'_> {
         &mut self,
         start: &BytesStart<'_>,
         tree: &mut Tree,
-        records: &mut u64,
+        budget: &mut Budget,
         empty: bool,
     ) -> Result<(), Failure> {
         if self.open.len() >= self.depth {
@@ -492,46 +499,54 @@ impl Parsing<'_> {
         if self.open.is_empty() && self.root.is_some() {
             return Err(syntax("the part has more than one root element"));
         }
+        budget.record();
+        budget.node::<NodeData>(0);
+        paid(budget)?;
         let declared_before = self.scopes.log.len();
-        let mut pending = Vec::new();
+        let first_attribute = index_of(tree.attributes.len())?;
+        let mut attributes = 0usize;
         for attribute in start.attributes() {
             let attribute = attribute.map_err(syntax)?;
             let key = Cow::Borrowed(attribute.key.0);
             let value = attribute_value(&attribute);
+            budget.record();
             if key == XMLNS {
+                budget.bytes(NAMESPACE_ENTRY);
+                paid(budget)?;
                 self.scopes.declare("", Ns::of(&value));
-                charge(records, 1)?;
             } else if let Some(prefix) = key.strip_prefix("xmlns:") {
+                budget.bytes(NAMESPACE_ENTRY.saturating_add(prefix.len().saturating_mul(2)));
+                paid(budget)?;
                 self.scopes.declare(prefix, Ns::of(&value));
-                charge(records, 1)?;
             } else {
-                pending.push((key.into_owned(), value.into_owned()));
+                let local_key = key.rsplit(':').next().unwrap_or(&key);
+                let pooled = local_key.len().saturating_add(value.len());
+                budget.node::<AttributeData>(pooled.saturating_mul(POOL_SLACK));
+                paid(budget)?;
+                let name = tree.pool_span(local_key)?;
+                let value = tree.pool_span(&value)?;
+                tree.attributes.push(AttributeData { name, value });
+                attributes = attributes.saturating_add(1);
             }
         }
+        index_of(tree.attributes.len())?;
         let name = start.name();
         let prefix = name
             .prefix()
-            .map(|prefix| prefix.into_inner().to_string())
+            .map(|prefix| prefix.into_inner())
             .unwrap_or_default();
-        let ns = self.scopes.resolve(&prefix);
-        let local = name.local_name().into_inner().to_string();
-        charge(records, pending.len().saturating_add(1))?;
-        let first_attribute = index_of(tree.attributes.len())?;
-        for (key, value) in &pending {
-            let local_key = key.rsplit(':').next().unwrap_or(key);
-            let name = tree.pool_span(local_key)?;
-            let value = tree.pool_span(value)?;
-            tree.attributes.push(AttributeData { name, value });
-        }
-        index_of(tree.attributes.len())?;
-        let name = tree.pool_span(&local)?;
+        let ns = self.scopes.resolve(prefix);
+        let local = name.local_name().into_inner();
+        budget.bytes(local.len().saturating_mul(POOL_SLACK));
+        paid(budget)?;
+        let name = tree.pool_span(local)?;
         let node = index_of(tree.nodes.len())?;
         tree.nodes.push(NodeData::Element(ElementData {
             ns,
             name,
             attributes: (
                 first_attribute,
-                u32::try_from(pending.len()).unwrap_or(u32::MAX),
+                u32::try_from(attributes).unwrap_or(u32::MAX),
             ),
             first_child: NONE,
             next: NONE,
@@ -568,7 +583,7 @@ impl Parsing<'_> {
         }
     }
 
-    fn text(&mut self, tree: &mut Tree, chunk: &str, records: &mut u64) -> Result<(), Failure> {
+    fn text(&mut self, tree: &mut Tree, chunk: &str, budget: &mut Budget) -> Result<(), Failure> {
         let Some(parent) = self.open.last_mut() else {
             return Ok(());
         };
@@ -584,7 +599,7 @@ impl Parsing<'_> {
             }
         }
         let cleaned = without_control_characters(chunk);
-        tree.add_text(&mut parent.children, &cleaned, records)?;
+        tree.add_text(&mut parent.children, &cleaned, budget)?;
         Ok(())
     }
 }

@@ -18,11 +18,13 @@ use crate::fixture::group;
 use crate::fixture::markdown;
 use crate::fixture::note;
 use crate::fixture::numbering;
+use crate::fixture::overlap;
 use crate::fixture::para_shape;
 use crate::fixture::para_shape_with;
 use crate::fixture::picture;
 use crate::fixture::picture_component;
 use crate::fixture::rectangle_component;
+use crate::fixture::ruby;
 use crate::fixture::section_definition;
 use crate::fixture::style;
 use crate::fixture::table;
@@ -527,12 +529,38 @@ fn a_group_gives_the_pictures_and_text_of_its_members() {
 }
 
 #[test]
-fn an_equation_is_its_script_in_inline_code_until_it_is_converted() {
+fn an_equation_in_a_line_of_text_is_inline_math() {
     let para = Para::new()
         .text("so ")
         .control(11, b"eqed", equation(1, "x over y"))
         .text(" holds");
-    assert_eq!(plain(&[para]), "so `x over y` holds\n");
+    assert_eq!(plain(&[para]), "so $\\frac{x}{y}$ holds\n");
+}
+
+#[test]
+fn an_equation_alone_in_its_paragraph_is_display_math() {
+    let para = Para::new()
+        .text(" ")
+        .control(11, b"eqed", equation(1, "a+b"))
+        .text("  ");
+    assert_eq!(plain(&[para]), "$$\na+b\n$$\n");
+}
+
+#[test]
+fn two_equations_or_an_equation_with_text_stay_inline() {
+    let two =
+        Para::new()
+            .control(11, b"eqed", equation(1, "a"))
+            .control(11, b"eqed", equation(1, "b"));
+    assert_eq!(plain(&[two]), "$a$ $b$\n");
+}
+
+#[test]
+fn an_empty_equation_leaves_nothing() {
+    let para = Para::new()
+        .text("x")
+        .control(11, b"eqed", equation(1, "  "));
+    assert_eq!(plain(&[para]), "x\n");
 }
 
 #[test]
@@ -604,5 +632,74 @@ fn markdown_syntax_in_the_text_is_escaped() {
     assert_eq!(
         plain(&[Para::new().text("1. not a list *star* [x] #")]),
         "1\\. not a list \\*star\\* \\[x\\] #\n"
+    );
+}
+
+#[test]
+fn a_ruby_control_is_text_with_its_reading_above() {
+    let para = Para::new()
+        .text("a ")
+        .control(23, b"tdut", ruby(1, "\u{6F22}\u{5B57}", "kanji"))
+        .text(" b");
+    assert_eq!(
+        plain(&[para]),
+        "a <ruby>\u{6F22}\u{5B57}<rt>kanji</rt></ruby> b\n"
+    );
+}
+
+#[test]
+fn a_ruby_control_with_only_one_side_is_plain_text() {
+    let only_base = Para::new().control(23, b"tdut", ruby(1, "base", ""));
+    let only_reading = Para::new().control(23, b"tdut", ruby(1, "", "guide"));
+    assert_eq!(plain(&[only_base, only_reading]), "base\n\nguide\n");
+}
+
+#[test]
+fn ruby_text_is_escaped() {
+    let para = Para::new().control(23, b"tdut", ruby(1, "a<b", "*c"));
+    assert_eq!(plain(&[para]), "<ruby>a\\<b<rt>\\*c</rt></ruby>\n");
+}
+
+#[test]
+fn overlapping_characters_are_plain_text() {
+    let para = Para::new()
+        .text("no. ")
+        .control(23, b"tcps", overlap(1, "12"))
+        .text(".");
+    assert_eq!(plain(&[para]), "no. 12.\n");
+}
+
+fn picture_alt(description: &str) -> String {
+    let para = Para::new().control(11, b"gso ", picture(1, description, 0, &[]));
+    plain(&[para])
+}
+
+#[test]
+fn the_description_hancom_writes_by_itself_is_not_alt_text() {
+    let korean = "\u{ADF8}\u{B9BC}\u{C785}\u{B2C8}\u{B2E4}.";
+    assert_eq!(picture_alt(korean), "![]()\n");
+    let with_lines = format!(
+        "{korean}\r\n\u{C6D0}\u{BCF8} \u{ADF8}\u{B9BC}\u{C758} \u{C774}\u{B984}: a.jpg\r\nF-stop : 2.8"
+    );
+    assert_eq!(picture_alt(&with_lines), "![]()\n");
+    let joined = format!("{korean}name: a.bmpsize: 3pixel");
+    assert_eq!(picture_alt(&joined), "![]()\n");
+    assert_eq!(
+        picture_alt("This is Picture.\r\nOriginal Picture Name: a.png"),
+        "![]()\n"
+    );
+}
+
+#[test]
+fn a_description_the_author_wrote_stays_alt_text() {
+    let korean = "\u{ADF8}\u{B9BC}\u{C785}\u{B2C8}\u{B2E4}.";
+    assert_eq!(picture_alt("a cat"), "![a cat]()\n");
+    assert_eq!(
+        picture_alt(&format!("{korean} a logo")),
+        format!("![{korean} a logo]()\n")
+    );
+    assert_eq!(
+        picture_alt(&format!("{korean}\r\na logo of the firm")),
+        format!("![{korean} a logo of the firm]()\n")
     );
 }

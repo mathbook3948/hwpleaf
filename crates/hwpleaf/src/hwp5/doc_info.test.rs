@@ -21,9 +21,7 @@ use crate::source::NumberFormat;
 
 fn read_shapes(shapes: &Shapes) -> Document {
     let bytes = doc_info(shapes);
-    let mut budget = u64::MAX;
-    let records = Records::parse(&bytes, &mut budget).unwrap();
-    read(&records).unwrap()
+    read(&bytes, &mut Budget::unlimited())
 }
 
 #[test]
@@ -145,9 +143,7 @@ fn binary_items_are_embedded_linked_or_storages() {
     let mut storage = 2u16.to_le_bytes().to_vec();
     storage.extend(7u16.to_le_bytes());
     bytes.extend(record(0x12, 1, &storage));
-    let mut budget = u64::MAX;
-    let records = Records::parse(&bytes, &mut budget).unwrap();
-    let document = read(&records).unwrap();
+    let document = read(&bytes, &mut Budget::unlimited());
     assert_eq!(
         document.bin_items,
         [
@@ -170,9 +166,7 @@ fn records_from_older_versions_with_missing_fields_read_with_defaults() {
     }
     bytes.extend(record(0x15, 1, &[1, 0]));
     bytes.extend(record(0x17, 1, &[0; 20]));
-    let mut budget = u64::MAX;
-    let records = Records::parse(&bytes, &mut budget).unwrap();
-    let document = read(&records).unwrap();
+    let document = read(&bytes, &mut Budget::unlimited());
     assert_eq!(document.char_shapes.len(), 2);
     assert_eq!(document.numberings.len(), 2);
     assert_eq!(document.para_shapes.len(), 1);
@@ -199,11 +193,15 @@ fn the_hangul_face_name_of_a_character_shape_is_kept() {
     let mut other = char_shape(0);
     other[0] = 2;
     info.extend(record(0x15, 1, &other));
-    let mut budget = u64::MAX;
-    let records = Records::parse(&info, &mut budget).unwrap();
-    let document = read(&records).unwrap();
-    assert_eq!(document.char_shapes[0].face, "Gulim");
-    assert_eq!(document.char_shapes[1].face, "");
+    let document = read(&info, &mut Budget::unlimited());
+    let name = |shape: usize| {
+        document.char_shapes[shape]
+            .face
+            .and_then(|face| document.faces.get(face))
+            .map(String::as_str)
+    };
+    assert_eq!(name(0), Some("Gulim"));
+    assert_eq!(name(1), None);
 }
 
 #[test]

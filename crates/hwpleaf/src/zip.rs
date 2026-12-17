@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use miniz_oxide::inflate::TINFLStatus;
 use miniz_oxide::inflate::decompress_to_vec_with_limit;
 
+use crate::budget::Budget;
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::limits::Limits;
@@ -53,19 +54,16 @@ struct Directory {
 }
 
 impl<'a> Archive<'a> {
-    /// Reads the central directory of `bytes`, charging each entry to `records`, the number of
-    /// records still allowed.
-    pub(crate) fn open(bytes: &'a [u8], limits: &Limits, records: &mut u64) -> Result<Self, Error> {
+    /// Reads the central directory of `bytes`, charging each entry to `budget` as a record and
+    /// at the size of its name and its place in the index.
+    pub(crate) fn open(
+        bytes: &'a [u8],
+        limits: &Limits,
+        budget: &mut Budget,
+    ) -> Result<Self, Error> {
         let end = find_end_record(bytes)?;
         let directory = read_directory_location(bytes, end)?;
-        if directory.entries > *records {
-            return Err(Error::new(
-                ErrorKind::LimitExceeded,
-                "the archive lists more entries than the limits allow",
-            ));
-        }
-        *records = records.saturating_sub(directory.entries);
-        let entries = read_entries(bytes, &directory)?;
+        let entries = read_entries(bytes, &directory, budget)?;
         let index = index_entries(&entries);
         Ok(Self {
             bytes,
@@ -207,7 +205,11 @@ fn read_zip64_location(bytes: &[u8], end: usize) -> Result<Option<Directory>, Er
     Ok(Some(Directory { entries, offset }))
 }
 
-fn read_entries(bytes: &[u8], directory: &Directory) -> Result<Vec<Entry>, Error> {
+fn read_entries(
+    bytes: &[u8],
+    directory: &Directory,
+    budget: &mut Budget,
+) -> Result<Vec<Entry>, Error> {
     let truncated = || bad_zip("the central directory is cut short");
     let mut at = usize::try_from(directory.offset).map_err(|_| truncated())?;
     let mut entries = Vec::new();
@@ -245,6 +247,10 @@ fn read_entries(bytes: &[u8], directory: &Directory) -> Result<Vec<Entry>, Error
             return Err(truncated());
         }
         let name = normalize_name(name);
+        budget.record();
+        budget.node::<Entry>(name.len());
+        budget.node::<(String, usize)>(name.len());
+        budget.check()?;
         let mut sizes = Zip64Fields::new(extra);
         let uncompressed_size = sizes.resolve(uncompressed, &name)?;
         let compressed_size = sizes.resolve(compressed, &name)?;

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use crate::budget::Budget;
 use crate::hwpx::head::Refs;
 use crate::hwpx::head::number;
 use crate::hwpx::switch::expanded;
@@ -40,16 +41,18 @@ const SHAPES: [&str; 11] = [
     "chart",
 ];
 
-/// Reads one `Contents/sectionN.xml` into a section.
+/// Reads one `Contents/sectionN.xml` into a section, charging every node it builds to `budget`.
 pub(crate) fn read_section(
     tree: &Tree,
     refs: &Refs,
     bins: &HashMap<String, usize>,
     max_depth: usize,
+    budget: &mut Budget,
 ) -> Section {
     let mut reader = Reader {
         refs,
         bins,
+        budget,
         max_depth: max_depth.min(MAX_DEPTH),
         outline: None,
         page_start: None,
@@ -57,6 +60,9 @@ pub(crate) fn read_section(
     let mut paragraphs = Vec::new();
     if let Some(root) = tree.root() {
         for child in expanded(root) {
+            if !reader.budget.alive() {
+                break;
+            }
             if child.is(Ns::Paragraph, "p") {
                 paragraphs.push(reader.paragraph(child, 0));
             }
@@ -72,31 +78,59 @@ pub(crate) fn read_section(
 struct Reader<'a> {
     refs: &'a Refs,
     bins: &'a HashMap<String, usize>,
+    budget: &'a mut Budget,
     max_depth: usize,
     outline: Option<usize>,
     page_start: Option<u32>,
 }
 
-fn push_text(out: &mut Vec<Inline>, text: &str, shape: usize) {
-    if text.is_empty() {
-        return;
-    }
-    if let Some(Inline::Text {
-        text: last,
-        char_shape,
-    }) = out.last_mut()
-        && *char_shape == shape
-    {
-        last.push_str(text);
-        return;
-    }
-    out.push(Inline::Text {
-        text: text.to_string(),
-        char_shape: shape,
-    });
+#[derive(Default)]
+struct Content {
+    out: Vec<Inline>,
+    buffer: String,
+    shape: usize,
 }
 
 impl Reader<'_> {
+    fn text(&mut self, content: &mut Content, text: &str, shape: usize) {
+        if text.is_empty() {
+            return;
+        }
+        if !content.buffer.is_empty() && content.shape != shape {
+            self.flush(content);
+        }
+        content.shape = shape;
+        content.buffer.push_str(text);
+    }
+
+    fn flush(&mut self, content: &mut Content) {
+        if content.buffer.is_empty() {
+            return;
+        }
+        let text = std::mem::take(&mut content.buffer);
+        let inline = Inline::Text {
+            text,
+            char_shape: content.shape,
+        };
+        self.place(&mut content.out, inline);
+    }
+
+    fn push(&mut self, content: &mut Content, inline: Inline) {
+        self.flush(content);
+        self.place(&mut content.out, inline);
+    }
+
+    fn place(&mut self, out: &mut Vec<Inline>, inline: Inline) {
+        let heap = match &inline {
+            Inline::Text { text, .. } => text.capacity(),
+            Inline::Control(control) => size_of::<Control>().saturating_add(control.heap()),
+            Inline::LineBreak | Inline::Tab => 0,
+        };
+        if self.budget.node::<Inline>(heap) {
+            out.push(inline);
+        }
+    }
+
     fn paragraph(&mut self, element: Element<'_>, depth: usize) -> Paragraph {
         crate::work::add(1);
         let mut paragraph = Paragraph {
@@ -108,8 +142,14 @@ impl Reader<'_> {
             column_break: element.attribute("columnBreak") == Some("1"),
             ..Paragraph::default()
         };
-        let mut content = Vec::new();
+        if !self.budget.node::<Paragraph>(0) {
+            return paragraph;
+        }
+        let mut content = Content::default();
         for child in expanded(element) {
+            if !self.budget.alive() {
+                break;
+            }
             if child.is(Ns::Paragraph, "run") {
                 self.run(child, depth, &mut content);
             } else if child.is(Ns::Paragraph, "linesegarray") {
@@ -119,28 +159,48 @@ impl Reader<'_> {
                     .is_some_and(|flags| flags & FIRST_LINE_OF_PAGE != 0);
             }
         }
-        paragraph.content = content;
+        self.flush(&mut content);
+        paragraph.content = content.out;
         paragraph
     }
 
-    fn run(&mut self, run: Element<'_>, depth: usize, out: &mut Vec<Inline>) {
+    fn run(&mut self, run: Element<'_>, depth: usize, content: &mut Content) {
         let shape = self.refs.char_shape(number(run.attribute("charPrIDRef")));
         for child in expanded(run) {
+            if !self.budget.alive() {
+                break;
+            }
             crate::work::add(1);
             match child.name() {
-                "t" if child.ns() == Ns::Paragraph => text(child, shape, out),
+                "t" if child.ns() == Ns::Paragraph => self.characters(child, shape, content),
                 "ctrl" if child.ns() == Ns::Paragraph => {
                     for control in expanded(child) {
                         if let Some(made) = self.control(control, depth) {
-                            out.push(Inline::Control(Box::new(made)));
+                            self.push(content, Inline::Control(Box::new(made)));
                         }
                     }
                 }
                 _ => {
                     if let Some(made) = self.control(child, depth) {
-                        out.push(Inline::Control(Box::new(made)));
+                        self.push(content, Inline::Control(Box::new(made)));
                     }
                 }
+            }
+        }
+    }
+
+    fn characters(&mut self, element: Element<'_>, shape: usize, content: &mut Content) {
+        for child in element.children() {
+            match child {
+                Child::Text(text) => self.text(content, text, shape),
+                Child::Element(inner) if inner.ns() == Ns::Paragraph => match inner.name() {
+                    "lineBreak" => self.push(content, Inline::LineBreak),
+                    "tab" => self.push(content, Inline::Tab),
+                    "nbSpace" | "fwSpace" => self.text(content, " ", shape),
+                    "hyphen" | "hypen" => self.text(content, "-", shape),
+                    _ => {}
+                },
+                Child::Element(_) => {}
             }
         }
     }
@@ -196,6 +256,16 @@ impl Reader<'_> {
                 },
                 number: number(element.attribute("num")).unwrap_or(0),
             }),
+            "dutmal" => Some(Control::Ruby {
+                base: part(element, "mainText"),
+                reading: part(element, "subText"),
+            }),
+            "compose" => Some(Control::Overlap(
+                element
+                    .attribute("composeText")
+                    .unwrap_or_default()
+                    .to_string(),
+            )),
             "fieldBegin" => Some(Control::FieldBegin(field(element))),
             "fieldEnd" => Some(Control::FieldEnd),
             _ => None,
@@ -217,6 +287,9 @@ impl Reader<'_> {
         };
         let mut paragraphs = Vec::new();
         for child in expanded(list) {
+            if !self.budget.alive() {
+                break;
+            }
             if child.is(Ns::Paragraph, "p") {
                 paragraphs.push(self.paragraph(child, depth.saturating_add(1)));
             }
@@ -250,6 +323,9 @@ impl Reader<'_> {
         for row in element.elements().filter(|e| e.is(Ns::Paragraph, "tr")) {
             for cell in row.elements().filter(|e| e.is(Ns::Paragraph, "tc")) {
                 crate::work::add(1);
+                if !self.budget.node::<Cell>(0) {
+                    return table;
+                }
                 let address = cell.child(Ns::Paragraph, "cellAddr");
                 let span = cell.child(Ns::Paragraph, "cellSpan");
                 let at = |element: Option<Element<'_>>, name: &str| {
@@ -292,10 +368,15 @@ impl Reader<'_> {
                         && (child.name() == "pic"
                             || child.name() == "container"
                             || SHAPES.contains(&child.name()));
+                    if !self.budget.alive() {
+                        break;
+                    }
                     if known && depth.saturating_add(1) < self.max_depth {
                         let mut inner = self.shape_body(child, depth.saturating_add(1));
                         inner.description = comment(child);
-                        children.push(inner);
+                        if self.budget.node::<Shape>(inner.description.capacity()) {
+                            children.push(inner);
+                        }
                     }
                 }
                 shape.kind = ShapeKind::Group(children);
@@ -320,27 +401,18 @@ impl Reader<'_> {
     }
 }
 
+fn part(element: Element<'_>, name: &str) -> String {
+    element
+        .child(Ns::Paragraph, name)
+        .map(Element::text)
+        .unwrap_or_default()
+}
+
 fn comment(element: Element<'_>) -> String {
     element
         .child(Ns::Paragraph, "shapeComment")
         .map(Element::text)
         .unwrap_or_default()
-}
-
-fn text(element: Element<'_>, shape: usize, out: &mut Vec<Inline>) {
-    for child in element.children() {
-        match child {
-            Child::Text(text) => push_text(out, text, shape),
-            Child::Element(inner) if inner.ns() == Ns::Paragraph => match inner.name() {
-                "lineBreak" => out.push(Inline::LineBreak),
-                "tab" => out.push(Inline::Tab),
-                "nbSpace" | "fwSpace" => push_text(out, " ", shape),
-                "hyphen" | "hypen" => push_text(out, "-", shape),
-                _ => {}
-            },
-            Child::Element(_) => {}
-        }
-    }
 }
 
 fn field(element: Element<'_>) -> Field {
