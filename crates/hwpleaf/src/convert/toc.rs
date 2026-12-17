@@ -2,7 +2,13 @@ use crate::budget::Budget;
 use crate::model::Inline;
 use crate::source;
 
-const PREFIXES: [&str; 4] = ["\u{CC28}\u{B840}", "\u{BAA9}\u{CC28}", "toc", "contents"];
+const PREFIXES: [&str; 5] = [
+    "\u{CC28}\u{B840} \u{AC1C}\u{C694}",
+    "\u{CC28}\u{B840}",
+    "\u{BAA9}\u{CC28}",
+    "toc",
+    "contents",
+];
 const MAX_LEVEL: u8 = 9;
 
 pub(super) fn levels(document: &source::Document, budget: &mut Budget) -> Vec<Option<u8>> {
@@ -25,8 +31,7 @@ fn level(name: &str) -> Option<u8> {
     let rest = PREFIXES
         .iter()
         .find_map(|prefix| lower.strip_prefix(prefix))?;
-    let last = rest.split_whitespace().next_back().unwrap_or(rest);
-    let mut digits = last.chars();
+    let mut digits = rest.trim_start().chars();
     let digit = digits.next().and_then(|c| c.to_digit(10))?;
     if digits.next().is_some() {
         return None;
@@ -187,3 +192,7 @@ fn is_page_number(text: &str) -> bool {
                 .chars()
                 .all(|c| roman(c.to_ascii_lowercase()) && c.is_ascii_uppercase()))
 }
+
+#[cfg(test)]
+#[path = "toc.test.rs"]
+mod tests;

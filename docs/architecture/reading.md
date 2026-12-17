@@ -56,7 +56,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A description that starts with Hancom's fixed picture sentence, in Korean or English, and holds only `label: value` lines after it is the automatic description and gives no alt text.
 - The text of a text box or drawing object becomes blocks after the paragraph that holds it.
 - A bookmark is written as an anchor only when a link targets it, and only its first start in the body counts.
-- A paragraph whose style is named like Hancom's table of contents styles is a table of contents entry, a bullet item nested by the digit that ends the name, such as `차례 1`, `TOC 2`, or `목차 1`, and the `%toc` field is not read.
+- A paragraph whose style is named like Hancom's table of contents styles is a table of contents entry, a bullet item nested by the one number from 1 to 9 that follows the prefix and optional spaces, such as `차례 1`, `차례1`, `차례 개요 2`, `TOC 2`, or `목차 1`, so a name with other words after the prefix is not an entry, and the `%toc` field is not read.
 - A table of contents entry drops the last tab and the page number after it, when the text after the tab is digits or a roman numeral, leaves the link of the entry on its title, and moves a link that held only the page number to the title.
 - A table of contents entry is always a list item, so it drops the emphasis that covers all of its text, in a table cell too.
 - A hyperlink field and a cross-reference field, `%hlk` and `%xrf` in HWP 5.0 and `HYPERLINK` and `CROSSREF` in HWPX, are links, and the target of a link is the command up to the first unescaped semicolon.
