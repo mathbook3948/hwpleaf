@@ -339,6 +339,7 @@ pub(crate) struct Para {
     pub(crate) style: u8,
     pub(crate) divide: u8,
     pub(crate) first_of_page: bool,
+    pub(crate) instance: u32,
     units: Vec<u16>,
     runs: Vec<(u32, u32)>,
     controls: Vec<Vec<u8>>,
@@ -361,6 +362,11 @@ impl Para {
 
     pub(crate) fn divide(mut self, divide: u8) -> Self {
         self.divide = divide;
+        self
+    }
+
+    pub(crate) fn id(mut self, instance: u32) -> Self {
+        self.instance = instance;
         self
     }
 
@@ -419,7 +425,7 @@ impl Para {
         header.extend(u16::try_from(self.runs.len().max(1)).unwrap().to_le_bytes());
         header.extend([0u8; 2]);
         header.extend(1u16.to_le_bytes());
-        header.extend([0u8; 4]);
+        header.extend(self.instance.to_le_bytes());
         let mut out = record(0x42, level, &header);
         let text: Vec<u8> = units.iter().flat_map(|unit| unit.to_le_bytes()).collect();
         out.extend(record(0x43, level + 1, &text));
@@ -562,6 +568,15 @@ pub(crate) fn bookmark(level: u16, name: &str) -> Vec<u8> {
     data.extend(1u16.to_le_bytes());
     data.extend(counted(name));
     out.extend(record(0x57, level + 1, &data));
+    out
+}
+
+pub(crate) fn form(level: u16, kind: &[u8; 4], properties: &str) -> Vec<u8> {
+    let mut out = control_header(level, b"form", &common(""));
+    let mut data = id(kind).to_vec();
+    data.extend([0u8; 8]);
+    data.extend(counted(properties));
+    out.extend(record(0x5B, level + 1, &data));
     out
 }
 

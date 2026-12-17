@@ -14,6 +14,7 @@ use crate::source::FieldKind;
 use crate::source::HeaderFooterKind;
 use crate::source::Inline;
 use crate::source::NoteKind;
+use crate::source::PageSet;
 use crate::source::Paragraph;
 use crate::source::Section;
 use crate::source::Shape;
@@ -138,6 +139,7 @@ impl Reader<'_> {
                 .refs
                 .para_shape(number(element.attribute("paraPrIDRef"))),
             style: self.refs.style(number(element.attribute("styleIDRef"))),
+            id: number(element.attribute("id")).unwrap_or(0),
             page_break: element.attribute("pageBreak") == Some("1"),
             column_break: element.attribute("columnBreak") == Some("1"),
             ..Paragraph::default()
@@ -236,7 +238,16 @@ impl Reader<'_> {
                 } else {
                     HeaderFooterKind::Footer
                 },
+                pages: match element.attribute("applyPageType") {
+                    Some("EVEN") => PageSet::Even,
+                    Some("ODD") => PageSet::Odd,
+                    _ => PageSet::Both,
+                },
                 paragraphs: self.list(element, depth),
+            }),
+            "pageHiding" => Some(Control::HidePage {
+                header: element.attribute("hideHeader") == Some("1"),
+                footer: element.attribute("hideFooter") == Some("1"),
             }),
             "hiddenComment" => Some(Control::Hidden {
                 paragraphs: self.list(element, depth),
@@ -266,6 +277,26 @@ impl Reader<'_> {
                     .unwrap_or_default()
                     .to_string(),
             )),
+            "btn" => Some(Control::Form {
+                checked: None,
+                text: caption_of(element),
+            }),
+            "checkBtn" | "radioBtn" => Some(Control::Form {
+                checked: Some(element.attribute("value") == Some("CHECKED")),
+                text: caption_of(element),
+            }),
+            "edit" => Some(Control::Form {
+                checked: None,
+                text: part(element, "text").trim().to_string(),
+            }),
+            "comboBox" => Some(Control::Form {
+                checked: None,
+                text: element
+                    .attribute("selectedValue")
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string(),
+            }),
             "fieldBegin" => Some(Control::FieldBegin(field(element))),
             "fieldEnd" => Some(Control::FieldEnd),
             _ => None,
@@ -408,6 +439,14 @@ fn part(element: Element<'_>, name: &str) -> String {
         .unwrap_or_default()
 }
 
+fn caption_of(element: Element<'_>) -> String {
+    element
+        .attribute("caption")
+        .unwrap_or_default()
+        .trim()
+        .to_string()
+}
+
 fn comment(element: Element<'_>) -> String {
     element
         .child(Ns::Paragraph, "shapeComment")
@@ -424,7 +463,7 @@ fn field(element: Element<'_>) -> Field {
         .map(Element::text)
         .unwrap_or_default();
     let kind = match element.attribute("type").unwrap_or_default() {
-        "HYPERLINK" => FieldKind::Hyperlink {
+        "HYPERLINK" | "CROSSREF" => FieldKind::Hyperlink {
             target: crate::source::hyperlink_target(&command),
         },
         "CLICK_HERE" => FieldKind::ClickHere,

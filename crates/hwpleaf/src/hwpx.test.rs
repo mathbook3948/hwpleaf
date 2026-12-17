@@ -6,6 +6,7 @@ use crate::hwpx::fixture::markdown;
 use crate::hwpx::fixture::one;
 use crate::hwpx::fixture::p;
 use crate::hwpx::fixture::package;
+use crate::hwpx::fixture::pid;
 use crate::hwpx::fixture::pp;
 use crate::hwpx::fixture::run;
 use crate::hwpx::fixture::section;
@@ -301,14 +302,76 @@ fn a_footnote_is_a_note_reference_and_a_note() {
 }
 
 #[test]
-fn headers_footers_and_hidden_comments_are_read_but_not_written() {
-    for tag in ["header", "footer", "hiddenComment"] {
-        let ctrl = format!(
-            "<hp:ctrl><hp:{tag}>{}</hp:{tag}></hp:ctrl>",
-            sub_list(&text("inside"))
+fn a_hidden_comment_is_read_but_not_written() {
+    let ctrl = format!(
+        "<hp:ctrl><hp:hiddenComment>{}</hp:hiddenComment></hp:ctrl>",
+        sub_list(&text("inside"))
+    );
+    assert_eq!(markdown(&p(&run(0, &(t("body") + &ctrl)))), "body\n");
+}
+
+fn running(tag: &str, apply: &str, words: &str) -> String {
+    format!(
+        "<hp:ctrl><hp:{tag} applyPageType=\"{apply}\">{}</hp:{tag}></hp:ctrl>",
+        sub_list(&text(words))
+    )
+}
+
+#[test]
+fn a_header_and_a_footer_show_around_the_page() {
+    let body = p(&run(
+        0,
+        &(running("header", "BOTH", "top") + &running("footer", "BOTH", "bottom") + &t("body")),
+    ));
+    assert_eq!(
+        markdown(&body),
+        "<!-- header -->\ntop\n<!-- /header -->\n\nbody\n\n<!-- footer -->\nbottom\n<!-- /footer -->\n"
+    );
+}
+
+#[test]
+fn a_noncharacter_in_body_or_footer_text_is_dropped_and_the_page_number_stays() {
+    let number = "<hp:ctrl><hp:autoNum num=\"1\" numType=\"PAGE\"/></hp:ctrl>";
+    let footer = format!(
+        "<hp:ctrl><hp:footer applyPageType=\"BOTH\">{}</hp:footer></hp:ctrl>",
+        sub_list(&p(&run(0, &(t("a\u{FDD0}b\u{FFFF}\u{1FFFE}c ") + number))))
+    );
+    let body = p(&run(0, &(footer + &t("t\u{FDEF}wo"))));
+    assert_eq!(
+        markdown(&body),
+        "two\n\n<!-- footer -->\nabc 1\n<!-- /footer -->\n"
+    );
+}
+
+#[test]
+fn headers_apply_by_the_parity_of_the_page() {
+    let body = p(&run(
+        0,
+        &(running("header", "ODD", "odd head")
+            + &running("header", "EVEN", "even head")
+            + &t("one")),
+    )) + &section_break_page("two")
+        + &section_break_page("three");
+    let md = markdown(&body);
+    let pages: Vec<&str> = md.split("<!-- page ").skip(1).collect();
+    assert!(pages[0].contains("odd head"), "{md}");
+    assert!(pages[1].contains("even head"), "{md}");
+    assert!(pages[2].contains("odd head"), "{md}");
+}
+
+#[test]
+fn a_page_hiding_leaves_the_header_out_of_its_page() {
+    let hide = "<hp:ctrl><hp:pageHiding hideHeader=\"1\" hideFooter=\"0\"/></hp:ctrl>";
+    let body = p(&run(0, &(running("header", "BOTH", "head") + &t("one"))))
+        + &section_break_page("two")
+        + &format!(
+            "<hp:p paraPrIDRef=\"0\" styleIDRef=\"0\" pageBreak=\"1\">{}</hp:p>",
+            run(0, &(hide.to_string() + &t("three")))
         );
-        assert_eq!(markdown(&p(&run(0, &(t("body") + &ctrl)))), "body\n");
-    }
+    let md = markdown(&body);
+    let pages: Vec<&str> = md.split("<!-- page ").skip(1).collect();
+    assert!(pages[1].contains("head"), "{md}");
+    assert!(!pages[2].contains("head"), "{md}");
 }
 
 #[test]
@@ -580,4 +643,56 @@ fn a_dutmal_inside_a_control_wrapper_is_read_too() {
         "<hp:ctrl><hp:dutmal><hp:mainText>a</hp:mainText><hp:subText>b</hp:subText></hp:dutmal></hp:ctrl>",
     ));
     assert_eq!(markdown(&body), "<ruby>a<rt>b</rt></ruby>\n");
+}
+
+fn section_break_page(words: &str) -> String {
+    format!(
+        "<hp:p paraPrIDRef=\"0\" styleIDRef=\"0\" pageBreak=\"1\">{}</hp:p>",
+        run(0, &t(words))
+    )
+}
+
+#[test]
+fn a_cross_reference_links_to_the_paragraph_with_the_id_in_its_command() {
+    let begin = "<hp:ctrl><hp:fieldBegin type=\"CROSSREF\"><hp:parameters><hp:stringParam name=\"Command\">?#31;0;1;1;0;</hp:stringParam></hp:parameters></hp:fieldBegin></hp:ctrl>";
+    let body = p(&run(
+        0,
+        &(begin.to_string() + &t("see") + "<hp:ctrl><hp:fieldEnd/></hp:ctrl>"),
+    )) + &pid(31, &run(0, &t("target")));
+    assert_eq!(
+        markdown(&body),
+        "[see](#para-31)\n\n<a id=\"para-31\"></a>target\n"
+    );
+}
+
+#[test]
+fn a_cross_reference_to_a_paragraph_that_is_not_there_keeps_only_its_text() {
+    let begin = "<hp:ctrl><hp:fieldBegin type=\"CROSSREF\"><hp:parameters><hp:stringParam name=\"Command\">?#31;0;1;1;0;</hp:stringParam></hp:parameters></hp:fieldBegin></hp:ctrl>";
+    let body = p(&run(
+        0,
+        &(begin.to_string() + &t("see") + "<hp:ctrl><hp:fieldEnd/></hp:ctrl>"),
+    )) + &pid(32, &run(0, &t("target")));
+    assert_eq!(markdown(&body), "see\n\ntarget\n");
+}
+
+#[test]
+fn form_controls_show_their_caption_state_and_text() {
+    let body = p(&run(
+        0,
+        concat!(
+            "<hp:checkBtn caption=\"yes\" value=\"CHECKED\"/>",
+            "<hp:t> and </hp:t>",
+            "<hp:radioBtn caption=\"no\" value=\"UNCHECKED\"/>",
+            "<hp:t>|</hp:t>",
+            "<hp:edit><hp:text>total</hp:text></hp:edit>",
+            "<hp:t>|</hp:t>",
+            "<hp:comboBox selectedValue=\"red\"/>",
+            "<hp:t>|</hp:t>",
+            "<hp:btn caption=\"go\" value=\"UNCHECKED\"/>",
+        ),
+    ));
+    assert_eq!(
+        markdown(&body),
+        "\u{2612} yes and \u{2610} no|total|red|go\n"
+    );
 }

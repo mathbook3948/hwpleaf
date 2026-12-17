@@ -15,6 +15,7 @@ use crate::source::FieldKind;
 use crate::source::HeaderFooterKind;
 use crate::source::Inline;
 use crate::source::NoteKind;
+use crate::source::PageSet;
 use crate::source::Paragraph;
 use crate::source::Section;
 use crate::source::Shape;
@@ -30,6 +31,7 @@ const LIST_HEADER: u16 = 0x48;
 const SHAPE_COMPONENT: u16 = 0x4C;
 const TABLE: u16 = 0x4D;
 const SHAPE_COMPONENT_PICTURE: u16 = 0x55;
+const FORM_OBJECT: u16 = 0x5B;
 const CTRL_DATA: u16 = 0x57;
 const EQEDIT: u16 = 0x58;
 
@@ -46,10 +48,13 @@ const AUTO_NUMBER: u32 = id(b"atno");
 const RUBY: u32 = id(b"tdut");
 const OVERLAP: u32 = id(b"tcps");
 const HIDDEN_COMMENT: u32 = id(b"tcmt");
+const PAGE_HIDING: u32 = id(b"pghd");
+const FORM: u32 = id(b"form");
 const PICTURE: u32 = id(b"$pic");
 const CONTAINER: u32 = id(b"$con");
 const HYPERLINK: u32 = id(b"%hlk");
 const CLICK_HERE: u32 = id(b"%clk");
+const CROSS_REFERENCE: u32 = id(b"%xrf");
 
 const MAX_DEPTH: usize = 128;
 const PENDING_MAP_ENTRY: usize = 48;
@@ -157,9 +162,12 @@ impl<'a> Reader<'_, 'a> {
         let para_shape = usize::from(fields.u16());
         let style = usize::from(fields.u8());
         let divide = fields.u8();
+        fields.skip(6);
+        let id = fields.u32();
         let mut paragraph = Paragraph {
             para_shape,
             style,
+            id,
             page_break: divide & 0x04 != 0,
             column_break: divide & 0x08 != 0,
             ..Paragraph::default()
@@ -279,7 +287,8 @@ impl<'a> Reader<'_, 'a> {
         if buffer.is_empty() {
             return;
         }
-        let text = String::from_utf16_lossy(buffer);
+        let text =
+            crate::source::without_noncharacters(&String::from_utf16_lossy(buffer)).into_owned();
         buffer.clear();
         self.push(out, Inline::Text { text, char_shape });
     }
@@ -336,15 +345,29 @@ impl<'a> Reader<'_, 'a> {
                 } else {
                     HeaderFooterKind::Footer
                 };
+                let pages = match fields.u32() & 3 {
+                    1 => PageSet::Even,
+                    2 => PageSet::Odd,
+                    _ => PageSet::Both,
+                };
                 let paragraphs = self.first_list(record, depth);
                 Some(Control::HeaderFooter {
                     kind: which,
+                    pages,
                     paragraphs,
+                })
+            }
+            PAGE_HIDING => {
+                let flags = fields.u32();
+                Some(Control::HidePage {
+                    header: flags & 1 != 0,
+                    footer: flags & 2 != 0,
                 })
             }
             HIDDEN_COMMENT => Some(Control::Hidden {
                 paragraphs: self.first_list(record, depth),
             }),
+            FORM => self.form(record),
             BOOKMARK => Some(Control::Bookmark(self.bookmark_name(record))),
             RUBY => {
                 let base = fields.counted_utf16();
@@ -373,7 +396,7 @@ impl<'a> Reader<'_, 'a> {
                 fields.skip(5);
                 let command = fields.counted_utf16();
                 let kind = match other {
-                    HYPERLINK => FieldKind::Hyperlink {
+                    HYPERLINK | CROSS_REFERENCE => FieldKind::Hyperlink {
                         target: crate::source::hyperlink_target(&command),
                     },
                     CLICK_HERE => FieldKind::ClickHere,
@@ -530,6 +553,21 @@ impl<'a> Reader<'_, 'a> {
             description,
             caption,
         }
+    }
+
+    fn form(&mut self, control: Record<'a>) -> Option<Control> {
+        let mut found = None;
+        while let Some(record) = self.child(control.level) {
+            if record.tag == FORM_OBJECT && found.is_none() {
+                let mut fields = Fields::new(record.data);
+                let kind = fields.u32();
+                fields.skip(8);
+                let properties = fields.counted_utf16();
+                found = Some(crate::hwp5::form::control(kind, &properties));
+            }
+            self.skip_below(record.level);
+        }
+        found.flatten()
     }
 
     fn bookmark_name(&mut self, control: Record<'a>) -> String {

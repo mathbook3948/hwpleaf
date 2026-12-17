@@ -1,6 +1,7 @@
 mod body;
 mod distribution;
 mod doc_info;
+mod form;
 mod header;
 mod records;
 mod stream;

@@ -142,6 +142,10 @@ pub(crate) fn p(content: &str) -> String {
     format!("<hp:p paraPrIDRef=\"0\" styleIDRef=\"0\">{content}</hp:p>")
 }
 
+pub(crate) fn pid(id: u32, content: &str) -> String {
+    format!("<hp:p id=\"{id}\" paraPrIDRef=\"0\" styleIDRef=\"0\">{content}</hp:p>")
+}
+
 pub(crate) fn pp(para: u32, content: &str) -> String {
     format!("<hp:p paraPrIDRef=\"{para}\" styleIDRef=\"0\">{content}</hp:p>")
 }

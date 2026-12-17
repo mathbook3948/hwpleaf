@@ -29,6 +29,7 @@ fn render_blocks(blocks: Vec<Block>) -> String {
         &Document {
             blocks,
             notes: Vec::new(),
+            running: Vec::new(),
         },
         &mut Budget::unlimited(),
     )
@@ -411,9 +412,154 @@ fn notes_are_defined_after_the_body_and_indent_their_further_paragraphs() {
         notes: vec![crate::model::Note {
             blocks: vec![body(vec![text("first")]), body(vec![text("second")])],
         }],
+        running: Vec::new(),
     };
     assert_eq!(
         render(&document, &mut Budget::unlimited()).unwrap(),
         "x[^1]\n\n[^1]: first\n\n    second\n"
     );
+}
+
+fn running_text(inlines: Vec<Inline>, numbered: bool) -> crate::model::Running {
+    crate::model::Running {
+        blocks: vec![body(inlines)],
+        numbered,
+    }
+}
+
+fn paged_with_footer(running: crate::model::Running, pages: usize) -> String {
+    let mut blocks = vec![Block::Running {
+        kind: RunningKind::Footer,
+        pages: Pages::Both,
+        index: 0,
+    }];
+    for _ in 0..pages {
+        blocks.push(Block::PageBreak);
+        blocks.push(body(vec![text("p")]));
+    }
+    render(
+        &Document {
+            blocks,
+            notes: Vec::new(),
+            running: vec![running],
+        },
+        &mut Budget::unlimited(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_page_number_in_a_footer_is_the_number_of_each_page() {
+    let footer = running_text(vec![text("Page "), Inline::PageNumber, text(" of 3")], true);
+    let out = paged_with_footer(footer, 3);
+    for page in 1..=3 {
+        assert!(out.contains(&format!(
+            "<!-- footer -->\nPage {page} of 3\n<!-- /footer -->"
+        )));
+    }
+}
+
+#[test]
+fn a_page_number_is_written_as_the_digits_it_replaces() {
+    let cases: Vec<Vec<Inline>> = vec![
+        vec![Inline::PageNumber, text(".")],
+        vec![Inline::PageNumber, text(") x")],
+        vec![text("&#"), Inline::PageNumber, text(";")],
+        vec![
+            styled(
+                "a",
+                TextStyle {
+                    bold: true,
+                    ..TextStyle::default()
+                },
+            ),
+            Inline::PageNumber,
+        ],
+        vec![
+            Inline::PageNumber,
+            styled(
+                "b",
+                TextStyle {
+                    italic: true,
+                    ..TextStyle::default()
+                },
+            ),
+        ],
+        vec![text("www.example.org/"), Inline::PageNumber],
+        vec![Inline::Link {
+            target: "http://x.org".to_string(),
+            inlines: vec![Inline::PageNumber],
+        }],
+    ];
+    for inlines in cases {
+        let digits: Vec<Inline> = inlines
+            .iter()
+            .map(|inline| match inline {
+                Inline::PageNumber => text("12"),
+                Inline::Link { target, .. } => Inline::Link {
+                    target: target.clone(),
+                    inlines: vec![text("12")],
+                },
+                other => other.clone(),
+            })
+            .collect();
+        let numbered = render_page_twelve(running_text(inlines.clone(), true));
+        let plain = render_page_twelve(running_text(digits, false));
+        assert_eq!(numbered, plain, "{inlines:?}");
+    }
+}
+
+fn render_page_twelve(running: crate::model::Running) -> String {
+    let out = paged_with_footer(running, 12);
+    out.split("<!-- page 12 -->")
+        .nth(1)
+        .unwrap_or_default()
+        .to_string()
+}
+
+#[test]
+fn a_footer_shown_after_its_first_page_is_spliced_not_rendered_again() {
+    let footer = running_text(vec![Inline::PageNumber], true);
+    let (_, one) = crate::work::measure(|| paged_with_footer(footer.clone(), 10));
+    let (_, many) = crate::work::measure(|| paged_with_footer(footer, 40));
+    assert!(many <= 5 * one + 64, "{one} then {many}");
+}
+
+fn heading(inlines: Vec<Inline>) -> Block {
+    Block::Paragraph(Paragraph {
+        role: Role::Heading {
+            level: 2,
+            label: None,
+        },
+        inlines,
+    })
+}
+
+fn bold() -> TextStyle {
+    TextStyle {
+        bold: true,
+        ..TextStyle::default()
+    }
+}
+
+#[test]
+fn a_heading_is_written_without_the_emphasis_that_covers_it() {
+    assert_eq!(
+        render_blocks(vec![heading(vec![styled("Title", bold())])]),
+        "## Title\n"
+    );
+    assert_eq!(
+        render_blocks(vec![heading(vec![text("Part "), styled("bold", bold())])]),
+        "## Part **bold**\n"
+    );
+}
+
+#[test]
+fn a_heading_in_a_cell_keeps_its_emphasis() {
+    let blocks = vec![Block::Table(Table {
+        rows: vec![Row {
+            cells: vec![cell(vec![heading(vec![styled("Title", bold())])], 1, 1)],
+        }],
+    })];
+    assert_eq!(render_blocks(blocks), "| **Title** |\n| --- |\n");
 }

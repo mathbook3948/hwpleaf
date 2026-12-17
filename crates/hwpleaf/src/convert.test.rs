@@ -14,6 +14,7 @@ use crate::fixture::cell;
 use crate::fixture::char_shape;
 use crate::fixture::equation;
 use crate::fixture::field;
+use crate::fixture::form;
 use crate::fixture::group;
 use crate::fixture::markdown;
 use crate::fixture::note;
@@ -564,17 +565,6 @@ fn an_empty_equation_leaves_nothing() {
 }
 
 #[test]
-fn a_header_and_a_footer_are_not_rendered() {
-    let header = crate::fixture::note(1, b"head", &[Para::new().text("running head")]);
-    let footer = crate::fixture::note(1, b"foot", &[Para::new().text("running foot")]);
-    let para = Para::new()
-        .control(16, b"head", header)
-        .control(16, b"foot", footer)
-        .text("body");
-    assert_eq!(plain(&[para]), "body\n");
-}
-
-#[test]
 fn a_hidden_comment_is_not_rendered() {
     let hidden = crate::fixture::note(1, b"tcmt", &[Para::new().text("secret")]);
     let para = Para::new().text("shown").control(15, b"tcmt", hidden);
@@ -713,4 +703,540 @@ fn a_description_the_author_wrote_stays_alt_text() {
         picture_alt(&format!("{korean}\r\na logo of the firm")),
         format!("![{korean} a logo of the firm]()\n")
     );
+}
+
+fn reference(target: &str, text: &str) -> Para {
+    Para::new()
+        .control(3, b"%xrf", field(1, b"%xrf", target))
+        .text(text)
+        .field_end()
+}
+
+#[test]
+fn a_link_to_a_paragraph_by_its_id_lands_on_an_anchor_in_that_paragraph() {
+    let text = plain(&[
+        link("?#645989673;0;1;0;", "jump"),
+        Para::new().id(7).text("other"),
+        Para::new().id(645_989_673).text("target"),
+    ]);
+    assert_eq!(
+        text,
+        "see [jump](#para-645989673)\n\nother\n\n<a id=\"para-645989673\"></a>target\n"
+    );
+}
+
+#[test]
+fn a_link_to_a_paragraph_that_is_not_there_keeps_only_its_text() {
+    let text = plain(&[link("?#99;0;1;0;", "jump"), Para::new().id(7).text("other")]);
+    assert_eq!(text, "see jump\n\nother\n");
+}
+
+#[test]
+fn a_cross_reference_links_to_its_paragraph() {
+    let text = plain(&[
+        reference("?#12;0;1;1;0;", "see 3"),
+        Para::new().id(12).text("three"),
+    ]);
+    assert_eq!(text, "[see 3](#para-12)\n\n<a id=\"para-12\"></a>three\n");
+}
+
+#[test]
+fn only_the_first_paragraph_with_an_id_takes_the_anchor() {
+    let text = plain(&[
+        link("?#5;0;1;0;", "jump"),
+        Para::new().id(5).text("first"),
+        Para::new().id(5).text("second"),
+    ]);
+    assert_eq!(
+        text,
+        "see [jump](#para-5)\n\n<a id=\"para-5\"></a>first\n\nsecond\n"
+    );
+}
+
+#[test]
+fn a_link_to_a_bookmark_that_is_not_there_keeps_only_its_text() {
+    assert_eq!(plain(&[link("#nowhere;1;0;0;", "jump")]), "see jump\n");
+}
+
+#[test]
+fn a_link_target_that_is_no_web_or_mail_address_keeps_only_its_text() {
+    for target in [
+        "javascript\\:goMain()\\;;1;0;0;",
+        "2007;1;0;0;",
+        "?;0;0;0;",
+        "..\\file.hwp;1;0;0;",
+        "data\\:text/html,x;1;0;0;",
+    ] {
+        assert_eq!(plain(&[link(target, "here")]), "see here\n", "{target}");
+    }
+}
+
+#[test]
+fn mail_and_bare_web_addresses_stay_links() {
+    assert_eq!(
+        plain(&[link("mailto\\:a@b.org;1;0;0;", "mail")]),
+        "see [mail](mailto:a@b.org)\n"
+    );
+    assert_eq!(
+        plain(&[link("www.example.org;1;0;0;", "web")]),
+        "see [web](http://www.example.org)\n"
+    );
+}
+
+#[test]
+fn the_qualifier_after_a_bar_is_not_part_of_the_address() {
+    assert_eq!(
+        plain(&[link("www.daum.net|-;1;0;0", "web")]),
+        "see [web](http://www.daum.net)\n"
+    );
+    assert_eq!(
+        plain(&[link("http\\://x.org/a|frame;1;0;0;", "web")]),
+        "see [web](http://x.org/a)\n"
+    );
+}
+
+#[test]
+fn an_escaped_bar_stays_in_the_address() {
+    assert_eq!(
+        plain(&[link("http\\://x.org/a\\|b;1;0;0;", "web")]),
+        "see [web](http://x.org/a|b)\n"
+    );
+}
+
+fn emphasised_outline() -> Shapes {
+    let mut shapes = outline_shapes();
+    shapes.char_shapes = vec![
+        char_shape(0),
+        char_shape(BOLD),
+        char_shape(BOLD | ITALIC | UNDERLINE),
+        char_shape(STRIKE | BOLD),
+    ];
+    shapes
+}
+
+#[test]
+fn emphasis_over_the_whole_heading_is_dropped() {
+    let paras = with_outline(vec![
+        Para::new().shape(1).run(1).text("Whole"),
+        Para::new().shape(1).run(2).text("All three"),
+    ]);
+    assert_eq!(
+        markdown(&emphasised_outline(), &paras),
+        "# 1. Whole\n\n# 2. All three\n"
+    );
+}
+
+#[test]
+fn emphasis_over_part_of_a_heading_stays() {
+    let paras = with_outline(vec![
+        Para::new().shape(1).run(0).text("One ").run(1).text("part"),
+        Para::new()
+            .shape(1)
+            .run(1)
+            .text("Bold ")
+            .run(2)
+            .text("and more"),
+    ]);
+    assert_eq!(
+        markdown(&emphasised_outline(), &paras),
+        "# 1. One **part**\n\n# 2. Bold *<u>and more</u>*\n"
+    );
+}
+
+#[test]
+fn a_struck_heading_stays_struck_but_loses_its_bold() {
+    let paras = with_outline(vec![Para::new().shape(1).run(3).text("Gone")]);
+    assert_eq!(markdown(&emphasised_outline(), &paras), "# 1. ~~Gone~~\n");
+}
+
+#[test]
+fn a_blank_run_does_not_keep_the_emphasis_of_a_heading() {
+    let paras = with_outline(vec![
+        Para::new()
+            .shape(1)
+            .run(1)
+            .text("Bold")
+            .run(0)
+            .text(" ")
+            .run(1)
+            .text("again"),
+    ]);
+    assert_eq!(markdown(&emphasised_outline(), &paras), "# 1. Bold again\n");
+}
+
+#[test]
+fn a_heading_in_a_table_cell_keeps_its_emphasis_since_no_heading_mark_is_written() {
+    let cells = [
+        crate::fixture::cell(0, 0, "x").paras(vec![Para::new().shape(1).run(1).text("Whole")]),
+        crate::fixture::cell(0, 1, "y"),
+    ];
+    let paras = with_outline(vec![Para::new().control(
+        11,
+        b"tbl ",
+        table(1, 1, 2, &cells, &[]),
+    )]);
+    assert_eq!(
+        markdown(&emphasised_outline(), &paras),
+        "| 1. **Whole** | y |\n| --- | --- |\n"
+    );
+}
+
+#[test]
+fn emphasis_over_the_body_text_stays() {
+    let paras = vec![Para::new().run(1).text("Whole")];
+    assert_eq!(markdown(&emphasised_outline(), &paras), "**Whole**\n");
+}
+
+fn toc_shapes() -> Shapes {
+    let mut shapes = Shapes::plain();
+    shapes.char_shapes = vec![char_shape(0), char_shape(BOLD)];
+    shapes
+        .styles
+        .push(style("\u{CC28}\u{B840} 1", "TOC 1", 0, 0));
+    shapes
+        .styles
+        .push(style("\u{CC28}\u{B840} 2", "TOC 2", 0, 0));
+    shapes.styles.push(style(
+        "\u{CC28}\u{B840} \u{C81C}\u{BAA9}",
+        "TOC Heading",
+        0,
+        0,
+    ));
+    shapes.styles.push(style("\u{BAA9}\u{CC28}1.1", "", 0, 0));
+    shapes
+}
+
+fn entry(style: u8, title: &str, page: &str) -> Para {
+    Para::new()
+        .style(style)
+        .text(title)
+        .inline_control(9)
+        .text(page)
+}
+
+#[test]
+fn table_of_contents_entries_are_a_nested_list_without_their_tab_and_page() {
+    let paras = vec![
+        Para::new().style(3).text("Contents"),
+        entry(1, "First", "1"),
+        entry(2, "Sub", "2"),
+        entry(2, "Another", "iv"),
+        entry(1, "Second", "9"),
+    ];
+    assert_eq!(
+        markdown(&toc_shapes(), &paras),
+        "Contents\n\n- First\n  - Sub\n  - Another\n- Second\n"
+    );
+}
+
+#[test]
+fn a_table_of_contents_entry_drops_its_covering_emphasis() {
+    let paras = vec![
+        Para::new().style(1).run(1).text("Bold title"),
+        Para::new()
+            .style(1)
+            .run(0)
+            .text("Part ")
+            .run(1)
+            .text("bold"),
+    ];
+    assert_eq!(
+        markdown(&toc_shapes(), &paras),
+        "- Bold title\n- Part **bold**\n"
+    );
+}
+
+#[test]
+fn a_table_of_contents_entry_in_a_table_cell_is_a_list_and_drops_its_emphasis() {
+    let cells = [
+        crate::fixture::cell(0, 0, "x").paras(vec![Para::new().style(1).run(1).text("Bold title")]),
+        crate::fixture::cell(0, 1, "y"),
+    ];
+    let paras = vec![Para::new().control(11, b"tbl ", table(1, 1, 2, &cells, &[]))];
+    let text = markdown(&toc_shapes(), &paras);
+    assert!(
+        text.contains("Bold title") && !text.contains("**"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_table_of_contents_entry_linked_to_its_heading_keeps_the_link_on_its_title() {
+    let linked = Para::new()
+        .style(1)
+        .control(3, b"%hlk", field(1, b"%hlk", "?#40;0;1;0;"))
+        .run(1)
+        .text("Title")
+        .inline_control(9)
+        .text("12")
+        .field_end();
+    let heading = Para::new().id(40).text("Title");
+    assert_eq!(
+        markdown(&toc_shapes(), &[linked, heading]),
+        "- [Title](#para-40)\n\n<a id=\"para-40\"></a>Title\n"
+    );
+}
+
+#[test]
+fn a_page_number_that_alone_is_linked_moves_its_link_to_the_title() {
+    let entry = Para::new()
+        .style(1)
+        .text("Title")
+        .inline_control(9)
+        .control(3, b"%hlk", field(1, b"%hlk", "?#41;0;1;0;"))
+        .text("12")
+        .field_end();
+    let heading = Para::new().id(41).text("Title");
+    assert_eq!(
+        markdown(&toc_shapes(), &[entry, heading]),
+        "- [Title](#para-41)\n\n<a id=\"para-41\"></a>Title\n"
+    );
+}
+
+#[test]
+fn text_after_the_last_tab_that_is_no_page_number_stays() {
+    let paras = vec![entry(1, "Left", "right words")];
+    assert_eq!(markdown(&toc_shapes(), &paras), "- Left\tright words\n");
+}
+
+#[test]
+fn a_style_that_only_resembles_a_table_of_contents_style_is_body_text() {
+    let paras = vec![
+        Para::new().style(4).text("Plain"),
+        Para::new().style(3).text("Heading"),
+    ];
+    assert_eq!(markdown(&toc_shapes(), &paras), "Plain\n\nHeading\n");
+}
+
+#[test]
+fn bold_over_a_whole_table_of_contents_entry_is_dropped() {
+    let paras = vec![
+        Para::new()
+            .style(1)
+            .run(1)
+            .text("Bold")
+            .inline_control(9)
+            .text("3"),
+    ];
+    assert_eq!(markdown(&toc_shapes(), &paras), "- Bold\n");
+}
+
+fn running(name: &[u8; 4], pages: u32, paras: &[Para]) -> Vec<u8> {
+    let mut tail = pages.to_le_bytes().to_vec();
+    tail.extend([0u8; 10]);
+    let mut out = crate::fixture::control_header(1, name, &tail);
+    out.extend(crate::fixture::list_header(2, paras.len(), &[0u8; 20]));
+    out.extend(crate::fixture::paragraphs(2, paras));
+    out
+}
+
+fn with_header(pages: u32, text: &str) -> Para {
+    Para::new()
+        .control(
+            16,
+            b"head",
+            running(b"head", pages, &[Para::new().text(text)]),
+        )
+        .text("body")
+}
+
+fn with_footer(pages: u32, paras: &[Para]) -> Para {
+    Para::new()
+        .control(16, b"foot", running(b"foot", pages, paras))
+        .text("body")
+}
+
+#[test]
+fn a_header_shows_above_the_page_and_a_footer_below_it() {
+    let para = with_header(0, "running head").control(
+        16,
+        b"foot",
+        running(b"foot", 0, &[Para::new().text("running foot")]),
+    );
+    assert_eq!(
+        plain(&[para]),
+        "<!-- header -->\nrunning head\n<!-- /header -->\n\nbody\n\n<!-- footer -->\nrunning foot\n<!-- /footer -->\n"
+    );
+}
+
+#[test]
+fn a_header_shows_on_every_page_after_the_page_that_holds_it() {
+    let paras = vec![
+        Para::new().text("front"),
+        with_header(0, "head").page_start(),
+        Para::new().page_start().text("last"),
+    ];
+    let text = plain(&paras);
+    assert_eq!(text.matches("<!-- header -->").count(), 2, "{text}");
+    assert!(text.starts_with("<!-- page 1 -->\n\nfront\n"), "{text}");
+}
+
+#[test]
+fn a_header_set_on_a_page_shows_on_that_page_too() {
+    let paras = vec![
+        Para::new().page_start().text("one"),
+        Para::new().page_start().text("two"),
+        with_header(0, "head"),
+    ];
+    let text = plain(&paras);
+    assert_eq!(text.matches("<!-- header -->").count(), 1, "{text}");
+    assert!(
+        text.contains("<!-- page 2 -->\n\n<!-- header -->\nhead\n<!-- /header -->\n\ntwo"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_later_header_replaces_an_earlier_one() {
+    let paras = vec![
+        with_header(0, "old").page_start(),
+        with_header(0, "new").page_start(),
+    ];
+    let text = plain(&paras);
+    assert!(text.contains("old"), "{text}");
+    assert!(text.contains("new"), "{text}");
+    let second = text.split("<!-- page 2 -->").nth(1).unwrap_or_default();
+    assert!(!second.contains("old"), "{text}");
+}
+
+#[test]
+fn headers_for_even_and_odd_pages_are_kept_apart() {
+    let paras = vec![
+        with_header(2, "odd head").page_start(),
+        with_header(1, "even head"),
+        Para::new().page_start().text("two"),
+        Para::new().page_start().text("three"),
+    ];
+    let text = plain(&paras);
+    let pages: Vec<&str> = text.split("<!-- page ").skip(1).collect();
+    assert!(pages[0].contains("odd head"), "{text}");
+    assert!(pages[1].contains("even head"), "{text}");
+    assert!(pages[2].contains("odd head"), "{text}");
+}
+
+#[test]
+fn the_page_number_of_a_footer_is_the_number_of_its_page() {
+    let footer = Para::new()
+        .text("Page ")
+        .control(18, b"atno", crate::fixture::auto_number(1, 0, 1))
+        .text(" of many");
+    let paras = vec![
+        with_footer(0, &[footer]).page_start(),
+        Para::new().page_start().text("two"),
+    ];
+    let text = plain(&paras);
+    assert!(
+        text.contains("<!-- footer -->\nPage 1 of many\n<!-- /footer -->"),
+        "{text}"
+    );
+    assert!(
+        text.contains("<!-- footer -->\nPage 2 of many\n<!-- /footer -->"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_noncharacter_in_body_or_footer_text_is_dropped_and_the_page_number_stays() {
+    let footer = Para::new()
+        .text("a\u{FDD0}b\u{FDEF}\u{FFFE}\u{1FFFF}c ")
+        .control(18, b"atno", crate::fixture::auto_number(1, 0, 1));
+    let paras = vec![
+        with_footer(0, &[footer]).page_start(),
+        Para::new().page_start().text("t\u{10FFFF}w\u{FDD0}o"),
+    ];
+    let text = plain(&paras);
+    assert!(
+        text.contains("<!-- footer -->\nabc 1\n<!-- /footer -->"),
+        "{text}"
+    );
+    assert!(
+        text.contains("<!-- footer -->\nabc 2\n<!-- /footer -->"),
+        "{text}"
+    );
+    assert!(text.contains("two"), "{text}");
+}
+
+#[test]
+fn a_hidden_header_is_left_out_of_the_page_that_hides_it() {
+    let hide = Para::new()
+        .control(
+            16,
+            b"pghd",
+            crate::fixture::control_header(1, b"pghd", &1u32.to_le_bytes()),
+        )
+        .text("cover");
+    let paras = vec![
+        with_header(0, "head").page_start(),
+        Para::new().page_start().text("two"),
+        hide.page_start(),
+    ];
+    let text = plain(&paras);
+    let pages: Vec<&str> = text.split("<!-- page ").skip(1).collect();
+    assert!(pages[0].contains("head"), "{text}");
+    assert!(pages[1].contains("head"), "{text}");
+    assert!(!pages[2].contains("head"), "{text}");
+}
+
+#[test]
+fn a_header_in_a_cell_is_not_a_header_of_the_page() {
+    let inner = Para::new().control(
+        16,
+        b"head",
+        running(b"head", 0, &[Para::new().text("inside")]),
+    );
+    let cell_with = cell(0, 0, "").paras(vec![inner]);
+    let text = plain(&[Para::new().control(11, b"tbl ", table(1, 1, 1, &[cell_with], &[]))]);
+    assert!(!text.contains("<!-- header -->"), "{text}");
+}
+
+#[test]
+fn a_bookmark_in_a_header_gives_no_anchor() {
+    let header = running(
+        b"head",
+        0,
+        &[Para::new()
+            .control(22, b"bokm", bookmark(1, "spot"))
+            .text("head")],
+    );
+    let paras = vec![
+        link("#spot;1;0;0;", "jump"),
+        Para::new().control(16, b"head", header).text("body"),
+    ];
+    let text = plain(&paras);
+    assert!(!text.contains("<a id"), "{text}");
+    assert!(text.contains("see jump"), "{text}");
+}
+
+#[test]
+fn a_check_box_shows_whether_it_is_checked_and_its_caption() {
+    let on = "ButtonSet:set:77:Caption:wstring:3:yes Value:int:1 TriState:bool:0 ";
+    let off = "ButtonSet:set:77:Caption:wstring:2:no Value:int:0 TriState:bool:0 ";
+    let para = Para::new()
+        .control(11, b"form", form(1, b"+cbt", on))
+        .text(" and ")
+        .control(11, b"form", form(1, b"+rbt", off));
+    assert_eq!(plain(&[para]), "\u{2612} yes and \u{2610} no\n");
+}
+
+#[test]
+fn an_edit_box_a_combo_box_and_a_button_show_what_they_hold() {
+    let edit = "EditSet:set:172:Text:wstring:5:total MultiLine:bool:0 ";
+    let combo = "ComboBoxSet:set:72:ListBoxRows:int:10 Text:wstring:3:red ListBoxWidth:int:0 ";
+    let button = "ButtonSet:set:24:Caption:wstring:2:go ";
+    let para = Para::new()
+        .control(11, b"form", form(1, b"+edt", edit))
+        .text("|")
+        .control(11, b"form", form(1, b"+cob", combo))
+        .text("|")
+        .control(11, b"form", form(1, b"+pbt", button));
+    assert_eq!(plain(&[para]), "total|red|go\n");
+}
+
+#[test]
+fn an_empty_edit_box_leaves_nothing() {
+    let edit = "EditSet:set:172:Text:wstring:0: MultiLine:bool:0 ";
+    let para = Para::new()
+        .text("a")
+        .control(11, b"form", form(1, b"+edt", edit));
+    assert_eq!(plain(&[para]), "a\n");
 }

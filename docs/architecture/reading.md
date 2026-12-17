@@ -26,7 +26,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A strikethrough with the three-dimensional line shape is no strikethrough in either format, and a character shape that marks both superscript and subscript is a superscript.
 - An outline or numbered paragraph at level 8 to 10 takes its level from the explicit level in HWPX and from the extended level field of its paragraph shape in HWP 5.0.
 - A `dutmal` element is a ruby control of its main text and sub text, and a `compose` element is an overlapping-characters control of its compose text, the same controls that the ruby and overlap controls of HWP 5.0 give.
-- Change tracking marks, text art, form controls, and master pages are not read, so deleted text that the file keeps stays in the text.
+- Change tracking marks and text art are not read, so deleted text that the file keeps stays in the text.
 - An HWP 5.0 file's streams are read through a compound file reader, and its records through one cursor over the stream bytes that bounds every size by the bytes left.
 - A record's children are the records after it with a greater level, and the cursor reads them in one pass with no index of the records.
 - Every node that either format reader, the conversion, and the Markdown writer build, and every id map of the HWPX header, is charged to one memory budget, `Limits::max_memory_bytes`, at its size when it is made.
@@ -42,10 +42,11 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A label that is only a number and a period becomes a plain number marker, and any other label is written as text.
 - A bulleted paragraph is a bullet item whatever its bullet character.
 - Bold, italic, underline, strikethrough, superscript, and subscript come from the character shape, and links carry no underline.
+- A heading drops each of bold, italic, and underline that covers all of its text where the renderer writes the heading mark, since every format in HWP is direct and the heading role already shows it, while strikethrough and baseline shifts stay and so does emphasis over only part of the heading, and a heading in a table cell, where no mark is written, keeps all its emphasis.
 - A ruby control is written as `<ruby>` with its main text and its sub text in `<rt>`, and one with only one of the two is written as that text.
 - An overlapping-characters control is written as its characters in plain text with the blanks around them dropped.
 - Fields other than hyperlinks pass their text through unchanged.
-- A hyperlink takes the target of its field command up to the first unescaped semicolon.
+- A hyperlink field command is an address, optionally a bar and a qualifier, then a semicolon and numeric flags, and the target is the address alone, with a backslash escaping the character after it.
 - The first row of a table is its header, and a top-level table is always written as a GFM table with a merged cell shown once.
 - A nested table is written as inline HTML with its spans.
 - Cells are ordered by row and column, rows that hold no cell are dropped, and spans are clamped to the table.
@@ -54,9 +55,27 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A picture is an image whose target is the path of its binary item and whose alt text is its description with whitespace collapsed.
 - A description that starts with Hancom's fixed picture sentence, in Korean or English, and holds only `label: value` lines after it is the automatic description and gives no alt text.
 - The text of a text box or drawing object becomes blocks after the paragraph that holds it.
-- A bookmark is written as an anchor only when a link targets it.
+- A bookmark is written as an anchor only when a link targets it, and only its first start in the body counts.
+- A paragraph whose style is named like Hancom's table of contents styles is a table of contents entry, a bullet item nested by the one number from 1 to 9 that follows the prefix and optional spaces, such as `차례 1`, `차례1`, `차례 개요 2`, `TOC 2`, or `목차 1`, so a name with other words after the prefix is not an entry, and the `%toc` field is not read.
+- A table of contents entry drops the last tab and the page number after it, when the text after the tab is digits or a roman numeral, leaves the link of the entry on its title, and moves a link that held only the page number to the title.
+- A table of contents entry is always a list item, so it drops the emphasis that covers all of its text, in a table cell too.
+- A hyperlink field and a cross-reference field, `%hlk` and `%xrf` in HWP 5.0 and `HYPERLINK` and `CROSSREF` in HWPX, are links, and the target of a link is the address of the command.
+- A target of the form `?#N` points at the paragraph whose instance id is N, which is the last field of the paragraph header in HWP 5.0 and the `id` attribute of `p` in HWPX, and the first paragraph in reading order with that id takes the anchor `<a id="para-N"></a>` when a link points at it.
+- A link is written only when it lands: a `#name` target needs a bookmark of that name, a `?#N` target needs a paragraph with that id, and any other target needs an `http`, `https`, `mailto`, `ftp`, or `tel` address, or one that starts with `www.`, which is written with `http://` before it, so `javascript:` targets, bare words, and file paths keep only their text.
 - A page marker is written when a paragraph starts a page by its line layout, its page-break flag, or its paragraph shape, or when a new section begins, and only when the document has more than one page.
-- Headers, footers, master pages, and hidden comments are read but not written.
+- Master pages and hidden comments are read but not written.
+- Chart text is not written.
+- A check box or radio button is written as a ballot box, checked or not, followed by its caption, and a push button as its caption, and an edit box or a combo box as its text.
+- A form control in HWP 5.0 is the `form` control with its form object record, and in HWPX the `btn`, `checkBtn`, `radioBtn`, `edit`, and `comboBox` elements.
+- A header or footer control that sits in the body, and not in a cell, a text box, or another header, sets the header or footer from the page that holds it on, and a later one replaces it for the pages it applies to.
+- A header or footer applies to both pages, even pages, or odd pages, by its apply type, and the parity is that of the page marker's number, since the file's own page numbers are not counted.
+- A header is written between `<!-- header -->` and `<!-- /header -->` after the page marker and a footer between `<!-- footer -->` and `<!-- /footer -->` at the end of the page, and a document of one page writes them too.
+- A page hiding control hides the header, the footer, or both on the page that holds it, and nothing else it can hide is written.
+- An automatic page number in a header or footer shows the number of the page marker it is under, and an automatic page number in the body, and the page number position control, write nothing since the page marker holds the number.
+- A header or footer is converted and rendered once, with its page number left as a slot that each page fills by splicing its digits into the rendered text, so a page costs the size of its output.
+- Unicode noncharacters, which are U+FDD0 to U+FDEF and every code point whose low 16 bits are FFFE or FFFF, carry no text and are dropped where each reader decodes text, so the slot character never occurs in document text.
+- A showing after its first is written only while all repeated showings together stay within the body written so far plus 64 KiB, so repetition at most doubles the output beyond that allowance.
+- A bookmark or paragraph in a header or footer gives no anchor.
 - An equation is converted to LaTeX and written between `$` marks inside its paragraph.
 - An equation that is the only visible content of its paragraph is written as display math between `$$` lines.
 - An equation with an empty script is dropped.
@@ -70,4 +89,4 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 
 ## Open
 
-- How page boundaries, headers, and footers show in the Markdown.
+None

@@ -197,6 +197,8 @@ pub(crate) struct Paragraph {
     pub(crate) para_shape: usize,
     /// The index of its style.
     pub(crate) style: usize,
+    /// The instance id that links of the form `?#id` point at, or 0 when the file gives none.
+    pub(crate) id: u32,
     /// Whether the paragraph starts a page.
     pub(crate) page_break: bool,
     /// Whether the paragraph starts a column.
@@ -253,6 +255,8 @@ pub(crate) enum Control {
     HeaderFooter {
         /// Which of the two.
         kind: HeaderFooterKind,
+        /// The pages it applies to.
+        pages: PageSet,
         /// Its content.
         paragraphs: Vec<Paragraph>,
     },
@@ -278,10 +282,26 @@ pub(crate) enum Control {
     },
     /// Characters laid over one another in a single cell, as the text of the characters.
     Overlap(String),
+    /// A hiding of the header or the footer on the page that holds it.
+    HidePage {
+        /// Whether the header is hidden.
+        header: bool,
+        /// Whether the footer is hidden.
+        footer: bool,
+    },
     /// A hidden comment.
     Hidden {
         /// Its content.
         paragraphs: Vec<Paragraph>,
+    },
+    /// A form control, such as a button, a check box, a radio button, an edit box, or a combo
+    /// box, by what it shows.
+    Form {
+        /// Whether a check box or radio button is checked, and `None` for any other control.
+        checked: Option<bool>,
+        /// The caption of a button, check box, or radio button, and the text of an edit box or a
+        /// combo box.
+        text: String,
     },
 }
 
@@ -297,6 +317,7 @@ impl Control {
                 ..
             } => script.capacity().saturating_add(description.capacity()),
             Self::Bookmark(name) | Self::Overlap(name) => name.capacity(),
+            Self::Form { text, .. } => text.capacity(),
             Self::Ruby { base, reading } => base.capacity().saturating_add(reading.capacity()),
             Self::FieldBegin(field) => match &field.kind {
                 FieldKind::Hyperlink { target } => target.capacity(),
@@ -308,6 +329,7 @@ impl Control {
             | Self::HeaderFooter { .. }
             | Self::FieldEnd
             | Self::AutoNumber { .. }
+            | Self::HidePage { .. }
             | Self::Hidden { .. } => 0,
         }
     }
@@ -329,6 +351,17 @@ pub(crate) enum HeaderFooterKind {
     Header,
     /// At the bottom of pages.
     Footer,
+}
+
+/// The pages a header or footer applies to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PageSet {
+    /// Every page.
+    Both,
+    /// Pages with an even number.
+    Even,
+    /// Pages with an odd number.
+    Odd,
 }
 
 /// What an automatic number counts.
@@ -360,7 +393,8 @@ pub(crate) struct Field {
 /// What a field is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum FieldKind {
-    /// A link to a web address, a file, or a bookmark (the target starts with `#`).
+    /// A link to a web address, a file, a bookmark (the target starts with `#`), or a paragraph
+    /// by its instance id (the target starts with `?#`), which a cross reference also makes.
     Hyperlink {
         /// Where the link goes.
         target: String,
@@ -450,17 +484,44 @@ pub(crate) enum ShapeKind {
     Other,
 }
 
-/// The target of a hyperlink field from its command: the text up to the first semicolon that
-/// no backslash escapes, with the backslashes of escaped characters removed.
+/// The target of a hyperlink field from its command.
+///
+/// The command is `address`, optionally `|` and a qualifier, then `;` and numeric flags, such as
+/// `www.example.org|-;1;0;0` or `https\://x.org;1;0;0;`. A backslash escapes the character after
+/// it, so an escaped `|` or `;` belongs to the address. The qualifier is not part of the address
+/// and is not kept.
 pub(crate) fn hyperlink_target(command: &str) -> String {
-    let mut target = String::new();
+    let mut address = String::new();
+    let mut in_qualifier = false;
     let mut characters = command.chars();
     while let Some(character) = characters.next() {
         match character {
-            '\\' => target.extend(characters.next()),
+            '\\' => {
+                let escaped = characters.next();
+                if !in_qualifier {
+                    address.extend(escaped);
+                }
+            }
             ';' => break,
-            other => target.push(other),
+            '|' => in_qualifier = true,
+            other if !in_qualifier => address.push(other),
+            _ => {}
         }
     }
-    target.trim().to_string()
+    address.trim().to_string()
+}
+
+/// Whether a character is a Unicode noncharacter, which carries no text by definition.
+pub(crate) fn is_noncharacter(character: char) -> bool {
+    let code = u32::from(character);
+    (0xFDD0..=0xFDEF).contains(&code) || code & 0xFFFE == 0xFFFE
+}
+
+/// The text without its noncharacters.
+pub(crate) fn without_noncharacters(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.contains(is_noncharacter) {
+        std::borrow::Cow::Owned(text.chars().filter(|c| !is_noncharacter(*c)).collect())
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    }
 }
