@@ -287,6 +287,22 @@ fn a_footer_on_every_page_costs_work_in_proportion() {
 }
 
 #[test]
+fn a_footer_of_hollow_paragraphs_costs_work_in_proportion_to_its_pages_and_its_size() {
+    assert_linear(|n| {
+        let mut footer: Vec<Para> = (0..n * 40).map(|_| Para::new().text(" ")).collect();
+        footer.push(Para::new().text("x"));
+        let mut pages = vec![
+            Para::new()
+                .page_start()
+                .control(16, b"foot", crate::fixture::note(1, b"foot", &footer))
+                .text("first"),
+        ];
+        pages.extend((0..n * 40).map(|_| Para::new().page_start().text("p")));
+        paragraphs(0, &pages)
+    });
+}
+
+#[test]
 fn many_headers_cost_work_in_proportion() {
     assert_linear(|n| {
         let header = crate::fixture::note(1, b"head", &[Para::new().text("head")]);

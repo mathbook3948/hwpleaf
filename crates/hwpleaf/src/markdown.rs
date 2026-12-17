@@ -12,7 +12,6 @@ use crate::model::Note;
 use crate::model::Pages;
 use crate::model::Paragraph;
 use crate::model::Role;
-use crate::model::Row;
 use crate::model::RunningKind;
 use crate::model::Table;
 use crate::model::TextStyle;
@@ -176,80 +175,94 @@ struct Page {
 
 #[derive(Default)]
 struct Showings {
-    first: Vec<Option<usize>>,
+    templates: Vec<Option<Template>>,
     repeated: usize,
 }
 
-fn render_running(
-    document: &Document,
-    index: usize,
-    page: usize,
-    budget: &mut Budget,
-) -> Option<String> {
+const SLOT: char = '\u{FDD0}';
+const SLOT_TEXT: &str = "\u{FDD0}";
+
+struct Template {
+    text: String,
+    numbered: bool,
+    length: usize,
+}
+
+fn render_running(document: &Document, index: usize, budget: &mut Budget) -> Option<Template> {
     let running = document.running.get(index)?;
+    crate::work::add(running.blocks.len());
+    let numbered = running.numbered && !mentions_slot(&running.blocks);
     let mut lists = Layout::default();
     let mut blocks = Blocks::default();
-    let numbered;
-    let source: &[Block] = if running.numbered {
-        numbered = with_page_number(&running.blocks, page);
-        &numbered
-    } else {
-        &running.blocks
-    };
-    for block in source {
+    for block in &running.blocks {
+        crate::work::add(1);
         if let Some((text, kind)) = render_block(block, &mut lists, budget) {
             blocks.push(&text, kind);
         }
     }
     let text = blocks.take();
-    (!text.is_empty()).then_some(text)
+    Some(Template {
+        text,
+        numbered,
+        length: 0,
+    })
 }
 
-fn with_page_number(blocks: &[Block], page: usize) -> Vec<Block> {
-    blocks
-        .iter()
-        .map(|block| match block {
-            Block::Paragraph(paragraph) => Block::Paragraph(Paragraph {
-                role: paragraph.role.clone(),
-                inlines: numbered_inlines(&paragraph.inlines, page),
-            }),
-            Block::Table(table) => Block::Table(Table {
-                rows: table
-                    .rows
-                    .iter()
-                    .map(|row| Row {
-                        cells: row
-                            .cells
-                            .iter()
-                            .map(|cell| Cell {
-                                blocks: with_page_number(&cell.blocks, page),
-                                columns: cell.columns,
-                                rows: cell.rows,
-                            })
-                            .collect(),
-                    })
-                    .collect(),
-            }),
-            other => other.clone(),
-        })
-        .collect()
+fn mentions_slot(blocks: &[Block]) -> bool {
+    blocks.iter().any(|block| match block {
+        Block::Paragraph(paragraph) => {
+            crate::work::add(1);
+            let in_role = match &paragraph.role {
+                Role::Heading {
+                    label: Some(label), ..
+                } => label.contains(SLOT),
+                Role::ListItem {
+                    marker: Marker::Label(label),
+                    ..
+                } => label.contains(SLOT),
+                _ => false,
+            };
+            in_role || inlines_mention_slot(&paragraph.inlines)
+        }
+        Block::Table(table) => table
+            .rows
+            .iter()
+            .flat_map(|row| &row.cells)
+            .any(|cell| mentions_slot(&cell.blocks)),
+        Block::PageBreak | Block::Running { .. } | Block::Hide { .. } => false,
+    })
 }
 
-fn numbered_inlines(inlines: &[Inline], page: usize) -> Vec<Inline> {
-    inlines
-        .iter()
-        .map(|inline| match inline {
-            Inline::PageNumber => Inline::Text {
-                text: page.to_string(),
-                style: TextStyle::default(),
-            },
-            Inline::Link { target, inlines } => Inline::Link {
-                target: target.clone(),
-                inlines: numbered_inlines(inlines, page),
-            },
-            other => other.clone(),
-        })
-        .collect()
+fn inlines_mention_slot(inlines: &[Inline]) -> bool {
+    inlines.iter().any(|inline| {
+        crate::work::add(1);
+        match inline {
+            Inline::Text { text, .. } => text.contains(SLOT),
+            Inline::Link { target, inlines } => {
+                target.contains(SLOT) || inlines_mention_slot(inlines)
+            }
+            Inline::Anchor(name) => name.contains(SLOT),
+            Inline::Ruby { base, reading } => base.contains(SLOT) || reading.contains(SLOT),
+            Inline::Math { latex, .. } => latex.contains(SLOT),
+            Inline::Image { alt, target } => {
+                alt.contains(SLOT) || target.as_deref().is_some_and(|t| t.contains(SLOT))
+            }
+            Inline::LineBreak | Inline::NoteRef(_) | Inline::PageNumber => false,
+        }
+    })
+}
+
+fn splice(template: &Template, number: usize, budget: &mut Budget) -> Option<String> {
+    crate::work::add(template.text.len());
+    if !budget.bytes(template.text.len().saturating_mul(COPIES)) {
+        return None;
+    }
+    let shown = if template.numbered {
+        number.to_string()
+    } else {
+        String::new()
+    };
+    Some(template.text.replace(SLOT, &shown))
 }
 
 pub(crate) fn render(document: &Document, budget: &mut Budget) -> Result<String, Error> {
@@ -318,27 +331,36 @@ fn running_for(
     budget: &mut Budget,
 ) -> Option<String> {
     let index = index?;
-    let first = showings.first.get(index).copied().flatten();
-    if let Some(length) = first
-        && (length == 0
-            || showings.repeated.saturating_add(length) > body.saturating_add(RUNNING_ALLOWANCE))
+    let first = showings.templates.get(index).is_none_or(Option::is_none);
+    if first {
+        let template = render_running(document, index, budget)?;
+        if !budget.node::<Option<Template>>(0) {
+            return None;
+        }
+        if showings.templates.len() <= index {
+            showings
+                .templates
+                .resize_with(index.saturating_add(1), || None);
+        }
+        *showings.templates.get_mut(index)? = Some(template);
+    }
+    let template = showings.templates.get_mut(index)?.as_mut()?;
+    if template.text.is_empty() {
+        return None;
+    }
+    if !first
+        && showings.repeated.saturating_add(template.length)
+            > body.saturating_add(RUNNING_ALLOWANCE)
     {
         return None;
     }
-    crate::work::add(first.unwrap_or(1));
-    let text = render_running(document, index, number, budget);
-    let length = text.as_ref().map_or(0, String::len);
-    if first.is_some() {
-        showings.repeated = showings.repeated.saturating_add(length);
-    } else if budget.node::<Option<usize>>(0) {
-        if showings.first.len() <= index {
-            showings.first.resize(index.saturating_add(1), None);
-        }
-        if let Some(slot) = showings.first.get_mut(index) {
-            *slot = Some(length);
-        }
+    let text = splice(template, number, budget)?;
+    if first {
+        template.length = text.len();
+    } else {
+        showings.repeated = showings.repeated.saturating_add(text.len());
     }
-    text
+    Some(text)
 }
 
 fn body_pages(document: &Document, lists: &mut Layout, budget: &mut Budget) -> Vec<Page> {
@@ -907,7 +929,7 @@ fn flatten<'t>(inlines: &'t [Inline], context: Context, pieces: &mut Vec<Piece<'
                 )));
             }
             Inline::Anchor(name) => pieces.push(Piece::Atom(anchor_atom(name))),
-            Inline::PageNumber => {}
+            Inline::PageNumber => push_text(SLOT_TEXT, TextStyle::default(), pieces),
             Inline::NoteRef(index) => {
                 pieces.push(Piece::Atom(format!("[^{}]", index.saturating_add(1))));
             }
@@ -1275,7 +1297,11 @@ fn escape_plain(
 ) {
     crate::work::add(text.len());
     out.reserve(text.len());
-    let leading_digits = text.bytes().take_while(u8::is_ascii_digit).count();
+    let leading_digits = text
+        .chars()
+        .take_while(|c| is_digit(*c))
+        .map(char::len_utf8)
+        .sum::<usize>();
     for (index, character) in text.char_indices() {
         let rest = text
             .get(index.saturating_add(character.len_utf8())..)
@@ -1304,6 +1330,14 @@ fn escape_plain(
     }
 }
 
+fn is_word(character: char) -> bool {
+    character.is_alphanumeric() || character == SLOT
+}
+
+fn is_digit(character: char) -> bool {
+    character.is_ascii_digit() || character == SLOT
+}
+
 fn starts_entity(rest: &str) -> bool {
     let body = match rest.strip_prefix('#') {
         Some(numeric) => numeric.strip_prefix(['x', 'X']).unwrap_or(numeric),
@@ -1315,7 +1349,7 @@ fn starts_entity(rest: &str) -> bool {
         }
     };
     let name_length = body
-        .find(|c: char| !c.is_ascii_alphanumeric())
+        .find(|c: char| !c.is_ascii_alphanumeric() && c != SLOT)
         .unwrap_or(body.len());
     name_length > 0
         && body

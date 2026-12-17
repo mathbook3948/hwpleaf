@@ -204,6 +204,19 @@ fn paged_footers(count: usize) -> Built {
     plain(paragraphs(0, &pages))
 }
 
+fn hollow_footers(count: usize) -> Built {
+    let mut footer: Vec<Para> = (0..count).map(|_| Para::new().text(" ")).collect();
+    footer.push(Para::new().text("x"));
+    let mut pages = vec![
+        Para::new()
+            .page_start()
+            .control(16, b"foot", fixture::note(1, b"foot", &footer))
+            .text("first"),
+    ];
+    pages.extend((0..count / 4).map(|_| Para::new().page_start().text("page")));
+    plain(paragraphs(0, &pages))
+}
+
 fn many_headers(count: usize) -> Built {
     let header = fixture::note(1, b"head", &[Para::new().text("head")]);
     let many: Vec<Para> = (0..count)
@@ -410,6 +423,11 @@ fn a_long_style_name_is_read_once() {
 #[test]
 fn a_footer_on_every_page_stays_within_the_limit() {
     assert_bounded("paged footers", paged_footers, LIMIT, COUNT / 16);
+}
+
+#[test]
+fn a_footer_of_hollow_paragraphs_on_every_page_stays_within_the_limit() {
+    assert_bounded("hollow footers", hollow_footers, LIMIT, COUNT / 16);
 }
 
 #[test]
