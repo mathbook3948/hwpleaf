@@ -1,6 +1,6 @@
-//! Reads HWP documents into Markdown.
+//! Reads HWP and HWPX documents into Markdown.
 //!
-//! [`to_markdown`] reads the bytes of an HWP 5.0 document from Hancom Office and renders its
+//! [`to_markdown`] reads the bytes of an HWP 5.0 or HWPX document from Hancom Office and renders its
 //! headings, paragraphs, lists, tables, links, pictures, and notes as CommonMark with GitHub
 //! tables and footnotes. [`to_markdown_with`] does the same within the [`Options`] it is given.
 //!
@@ -23,12 +23,15 @@ mod error;
 #[cfg(test)]
 mod fixture;
 mod hwp5;
+mod hwpx;
 mod limits;
 mod markdown;
 mod model;
 mod options;
 mod source;
 mod work;
+mod xml;
+mod zip;
 
 pub use error::Error;
 pub use error::ErrorKind;
@@ -38,12 +41,12 @@ pub use options::Options;
 const ZIP: [u8; 4] = *b"PK\x03\x04";
 const HWP_3: &[u8] = b"HWP Document File V3";
 
-/// Reads an HWP document with the default [`Options`] and renders it as Markdown.
+/// Reads an HWP or HWPX document with the default [`Options`] and renders it as Markdown.
 pub fn to_markdown(bytes: &[u8]) -> Result<String, Error> {
     to_markdown_with(bytes, &Options::default())
 }
 
-/// Reads an HWP document and renders it as Markdown within `options`, failing with
+/// Reads an HWP or HWPX document and renders it as Markdown within `options`, failing with
 /// [`ErrorKind::LimitExceeded`] once it passes their [`Limits`].
 pub fn to_markdown_with(bytes: &[u8], options: &Options) -> Result<String, Error> {
     if cfb::is_compound(bytes) {
@@ -57,10 +60,8 @@ pub fn to_markdown_with(bytes: &[u8], options: &Options) -> Result<String, Error
         ));
     }
     if bytes.starts_with(&ZIP) {
-        return Err(Error::new(
-            ErrorKind::Unsupported,
-            "HWPX documents are not read yet",
-        ));
+        let source = hwpx::read(bytes, &options.limits)?;
+        return Ok(convert::convert(&source).to_markdown());
     }
     Err(Error::new(
         ErrorKind::NotHwp,

@@ -1,0 +1,142 @@
+use super::*;
+
+const HP: &str = "http://www.hancom.co.kr/hwpml/2011/paragraph";
+
+fn parse(text: &str) -> Tree {
+    Tree::parse(text.as_bytes(), 64, &mut u64::MAX.clone(), &["t"]).unwrap()
+}
+
+fn names(element: Element<'_>) -> Vec<String> {
+    element.elements().map(|e| e.name().to_string()).collect()
+}
+
+#[test]
+fn elements_attributes_and_text_are_read_in_order() {
+    let tree = parse(&format!(
+        "<hp:p xmlns:hp=\"{HP}\" a=\"1\" x:b=\"2\" xmlns:x=\"urn:x\"><hp:t>one</hp:t><hp:t>two</hp:t></hp:p>"
+    ));
+    let root = tree.root().unwrap();
+    assert!(root.is(Ns::Paragraph, "p"));
+    assert_eq!(root.attribute("a"), Some("1"));
+    assert_eq!(root.attribute("b"), Some("2"));
+    assert_eq!(root.attribute("c"), None);
+    assert_eq!(names(root), ["t", "t"]);
+    assert_eq!(root.child(Ns::Paragraph, "t").unwrap().text(), "one");
+}
+
+#[test]
+fn a_namespace_is_matched_by_uri_whatever_the_prefix_and_year() {
+    for uri in [
+        HP,
+        "http://www.hancom.co.kr/hwpml/2016/paragraph",
+        "http://www.hancom.co.kr/hwpml/2010/paragraph",
+    ] {
+        let tree = parse(&format!("<zz:p xmlns:zz=\"{uri}\"/>"));
+        assert_eq!(tree.root().unwrap().ns(), Ns::Paragraph, "{uri}");
+    }
+    let tree = parse("<p xmlns=\"http://www.hancom.co.kr/hwpml/2011/section\"/>");
+    assert_eq!(tree.root().unwrap().ns(), Ns::Section);
+    let tree = parse("<hp:p/>");
+    assert_eq!(tree.root().unwrap().ns(), Ns::Other);
+    let tree = parse("<p/>");
+    assert_eq!(tree.root().unwrap().ns(), Ns::None);
+}
+
+#[test]
+fn a_prefix_declared_in_an_element_ends_with_it() {
+    let tree = parse(&format!("<r><a:x xmlns:a=\"{HP}\"/><a:y/></r>"));
+    let kinds: Vec<Ns> = tree.root().unwrap().elements().map(Element::ns).collect();
+    assert_eq!(kinds, [Ns::Paragraph, Ns::Other]);
+}
+
+#[test]
+fn whitespace_between_elements_is_dropped_but_not_inside_a_kept_element() {
+    let tree = parse("<r>\n  <a/>\n  <t> </t>\n</r>");
+    let root = tree.root().unwrap();
+    assert_eq!(root.children().count(), 2);
+    assert_eq!(root.child(Ns::None, "t").unwrap().text(), " ");
+}
+
+#[test]
+fn entities_character_references_and_cdata_become_text() {
+    let tree = parse("<t>a&amp;b&#x41;&#66;<![CDATA[<c>]]>&unknown;</t>");
+    assert_eq!(tree.root().unwrap().text(), "a&bAB<c>");
+    let tree = parse("<t v=\"&lt;&quot;\"/>");
+    assert_eq!(tree.root().unwrap().attribute("v"), Some("<\""));
+}
+
+#[test]
+fn control_characters_are_dropped_from_text() {
+    let tree = parse("<t>a\u{1}b\tc</t>");
+    assert_eq!(tree.root().unwrap().text(), "ab\tc");
+}
+
+#[test]
+fn a_document_type_is_refused() {
+    let error = Tree::parse(b"<!DOCTYPE r []><r/>", 64, &mut u64::MAX.clone(), &[]).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Damaged);
+}
+
+#[test]
+fn a_part_cut_after_its_root_began_keeps_what_was_read() {
+    let tree = parse("<r><a><b/><c>x");
+    let root = tree.root().unwrap();
+    assert_eq!(names(root), ["a"]);
+    assert_eq!(names(root.child(Ns::None, "a").unwrap()), ["b", "c"]);
+    let tree = parse("<r><a></b><c/></r>");
+    assert_eq!(names(tree.root().unwrap()), ["a"]);
+}
+
+#[test]
+fn a_part_without_a_root_is_damaged() {
+    for text in ["", "plain text", "<!-- x -->", "<"] {
+        let error = Tree::parse(text.as_bytes(), 64, &mut u64::MAX.clone(), &[]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Damaged, "{text:?}");
+    }
+}
+
+#[test]
+fn a_second_root_ends_the_part() {
+    let tree = parse("<r/><s/>");
+    assert_eq!(tree.root().unwrap().name(), "r");
+}
+
+#[test]
+fn a_byte_order_mark_and_invalid_utf8_are_tolerated() {
+    let mut bytes = vec![0xEF, 0xBB, 0xBF];
+    bytes.extend_from_slice(b"<t>a\xFFb</t>");
+    let tree = Tree::parse(&bytes, 64, &mut u64::MAX.clone(), &[]).unwrap();
+    assert_eq!(tree.root().unwrap().text(), "a\u{FFFD}b");
+}
+
+#[test]
+fn nesting_past_the_depth_limit_fails_with_limit_exceeded() {
+    let depth = 64 * 16 + 40;
+    let text = format!("{}{}", "<a>".repeat(depth), "</a>".repeat(depth));
+    let error = Tree::parse(text.as_bytes(), 64, &mut u64::MAX.clone(), &[]).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+    let text = format!("{}{}", "<a>".repeat(100), "</a>".repeat(100));
+    assert!(Tree::parse(text.as_bytes(), 64, &mut u64::MAX.clone(), &[]).is_ok());
+}
+
+#[test]
+fn every_node_counts_against_the_record_budget() {
+    let text = "<r><a x=\"1\" y=\"2\"/><b/>text</r>";
+    let mut budget = 100;
+    Tree::parse(text.as_bytes(), 64, &mut budget, &[]).unwrap();
+    assert_eq!(budget, 100 - 6);
+    let mut small = 5;
+    let error = Tree::parse(text.as_bytes(), 64, &mut small, &[]).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+}
+
+#[test]
+fn namespace_declarations_count_against_the_record_budget() {
+    let declarations: String = (0..50)
+        .map(|n| format!(" xmlns:p{n}=\"urn:{n}\""))
+        .collect();
+    let text = format!("<r{declarations}/>");
+    let mut budget = 40;
+    let error = Tree::parse(text.as_bytes(), 64, &mut budget, &[]).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+}

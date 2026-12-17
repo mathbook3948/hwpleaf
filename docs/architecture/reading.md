@@ -16,6 +16,16 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - One conversion turns the source model into the Markdown model, so headings, lists, emphasis, tables, notes, and links are decided once for both formats.
 - The Markdown model and renderer are those of docxleaf, written again for hwpleaf, so the two crates write the same Markdown for the same structure.
 - An HWP file is recognized by the compound file signature and an HWPX file by the ZIP signature, and the format reader is chosen from that alone.
+- An HWPX file is a ZIP package read through its container file and OPF manifest, with the header from the manifest item named header, and the sections in the order of the spine, or by the number in their names when the manifest lists none.
+- A ZIP reader and an XML reader of the crate's own bound every entry, byte, node, and nesting depth by the same `Limits` as the HWP 5.0 reader, charging each ZIP entry, XML element, attribute, namespace declaration, and run of text to the record budget.
+- HWPX elements are matched by namespace family and local name, never by prefix, and any year of a Hancom namespace counts as the same family.
+- A part of XML that breaks after its root began keeps the tree up to there, and a document type declaration is refused.
+- A `switch` takes the first case that requires only the 2016 paragraph or unit namespaces, and otherwise its default.
+- An HWPX picture refers to its binary item by the item id in the manifest, and an item that the manifest marks as not embedded is a link.
+- A binary item carries the path of its data in the file, so the target of a picture is chosen by each format reader and not by the conversion.
+- A strikethrough with the three-dimensional line shape is no strikethrough in either format, and a character shape that marks both superscript and subscript is a superscript.
+- An outline or numbered paragraph at level 8 to 10 takes its level from the explicit level in HWPX and from the extended level field of its paragraph shape in HWP 5.0.
+- Change tracking marks, text art, form controls, and master pages are not read, so deleted text that the file keeps stays in the text.
 - An HWP 5.0 file's streams are read through a compound file reader, and its records through one record reader that bounds every size by the bytes left.
 - A distribution document's body streams are decrypted with the key its own distribution record carries, and then read like any other body stream.
 - A password-protected document and an HWP 3.x file fail with `ErrorKind::Unsupported`.

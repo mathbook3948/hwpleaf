@@ -19,10 +19,10 @@ fn an_hwp_3_file_is_unsupported_and_the_message_says_so() {
 }
 
 #[test]
-fn a_zip_archive_is_unsupported() {
+fn a_zip_signature_alone_is_not_an_hwpx_document() {
     assert_eq!(
         to_markdown(b"PK\x03\x04rest").unwrap_err().kind(),
-        ErrorKind::Unsupported
+        ErrorKind::NotHwp
     );
 }
 

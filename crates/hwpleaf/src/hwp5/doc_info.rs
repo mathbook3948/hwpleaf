@@ -26,6 +26,11 @@ const HANGUL_FONT_COUNT: usize = 1;
 const NUMBERING_LEVELS: usize = 7;
 const EXTENDED_LEVELS: usize = 3;
 const HEAD_SIZE: usize = 12;
+const STRIKE_NOT_A_LINE: u32 = 15;
+const EXTENDED_LEVEL_AT: usize = 54;
+const LAST_BASIC_LEVEL: u8 = 6;
+const FIRST_EXTENDED_LEVEL: u8 = 7;
+const LAST_EXTENDED_LEVEL: u8 = 9;
 
 /// Reads the definitions of the DocInfo stream into a document with no sections.
 pub(crate) fn read(records: &Records<'_>) -> Result<Document, Error> {
@@ -77,13 +82,16 @@ fn bin_item(fields: &mut Fields<'_>) -> BinItem {
             let path = fields.counted_utf16();
             BinItem::Link { path }
         }
-        2 => BinItem::Storage {
-            id: u32::from(fields.u16()),
-        },
+        2 => BinItem::Storage,
         _ => {
             let id = u32::from(fields.u16());
             let extension = fields.counted_utf16();
-            BinItem::Embedding { id, extension }
+            let path = if extension.is_empty() {
+                format!("BinData/BIN{id:04X}")
+            } else {
+                format!("BinData/BIN{id:04X}.{extension}")
+            };
+            BinItem::Embedded { path }
         }
     }
 }
@@ -103,7 +111,7 @@ fn char_shape(fields: &mut Fields<'_>) -> (CharShape, usize) {
         italic: attributes & 1 != 0,
         bold: attributes & 2 != 0,
         underline: (attributes >> 2) & 3 == 1,
-        strike: (attributes >> 18) & 7 != 0,
+        strike: (attributes >> 18) & 7 != 0 && (attributes >> 26) & 0xF != STRIKE_NOT_A_LINE,
         vertical,
         face: String::new(),
     };
@@ -114,7 +122,15 @@ fn para_shape(fields: &mut Fields<'_>) -> ParaShape {
     let attributes = fields.u32();
     fields.seek(30);
     let id = usize::from(fields.u16());
-    let level = u8::try_from((attributes >> 25) & 7).unwrap_or(0);
+    fields.seek(EXTENDED_LEVEL_AT);
+    let extended = fields.u32();
+    let mut level = u8::try_from((attributes >> 25) & 7).unwrap_or(0);
+    if level == LAST_BASIC_LEVEL
+        && let Ok(deeper) = u8::try_from(extended)
+        && (FIRST_EXTENDED_LEVEL..=LAST_EXTENDED_LEVEL).contains(&deeper)
+    {
+        level = deeper;
+    }
     let reference = id.checked_sub(1);
     let heading = match (attributes >> 23) & 3 {
         1 => Heading::Outline { level },
