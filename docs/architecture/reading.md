@@ -42,7 +42,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A label that is only a number and a period becomes a plain number marker, and any other label is written as text.
 - A bulleted paragraph is a bullet item whatever its bullet character.
 - Bold, italic, underline, strikethrough, superscript, and subscript come from the character shape, and links carry no underline.
-- A heading drops each of bold, italic, and underline that covers all of its text, since every format in HWP is direct and the heading role already shows it, while strikethrough and baseline shifts stay and so does emphasis over only part of the heading.
+- A heading drops each of bold, italic, and underline that covers all of its text where the renderer writes the heading mark, since every format in HWP is direct and the heading role already shows it, while strikethrough and baseline shifts stay and so does emphasis over only part of the heading, and a heading in a table cell, where no mark is written, keeps all its emphasis.
 - A ruby control is written as `<ruby>` with its main text and its sub text in `<rt>`, and one with only one of the two is written as that text.
 - An overlapping-characters control is written as its characters in plain text with the blanks around them dropped.
 - Fields other than hyperlinks pass their text through unchanged.
@@ -58,7 +58,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A bookmark is written as an anchor only when a link targets it, and only its first start in the body counts.
 - A paragraph whose style is named like Hancom's table of contents styles is a table of contents entry, a bullet item nested by the digit that ends the name, such as `차례 1`, `TOC 2`, or `목차 1`, and the `%toc` field is not read.
 - A table of contents entry drops the last tab and the page number after it, when the text after the tab is digits or a roman numeral, leaves the link of the entry on its title, and moves a link that held only the page number to the title.
-- A table of contents entry drops the emphasis that covers all of its text, as a heading does.
+- A table of contents entry is always a list item, so it drops the emphasis that covers all of its text, in a table cell too.
 - A hyperlink field and a cross-reference field, `%hlk` and `%xrf` in HWP 5.0 and `HYPERLINK` and `CROSSREF` in HWPX, are links, and the target of a link is the command up to the first unescaped semicolon.
 - A target of the form `?#N` points at the paragraph whose instance id is N, which is the last field of the paragraph header in HWP 5.0 and the `id` attribute of `p` in HWPX, and the first paragraph in reading order with that id takes the anchor `<a id="para-N"></a>` when a link points at it.
 - A link is written only when it lands: a `#name` target needs a bookmark of that name, a `?#N` target needs a paragraph with that id, and any other target needs an `http`, `https`, `mailto`, `ftp`, or `tel` address, or one that starts with `www.`, which is written with `http://` before it, so `javascript:` targets, bare words, and file paths keep only their text.

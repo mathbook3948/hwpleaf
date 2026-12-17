@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::mem;
 
 use crate::budget::Budget;
+use crate::covering::Covering;
 use crate::error::Error;
 use crate::model::Block;
 use crate::model::Cell;
@@ -52,6 +53,7 @@ struct Context {
     mode: Mode,
     indent: usize,
     in_link: bool,
+    covering: Covering,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -444,6 +446,7 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String
                 mode: Mode::Block,
                 indent: 0,
                 in_link: false,
+                covering: Covering::default(),
             };
             let text = inline_text(&paragraph.inlines, context, true);
             (!text.is_empty()).then_some((text, Kind::Body))
@@ -453,6 +456,7 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String
                 mode: Mode::Heading,
                 indent: 0,
                 in_link: false,
+                covering: Covering::of(&paragraph.inlines),
             };
             let text = labelled(
                 &paragraph.role,
@@ -481,6 +485,7 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String
                 mode: Mode::Block,
                 indent: width,
                 in_link: false,
+                covering: Covering::default(),
             };
             let line_start = !matches!(marker, Marker::Label(label) if !label.is_empty());
             let text = inline_text(&paragraph.inlines, context, line_start);
@@ -736,6 +741,7 @@ fn cell_text(cell: &Cell) -> String {
         mode: Mode::Cell,
         indent: 0,
         in_link: false,
+        covering: Covering::default(),
     };
     let mut out = String::new();
     let mut list = CellList::default();
@@ -917,7 +923,7 @@ fn inline_text(inlines: &[Inline], context: Context, line_start: bool) -> String
 fn flatten<'t>(inlines: &'t [Inline], context: Context, pieces: &mut Vec<Piece<'t>>) {
     for inline in inlines {
         match inline {
-            Inline::Text { text, style } => push_text(text, *style, pieces),
+            Inline::Text { text, style } => push_text(text, context.covering.strip(*style), pieces),
             Inline::LineBreak => pieces.push(Piece::Break),
             Inline::Ruby { base, reading } => {
                 let in_table = context.mode == Mode::Cell;

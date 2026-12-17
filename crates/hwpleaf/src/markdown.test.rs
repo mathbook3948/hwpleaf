@@ -531,3 +531,42 @@ fn a_footer_shown_after_its_first_page_is_spliced_not_rendered_again() {
     let (_, many) = crate::work::measure(|| paged_with_footer(footer, 40));
     assert!(many <= 5 * one + 64, "{one} then {many}");
 }
+
+fn heading(inlines: Vec<Inline>) -> Block {
+    Block::Paragraph(Paragraph {
+        role: Role::Heading {
+            level: 2,
+            label: None,
+        },
+        inlines,
+    })
+}
+
+fn bold() -> TextStyle {
+    TextStyle {
+        bold: true,
+        ..TextStyle::default()
+    }
+}
+
+#[test]
+fn a_heading_is_written_without_the_emphasis_that_covers_it() {
+    assert_eq!(
+        render_blocks(vec![heading(vec![styled("Title", bold())])]),
+        "## Title\n"
+    );
+    assert_eq!(
+        render_blocks(vec![heading(vec![text("Part "), styled("bold", bold())])]),
+        "## Part **bold**\n"
+    );
+}
+
+#[test]
+fn a_heading_in_a_cell_keeps_its_emphasis() {
+    let blocks = vec![Block::Table(Table {
+        rows: vec![Row {
+            cells: vec![cell(vec![heading(vec![styled("Title", bold())])], 1, 1)],
+        }],
+    })];
+    assert_eq!(render_blocks(blocks), "| **Title** |\n| --- |\n");
+}

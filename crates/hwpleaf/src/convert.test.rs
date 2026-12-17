@@ -845,6 +845,23 @@ fn a_blank_run_does_not_keep_the_emphasis_of_a_heading() {
 }
 
 #[test]
+fn a_heading_in_a_table_cell_keeps_its_emphasis_since_no_heading_mark_is_written() {
+    let cells = [
+        crate::fixture::cell(0, 0, "x").paras(vec![Para::new().shape(1).run(1).text("Whole")]),
+        crate::fixture::cell(0, 1, "y"),
+    ];
+    let paras = with_outline(vec![Para::new().control(
+        11,
+        b"tbl ",
+        table(1, 1, 2, &cells, &[]),
+    )]);
+    assert_eq!(
+        markdown(&emphasised_outline(), &paras),
+        "| 1. **Whole** | y |\n| --- | --- |\n"
+    );
+}
+
+#[test]
 fn emphasis_over_the_body_text_stays() {
     let paras = vec![Para::new().run(1).text("Whole")];
     assert_eq!(markdown(&emphasised_outline(), &paras), "**Whole**\n");
@@ -889,6 +906,37 @@ fn table_of_contents_entries_are_a_nested_list_without_their_tab_and_page() {
     assert_eq!(
         markdown(&toc_shapes(), &paras),
         "Contents\n\n- First\n  - Sub\n  - Another\n- Second\n"
+    );
+}
+
+#[test]
+fn a_table_of_contents_entry_drops_its_covering_emphasis() {
+    let paras = vec![
+        Para::new().style(1).run(1).text("Bold title"),
+        Para::new()
+            .style(1)
+            .run(0)
+            .text("Part ")
+            .run(1)
+            .text("bold"),
+    ];
+    assert_eq!(
+        markdown(&toc_shapes(), &paras),
+        "- Bold title\n- Part **bold**\n"
+    );
+}
+
+#[test]
+fn a_table_of_contents_entry_in_a_table_cell_is_a_list_and_drops_its_emphasis() {
+    let cells = [
+        crate::fixture::cell(0, 0, "x").paras(vec![Para::new().style(1).run(1).text("Bold title")]),
+        crate::fixture::cell(0, 1, "y"),
+    ];
+    let paras = vec![Para::new().control(11, b"tbl ", table(1, 1, 2, &cells, &[]))];
+    let text = markdown(&toc_shapes(), &paras);
+    assert!(
+        text.contains("Bold title") && !text.contains("**"),
+        "{text}"
     );
 }
 

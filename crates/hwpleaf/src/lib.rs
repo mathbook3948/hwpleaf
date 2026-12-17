@@ -20,6 +20,7 @@ mod aes;
 mod budget;
 mod cfb;
 mod convert;
+mod covering;
 mod equation;
 mod error;
 #[cfg(test)]

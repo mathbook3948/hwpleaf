@@ -7,6 +7,7 @@ mod toc;
 use std::collections::HashMap;
 
 use crate::budget::Budget;
+use crate::covering::Covering;
 use crate::error::Error;
 use crate::model;
 use crate::model::Block;
@@ -213,8 +214,8 @@ impl Converter<'_> {
         if entry {
             toc::drop_page_number(&mut inlines);
         }
-        if entry || matches!(role, Role::Heading { .. }) {
-            drop_covering_emphasis(&mut inlines);
+        if entry {
+            Covering::of(&inlines).strip_all(&mut inlines);
         }
         out.append(&mut around.before);
         if !inlines.is_empty() {
@@ -558,50 +559,6 @@ fn lone_equation_is_display(inlines: &mut [Inline]) {
     });
     if let (Some(Inline::Math { display, .. }), None) = (visible.next(), visible.next()) {
         *display = true;
-    }
-}
-
-fn drop_covering_emphasis(inlines: &mut [Inline]) {
-    let mut seen = false;
-    let mut bold = true;
-    let mut italic = true;
-    let mut underline = true;
-    visit_styles(inlines, &mut |text, style| {
-        if text.trim().is_empty() {
-            return;
-        }
-        seen = true;
-        bold &= style.bold;
-        italic &= style.italic;
-        underline &= style.underline;
-    });
-    if !seen {
-        return;
-    }
-    visit_styles_mut(inlines, &mut |style| {
-        style.bold &= !bold;
-        style.italic &= !italic;
-        style.underline &= !underline;
-    });
-}
-
-fn visit_styles(inlines: &[Inline], visit: &mut impl FnMut(&str, &TextStyle)) {
-    for inline in inlines {
-        match inline {
-            Inline::Text { text, style } => visit(text, style),
-            Inline::Link { inlines, .. } => visit_styles(inlines, visit),
-            _ => {}
-        }
-    }
-}
-
-fn visit_styles_mut(inlines: &mut [Inline], visit: &mut impl FnMut(&mut TextStyle)) {
-    for inline in inlines {
-        match inline {
-            Inline::Text { style, .. } => visit(style),
-            Inline::Link { inlines, .. } => visit_styles_mut(inlines, visit),
-            _ => {}
-        }
     }
 }
 
