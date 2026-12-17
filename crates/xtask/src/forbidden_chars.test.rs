@@ -38,3 +38,30 @@ fn checks_project_files_next_to_vendored_ones() {
     assert!(!is_vendored("crates/hwpleaf/src/lib.rs"));
     assert!(!is_vendored("docs/README.md"));
 }
+
+#[test]
+fn skips_the_expected_outputs_inside_the_corpus_folders() {
+    for name in [
+        "hwplib/basic/blank.hwp.md",
+        "hwpxlib/reader_writer/SimpleTable.hwpx.md",
+        "hwplib/basic/broken.hwp.error",
+    ] {
+        assert!(is_vendored(&format!("crates/hwpleaf/tests/corpus/{name}")));
+    }
+}
+
+#[test]
+fn checks_every_other_file_in_the_corpus_folders() {
+    for name in [
+        "README.md",
+        "sweep.sh",
+        "synthetic.tsv",
+        "licenses/hwplib-LICENSE",
+        "hwplib/notes.md",
+        "hwplib/basic/blank.hwp",
+        "hwpxlib/reader_writer/SimpleTable.hwpx",
+    ] {
+        assert!(!is_vendored(&format!("crates/hwpleaf/tests/corpus/{name}")));
+    }
+    assert!(!is_vendored("crates/hwpleaf/tests/corpus.rs"));
+}
