@@ -4,6 +4,8 @@ use std::process::Command;
 
 const VENDORED_PREFIXES: [&str; 1] = [".claude/skills/"];
 
+const CORPUS_ROOT: &str = "crates/hwpleaf/tests/corpus/";
+
 const FORBIDDEN: [(char, &str); 13] = [
     ('\u{2013}', "en dash"),
     ('\u{2014}', "em dash"),
@@ -47,6 +49,9 @@ pub fn is_vendored(path: &str) -> bool {
     VENDORED_PREFIXES
         .iter()
         .any(|prefix| path.starts_with(prefix))
+        || path
+            .strip_prefix(CORPUS_ROOT)
+            .is_some_and(|inside| inside.contains('/'))
 }
 
 pub fn run(workspace_root: &Path) -> Result<Vec<String>, Box<dyn Error>> {
