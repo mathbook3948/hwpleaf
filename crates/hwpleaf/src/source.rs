@@ -170,18 +170,13 @@ pub(crate) enum BinItem {
         /// The path.
         path: String,
     },
-    /// Data inside the document, with the extension of its file type.
-    Embedding {
-        /// The id the file stores it under.
-        id: u32,
-        /// The extension, without the dot.
-        extension: String,
+    /// Data inside the document.
+    Embedded {
+        /// Where the file holds the data, which is also the target of a picture that shows it.
+        path: String,
     },
     /// An OLE storage inside the document.
-    Storage {
-        /// The id the file stores it under.
-        id: u32,
-    },
+    Storage,
 }
 
 /// A section of the body.
@@ -453,4 +448,19 @@ pub(crate) enum ShapeKind {
     /// Any other drawing object.
     #[default]
     Other,
+}
+
+/// The target of a hyperlink field from its command: the text up to the first semicolon that
+/// no backslash escapes, with the backslashes of escaped characters removed.
+pub(crate) fn hyperlink_target(command: &str) -> String {
+    let mut target = String::new();
+    let mut characters = command.chars();
+    while let Some(character) = characters.next() {
+        match character {
+            '\\' => target.extend(characters.next()),
+            ';' => break,
+            other => target.push(other),
+        }
+    }
+    target.trim().to_string()
 }

@@ -66,15 +66,8 @@ impl Converter<'_> {
 
     fn bin_target(&self, index: usize) -> Option<String> {
         match self.source.bin_items.get(index)? {
-            BinItem::Embedding { id, extension } => {
-                if extension.is_empty() {
-                    Some(format!("BinData/BIN{id:04X}"))
-                } else {
-                    Some(format!("BinData/BIN{id:04X}.{extension}"))
-                }
-            }
-            BinItem::Link { path } => Some(path.clone()),
-            BinItem::Storage { .. } => None,
+            BinItem::Embedded { path } | BinItem::Link { path } => Some(path.clone()),
+            BinItem::Storage => None,
         }
     }
 }

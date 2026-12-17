@@ -55,6 +55,7 @@ pub(super) fn label(
                 let at = usize::try_from(u32::from(digit) - u32::from('1')).unwrap_or(0);
                 out.push_str(&number_at(formats, numbers, at));
             }
+            Some(':') => out.push_str(&number_at(formats, numbers, 9)),
             Some('n') => out.push_str(&path(formats, numbers, level)),
             Some('N') => {
                 out.push_str(&path(formats, numbers, level));

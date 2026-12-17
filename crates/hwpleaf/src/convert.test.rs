@@ -669,6 +669,17 @@ fn overlapping_characters_are_plain_text() {
     assert_eq!(plain(&[para]), "no. 12.\n");
 }
 
+#[test]
+fn blanks_around_overlapping_characters_are_dropped() {
+    let para = Para::new()
+        .text("a")
+        .control(23, b"tcps", overlap(1, "\u{3000}12"))
+        .text("b")
+        .control(23, b"tcps", overlap(1, "\u{3000}"))
+        .text("c");
+    assert_eq!(plain(&[para]), "a12bc\n");
+}
+
 fn picture_alt(description: &str) -> String {
     let para = Para::new().control(11, b"gso ", picture(1, description, 0, &[]));
     plain(&[para])

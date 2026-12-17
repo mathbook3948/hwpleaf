@@ -407,7 +407,7 @@ impl Converter<'_> {
                     }]
                 }
             }
-            Control::Overlap(characters) => plain(characters),
+            Control::Overlap(characters) => plain(characters.trim()),
             Control::Bookmark(name) if self.anchors.contains(&format!("#{name}")) => {
                 vec![Inline::Anchor(name.clone())]
             }
