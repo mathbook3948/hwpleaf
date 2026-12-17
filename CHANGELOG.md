@@ -10,3 +10,4 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 - Fix strikethrough, which a three-dimensional line shape no longer sets, and outline and numbered paragraphs at levels 8 to 10 in HWP 5.0 documents.
 - Read HWP distribution documents (배포용 문서), whose body is AES-encrypted in `ViewText`.
 - Write table of contents entries, paragraphs in styles named like `차례 1` or `TOC 2`, as a nested list of their titles without the tab and page number, and write a link only where it lands: links to a paragraph by its id, cross references, and bookmarks become anchors, and targets that are no web or mail address keep only their text.
+- Write headers and footers between `<!-- header -->` and `<!-- footer -->` comments on every page they apply to, with the page number of a footer, and leave out the header or footer on a page that hides it.

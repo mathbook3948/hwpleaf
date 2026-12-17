@@ -255,6 +255,8 @@ pub(crate) enum Control {
     HeaderFooter {
         /// Which of the two.
         kind: HeaderFooterKind,
+        /// The pages it applies to.
+        pages: PageSet,
         /// Its content.
         paragraphs: Vec<Paragraph>,
     },
@@ -280,6 +282,13 @@ pub(crate) enum Control {
     },
     /// Characters laid over one another in a single cell, as the text of the characters.
     Overlap(String),
+    /// A hiding of the header or the footer on the page that holds it.
+    HidePage {
+        /// Whether the header is hidden.
+        header: bool,
+        /// Whether the footer is hidden.
+        footer: bool,
+    },
     /// A hidden comment.
     Hidden {
         /// Its content.
@@ -310,6 +319,7 @@ impl Control {
             | Self::HeaderFooter { .. }
             | Self::FieldEnd
             | Self::AutoNumber { .. }
+            | Self::HidePage { .. }
             | Self::Hidden { .. } => 0,
         }
     }
@@ -331,6 +341,17 @@ pub(crate) enum HeaderFooterKind {
     Header,
     /// At the bottom of pages.
     Footer,
+}
+
+/// The pages a header or footer applies to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PageSet {
+    /// Every page.
+    Both,
+    /// Pages with an even number.
+    Even,
+    /// Pages with an odd number.
+    Odd,
 }
 
 /// What an automatic number counts.

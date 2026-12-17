@@ -190,6 +190,28 @@ fn long_style_names(count: usize) -> Built {
     }
 }
 
+fn paged_footers(count: usize) -> Built {
+    let footer: Vec<Para> = (0..20)
+        .map(|at| Para::new().text(&format!("footer line {at}")))
+        .collect();
+    let mut pages = vec![
+        Para::new()
+            .page_start()
+            .control(16, b"foot", fixture::note(1, b"foot", &footer))
+            .text("first"),
+    ];
+    pages.extend((0..count).map(|_| Para::new().page_start().text("page")));
+    plain(paragraphs(0, &pages))
+}
+
+fn many_headers(count: usize) -> Built {
+    let header = fixture::note(1, b"head", &[Para::new().text("head")]);
+    let many: Vec<Para> = (0..count)
+        .map(|_| Para::new().control(16, b"head", header.clone()).text("x"))
+        .collect();
+    plain(paragraphs(0, &many))
+}
+
 fn packed(section: String) -> Packed {
     Packed {
         header: hwpx_fixture::header(),
@@ -383,6 +405,16 @@ fn definitions_stay_within_the_limit() {
 #[test]
 fn a_long_style_name_is_read_once() {
     assert_bounded("long style names", long_style_names, LIMIT, COUNT);
+}
+
+#[test]
+fn a_footer_on_every_page_stays_within_the_limit() {
+    assert_bounded("paged footers", paged_footers, LIMIT, COUNT / 16);
+}
+
+#[test]
+fn many_headers_stay_within_the_limit() {
+    assert_bounded("many headers", many_headers, LIMIT, COUNT / 16);
 }
 
 #[test]

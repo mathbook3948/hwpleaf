@@ -39,6 +39,10 @@ pub(crate) fn convert(
         source: document,
         budget,
         notes: Vec::new(),
+        running: Vec::new(),
+        in_body: false,
+        in_running: false,
+        numbered: false,
         links,
         style_levels,
         toc_levels,
@@ -55,8 +59,13 @@ pub(crate) fn convert(
         converter.paragraphs(&section.paragraphs, true, &mut blocks);
     }
     let notes = converter.notes;
+    let running = converter.running;
     budget.check()?;
-    Ok(model::Document { blocks, notes })
+    Ok(model::Document {
+        blocks,
+        notes,
+        running,
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -75,6 +84,10 @@ struct Converter<'s> {
     source: &'s source::Document,
     budget: &'s mut Budget,
     notes: Vec<model::Note>,
+    running: Vec<model::Running>,
+    in_body: bool,
+    in_running: bool,
+    numbered: bool,
     links: links::Links,
     style_levels: Vec<Option<usize>>,
     toc_levels: Vec<Option<u8>>,
@@ -107,7 +120,7 @@ impl Converter<'_> {
                 } => label.capacity(),
                 Role::Body | Role::Heading { .. } | Role::ListItem { .. } => 0,
             },
-            Block::Table(_) | Block::PageBreak => 0,
+            Block::Table(_) | Block::PageBreak | Block::Running { .. } | Block::Hide { .. } => 0,
         };
         if self.budget.node::<Block>(heap) {
             out.push(block);
@@ -124,7 +137,7 @@ impl Converter<'_> {
             Inline::Image { alt, target } => alt
                 .capacity()
                 .saturating_add(target.as_ref().map_or(0, String::capacity)),
-            Inline::LineBreak | Inline::NoteRef(_) => 0,
+            Inline::LineBreak | Inline::NoteRef(_) | Inline::PageNumber => 0,
         };
         if self.budget.node::<Inline>(heap) {
             push(frames, inline);
@@ -169,6 +182,12 @@ impl Converter<'_> {
     }
 
     fn paragraph(&mut self, paragraph: &source::Paragraph, top: bool, out: &mut Vec<Block>) {
+        let outer = std::mem::replace(&mut self.in_body, top && !self.in_running);
+        self.paragraph_in(paragraph, top, out);
+        self.in_body = outer;
+    }
+
+    fn paragraph_in(&mut self, paragraph: &source::Paragraph, top: bool, out: &mut Vec<Block>) {
         let shape = self.source.para_shapes.get(paragraph.para_shape);
         if top
             && (paragraph.starts_page
@@ -183,6 +202,7 @@ impl Converter<'_> {
         let mut inlines = self.inlines(&paragraph.content, &mut around);
         let anchor = links::paragraph_anchor(paragraph.id);
         if paragraph.id != 0
+            && !self.in_running
             && self.links.wants(&anchor)
             && self.budget.node::<Inline>(anchor.capacity())
             && self.links.place(&anchor, self.budget)
@@ -385,6 +405,40 @@ impl Converter<'_> {
         frames.pop().map(|frame| frame.inlines).unwrap_or_default()
     }
 
+    fn running_text(
+        &mut self,
+        kind: source::HeaderFooterKind,
+        pages: source::PageSet,
+        paragraphs: &[source::Paragraph],
+        around: &mut Around,
+    ) {
+        let outer = (self.in_running, self.numbered);
+        self.in_running = true;
+        self.numbered = false;
+        let mut blocks = Vec::new();
+        self.paragraphs(paragraphs, false, &mut blocks);
+        let numbered = self.numbered;
+        (self.in_running, self.numbered) = outer;
+        if !self.budget.node::<model::Running>(0) {
+            return;
+        }
+        let index = self.running.len();
+        self.running.push(model::Running { blocks, numbered });
+        let block = Block::Running {
+            kind: match kind {
+                source::HeaderFooterKind::Header => model::RunningKind::Header,
+                source::HeaderFooterKind::Footer => model::RunningKind::Footer,
+            },
+            pages: match pages {
+                source::PageSet::Both => model::Pages::Both,
+                source::PageSet::Even => model::Pages::Even,
+                source::PageSet::Odd => model::Pages::Odd,
+            },
+            index,
+        };
+        self.block(&mut around.before, block);
+    }
+
     fn control(&mut self, control: &Control, around: &mut Around) -> Vec<Inline> {
         match control {
             Control::Table(table) => {
@@ -433,8 +487,15 @@ impl Converter<'_> {
                 }
             }
             Control::Overlap(characters) => plain(characters.trim()),
-            Control::Bookmark(name) if self.links.place(name, self.budget) => {
+            Control::Bookmark(name) if !self.in_running && self.links.place(name, self.budget) => {
                 vec![Inline::Anchor(name.clone())]
+            }
+            Control::AutoNumber {
+                kind: AutoNumberKind::Page,
+                ..
+            } if self.in_running => {
+                self.numbered = true;
+                vec![Inline::PageNumber]
             }
             Control::AutoNumber { kind, number } => {
                 if matches!(
@@ -452,8 +513,29 @@ impl Converter<'_> {
                     Vec::new()
                 }
             }
+            Control::HeaderFooter {
+                kind,
+                pages,
+                paragraphs,
+            } => {
+                if self.in_body {
+                    self.running_text(*kind, *pages, paragraphs, around);
+                }
+                Vec::new()
+            }
+            Control::HidePage { header, footer } => {
+                if self.in_body {
+                    self.block(
+                        &mut around.before,
+                        Block::Hide {
+                            header: *header,
+                            footer: *footer,
+                        },
+                    );
+                }
+                Vec::new()
+            }
             Control::Bookmark(_)
-            | Control::HeaderFooter { .. }
             | Control::Hidden { .. }
             | Control::FieldBegin(_)
             | Control::FieldEnd => Vec::new(),

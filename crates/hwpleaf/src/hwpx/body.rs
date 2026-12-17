@@ -14,6 +14,7 @@ use crate::source::FieldKind;
 use crate::source::HeaderFooterKind;
 use crate::source::Inline;
 use crate::source::NoteKind;
+use crate::source::PageSet;
 use crate::source::Paragraph;
 use crate::source::Section;
 use crate::source::Shape;
@@ -237,7 +238,16 @@ impl Reader<'_> {
                 } else {
                     HeaderFooterKind::Footer
                 },
+                pages: match element.attribute("applyPageType") {
+                    Some("EVEN") => PageSet::Even,
+                    Some("ODD") => PageSet::Odd,
+                    _ => PageSet::Both,
+                },
                 paragraphs: self.list(element, depth),
+            }),
+            "pageHiding" => Some(Control::HidePage {
+                header: element.attribute("hideHeader") == Some("1"),
+                footer: element.attribute("hideFooter") == Some("1"),
             }),
             "hiddenComment" => Some(Control::Hidden {
                 paragraphs: self.list(element, depth),

@@ -564,17 +564,6 @@ fn an_empty_equation_leaves_nothing() {
 }
 
 #[test]
-fn a_header_and_a_footer_are_not_rendered() {
-    let header = crate::fixture::note(1, b"head", &[Para::new().text("running head")]);
-    let footer = crate::fixture::note(1, b"foot", &[Para::new().text("running foot")]);
-    let para = Para::new()
-        .control(16, b"head", header)
-        .control(16, b"foot", footer)
-        .text("body");
-    assert_eq!(plain(&[para]), "body\n");
-}
-
-#[test]
 fn a_hidden_comment_is_not_rendered() {
     let hidden = crate::fixture::note(1, b"tcmt", &[Para::new().text("secret")]);
     let para = Para::new().text("shown").control(15, b"tcmt", hidden);
@@ -961,4 +950,169 @@ fn bold_over_a_whole_table_of_contents_entry_is_dropped() {
             .text("3"),
     ];
     assert_eq!(markdown(&toc_shapes(), &paras), "- Bold\n");
+}
+
+fn running(name: &[u8; 4], pages: u32, paras: &[Para]) -> Vec<u8> {
+    let mut tail = pages.to_le_bytes().to_vec();
+    tail.extend([0u8; 10]);
+    let mut out = crate::fixture::control_header(1, name, &tail);
+    out.extend(crate::fixture::list_header(2, paras.len(), &[0u8; 20]));
+    out.extend(crate::fixture::paragraphs(2, paras));
+    out
+}
+
+fn with_header(pages: u32, text: &str) -> Para {
+    Para::new()
+        .control(
+            16,
+            b"head",
+            running(b"head", pages, &[Para::new().text(text)]),
+        )
+        .text("body")
+}
+
+fn with_footer(pages: u32, paras: &[Para]) -> Para {
+    Para::new()
+        .control(16, b"foot", running(b"foot", pages, paras))
+        .text("body")
+}
+
+#[test]
+fn a_header_shows_above_the_page_and_a_footer_below_it() {
+    let para = with_header(0, "running head").control(
+        16,
+        b"foot",
+        running(b"foot", 0, &[Para::new().text("running foot")]),
+    );
+    assert_eq!(
+        plain(&[para]),
+        "<!-- header -->\nrunning head\n<!-- /header -->\n\nbody\n\n<!-- footer -->\nrunning foot\n<!-- /footer -->\n"
+    );
+}
+
+#[test]
+fn a_header_shows_on_every_page_after_the_page_that_holds_it() {
+    let paras = vec![
+        Para::new().text("front"),
+        with_header(0, "head").page_start(),
+        Para::new().page_start().text("last"),
+    ];
+    let text = plain(&paras);
+    assert_eq!(text.matches("<!-- header -->").count(), 2, "{text}");
+    assert!(text.starts_with("<!-- page 1 -->\n\nfront\n"), "{text}");
+}
+
+#[test]
+fn a_header_set_on_a_page_shows_on_that_page_too() {
+    let paras = vec![
+        Para::new().page_start().text("one"),
+        Para::new().page_start().text("two"),
+        with_header(0, "head"),
+    ];
+    let text = plain(&paras);
+    assert_eq!(text.matches("<!-- header -->").count(), 1, "{text}");
+    assert!(
+        text.contains("<!-- page 2 -->\n\n<!-- header -->\nhead\n<!-- /header -->\n\ntwo"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_later_header_replaces_an_earlier_one() {
+    let paras = vec![
+        with_header(0, "old").page_start(),
+        with_header(0, "new").page_start(),
+    ];
+    let text = plain(&paras);
+    assert!(text.contains("old"), "{text}");
+    assert!(text.contains("new"), "{text}");
+    let second = text.split("<!-- page 2 -->").nth(1).unwrap_or_default();
+    assert!(!second.contains("old"), "{text}");
+}
+
+#[test]
+fn headers_for_even_and_odd_pages_are_kept_apart() {
+    let paras = vec![
+        with_header(2, "odd head").page_start(),
+        with_header(1, "even head"),
+        Para::new().page_start().text("two"),
+        Para::new().page_start().text("three"),
+    ];
+    let text = plain(&paras);
+    let pages: Vec<&str> = text.split("<!-- page ").skip(1).collect();
+    assert!(pages[0].contains("odd head"), "{text}");
+    assert!(pages[1].contains("even head"), "{text}");
+    assert!(pages[2].contains("odd head"), "{text}");
+}
+
+#[test]
+fn the_page_number_of_a_footer_is_the_number_of_its_page() {
+    let footer = Para::new()
+        .text("Page ")
+        .control(18, b"atno", crate::fixture::auto_number(1, 0, 1))
+        .text(" of many");
+    let paras = vec![
+        with_footer(0, &[footer]).page_start(),
+        Para::new().page_start().text("two"),
+    ];
+    let text = plain(&paras);
+    assert!(
+        text.contains("<!-- footer -->\nPage 1 of many\n<!-- /footer -->"),
+        "{text}"
+    );
+    assert!(
+        text.contains("<!-- footer -->\nPage 2 of many\n<!-- /footer -->"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_hidden_header_is_left_out_of_the_page_that_hides_it() {
+    let hide = Para::new()
+        .control(
+            16,
+            b"pghd",
+            crate::fixture::control_header(1, b"pghd", &1u32.to_le_bytes()),
+        )
+        .text("cover");
+    let paras = vec![
+        with_header(0, "head").page_start(),
+        Para::new().page_start().text("two"),
+        hide.page_start(),
+    ];
+    let text = plain(&paras);
+    let pages: Vec<&str> = text.split("<!-- page ").skip(1).collect();
+    assert!(pages[0].contains("head"), "{text}");
+    assert!(pages[1].contains("head"), "{text}");
+    assert!(!pages[2].contains("head"), "{text}");
+}
+
+#[test]
+fn a_header_in_a_cell_is_not_a_header_of_the_page() {
+    let inner = Para::new().control(
+        16,
+        b"head",
+        running(b"head", 0, &[Para::new().text("inside")]),
+    );
+    let cell_with = cell(0, 0, "").paras(vec![inner]);
+    let text = plain(&[Para::new().control(11, b"tbl ", table(1, 1, 1, &[cell_with], &[]))]);
+    assert!(!text.contains("<!-- header -->"), "{text}");
+}
+
+#[test]
+fn a_bookmark_in_a_header_gives_no_anchor() {
+    let header = running(
+        b"head",
+        0,
+        &[Para::new()
+            .control(22, b"bokm", bookmark(1, "spot"))
+            .text("head")],
+    );
+    let paras = vec![
+        link("#spot;1;0;0;", "jump"),
+        Para::new().control(16, b"head", header).text("body"),
+    ];
+    let text = plain(&paras);
+    assert!(!text.contains("<a id"), "{text}");
+    assert!(text.contains("see jump"), "{text}");
 }

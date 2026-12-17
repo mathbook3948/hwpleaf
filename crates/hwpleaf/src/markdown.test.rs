@@ -29,6 +29,7 @@ fn render_blocks(blocks: Vec<Block>) -> String {
         &Document {
             blocks,
             notes: Vec::new(),
+            running: Vec::new(),
         },
         &mut Budget::unlimited(),
     )
@@ -411,6 +412,7 @@ fn notes_are_defined_after_the_body_and_indent_their_further_paragraphs() {
         notes: vec![crate::model::Note {
             blocks: vec![body(vec![text("first")]), body(vec![text("second")])],
         }],
+        running: Vec::new(),
     };
     assert_eq!(
         render(&document, &mut Budget::unlimited()).unwrap(),

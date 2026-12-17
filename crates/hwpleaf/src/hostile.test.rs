@@ -268,3 +268,31 @@ fn a_distribution_document_costs_work_in_proportion() {
     );
     assert!(large_len <= 5 * small_len + 4096);
 }
+
+#[test]
+fn a_footer_on_every_page_costs_work_in_proportion() {
+    assert_linear(|n| {
+        let footer: Vec<Para> = (0..40)
+            .map(|at| Para::new().text(&format!("footer line {at}")))
+            .collect();
+        let mut pages = vec![
+            Para::new()
+                .page_start()
+                .control(16, b"foot", crate::fixture::note(1, b"foot", &footer))
+                .text("first"),
+        ];
+        pages.extend((0..n * 40).map(|_| Para::new().page_start().text("page")));
+        paragraphs(0, &pages)
+    });
+}
+
+#[test]
+fn many_headers_cost_work_in_proportion() {
+    assert_linear(|n| {
+        let header = crate::fixture::note(1, b"head", &[Para::new().text("head")]);
+        let many: Vec<Para> = (0..n * 10)
+            .map(|_| Para::new().control(16, b"head", header.clone()).text("x"))
+            .collect();
+        paragraphs(0, &many)
+    });
+}

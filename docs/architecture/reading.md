@@ -63,7 +63,14 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A target of the form `?#N` points at the paragraph whose instance id is N, which is the last field of the paragraph header in HWP 5.0 and the `id` attribute of `p` in HWPX, and the first paragraph in reading order with that id takes the anchor `<a id="para-N"></a>` when a link points at it.
 - A link is written only when it lands: a `#name` target needs a bookmark of that name, a `?#N` target needs a paragraph with that id, and any other target needs an `http`, `https`, `mailto`, `ftp`, or `tel` address, or one that starts with `www.`, which is written with `http://` before it, so `javascript:` targets, bare words, and file paths keep only their text.
 - A page marker is written when a paragraph starts a page by its line layout, its page-break flag, or its paragraph shape, or when a new section begins, and only when the document has more than one page.
-- Headers, footers, master pages, and hidden comments are read but not written.
+- Master pages and hidden comments are read but not written.
+- A header or footer control that sits in the body, and not in a cell, a text box, or another header, sets the header or footer from the page that holds it on, and a later one replaces it for the pages it applies to.
+- A header or footer applies to both pages, even pages, or odd pages, by its apply type, and the parity is that of the page marker's number, since the file's own page numbers are not counted.
+- A header is written between `<!-- header -->` and `<!-- /header -->` after the page marker and a footer between `<!-- footer -->` and `<!-- /footer -->` at the end of the page, and a document of one page writes them too.
+- A page hiding control hides the header, the footer, or both on the page that holds it, and nothing else it can hide is written.
+- An automatic page number in a header or footer shows the number of the page marker it is under, and an automatic page number in the body, and the page number position control, write nothing since the page marker holds the number.
+- A header or footer is converted and rendered once, and a showing after its first is written only while all repeated showings together stay within the body written so far plus 64 KiB, so repetition at most doubles the output beyond that allowance.
+- A bookmark or paragraph in a header or footer gives no anchor.
 - An equation is converted to LaTeX and written between `$` marks inside its paragraph.
 - An equation that is the only visible content of its paragraph is written as display math between `$$` lines.
 - An equation with an empty script is dropped.
@@ -77,4 +84,4 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 
 ## Open
 
-- How page boundaries, headers, and footers show in the Markdown.
+None

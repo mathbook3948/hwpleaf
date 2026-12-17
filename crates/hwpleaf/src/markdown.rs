@@ -9,8 +9,11 @@ use crate::model::Document;
 use crate::model::Inline;
 use crate::model::Marker;
 use crate::model::Note;
+use crate::model::Pages;
 use crate::model::Paragraph;
 use crate::model::Role;
+use crate::model::Row;
+use crate::model::RunningKind;
 use crate::model::Table;
 use crate::model::TextStyle;
 
@@ -120,18 +123,176 @@ fn longest_backtick_run(text: &str) -> usize {
     longest
 }
 
+const RUNNING_ALLOWANCE: usize = 64 * 1024;
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Slots {
+    header: [Option<usize>; 2],
+    footer: [Option<usize>; 2],
+    hide_header: bool,
+    hide_footer: bool,
+}
+
+impl Slots {
+    fn set(&mut self, kind: RunningKind, pages: Pages, index: usize) {
+        let slots = match kind {
+            RunningKind::Header => &mut self.header,
+            RunningKind::Footer => &mut self.footer,
+        };
+        let (even, odd) = match pages {
+            Pages::Both => (true, true),
+            Pages::Even => (true, false),
+            Pages::Odd => (false, true),
+        };
+        if even {
+            slots[0] = Some(index);
+        }
+        if odd {
+            slots[1] = Some(index);
+        }
+    }
+
+    fn header_for(&self, number: usize) -> Option<usize> {
+        if self.hide_header {
+            None
+        } else {
+            self.header[number % 2]
+        }
+    }
+
+    fn footer_for(&self, number: usize) -> Option<usize> {
+        if self.hide_footer {
+            None
+        } else {
+            self.footer[number % 2]
+        }
+    }
+}
+
+struct Page {
+    text: String,
+    slots: Slots,
+}
+
+#[derive(Default)]
+struct Showings {
+    first: Vec<Option<usize>>,
+    repeated: usize,
+}
+
+fn render_running(
+    document: &Document,
+    index: usize,
+    page: usize,
+    budget: &mut Budget,
+) -> Option<String> {
+    let running = document.running.get(index)?;
+    let mut lists = Layout::default();
+    let mut blocks = Blocks::default();
+    let numbered;
+    let source: &[Block] = if running.numbered {
+        numbered = with_page_number(&running.blocks, page);
+        &numbered
+    } else {
+        &running.blocks
+    };
+    for block in source {
+        if let Some((text, kind)) = render_block(block, &mut lists, budget) {
+            blocks.push(&text, kind);
+        }
+    }
+    let text = blocks.take();
+    (!text.is_empty()).then_some(text)
+}
+
+fn with_page_number(blocks: &[Block], page: usize) -> Vec<Block> {
+    blocks
+        .iter()
+        .map(|block| match block {
+            Block::Paragraph(paragraph) => Block::Paragraph(Paragraph {
+                role: paragraph.role.clone(),
+                inlines: numbered_inlines(&paragraph.inlines, page),
+            }),
+            Block::Table(table) => Block::Table(Table {
+                rows: table
+                    .rows
+                    .iter()
+                    .map(|row| Row {
+                        cells: row
+                            .cells
+                            .iter()
+                            .map(|cell| Cell {
+                                blocks: with_page_number(&cell.blocks, page),
+                                columns: cell.columns,
+                                rows: cell.rows,
+                            })
+                            .collect(),
+                    })
+                    .collect(),
+            }),
+            other => other.clone(),
+        })
+        .collect()
+}
+
+fn numbered_inlines(inlines: &[Inline], page: usize) -> Vec<Inline> {
+    inlines
+        .iter()
+        .map(|inline| match inline {
+            Inline::PageNumber => Inline::Text {
+                text: page.to_string(),
+                style: TextStyle::default(),
+            },
+            Inline::Link { target, inlines } => Inline::Link {
+                target: target.clone(),
+                inlines: numbered_inlines(inlines, page),
+            },
+            other => other.clone(),
+        })
+        .collect()
+}
+
 pub(crate) fn render(document: &Document, budget: &mut Budget) -> Result<String, Error> {
     let mut lists = Layout::default();
     let pages = body_pages(document, &mut lists, budget);
     let mut out = Blocks::default();
-    let shown = pages.iter().filter(|page| !page.is_empty()).count();
+    let shown = pages.iter().filter(|page| !page.text.is_empty()).count();
     let mut number = 0usize;
-    for page in pages.iter().filter(|page| !page.is_empty()) {
+    let mut showings = Showings::default();
+    let mut body = 0usize;
+    for page in pages.iter().filter(|page| !page.text.is_empty()) {
         number = number.saturating_add(1);
         if shown > 1 {
             out.push(&format!("<!-- page {number} -->"), Kind::Other);
         }
-        out.push(page, Kind::Other);
+        if let Some(text) = running_for(
+            document,
+            page.slots.header_for(number),
+            number,
+            body,
+            &mut showings,
+            budget,
+        ) {
+            out.push(
+                &format!("<!-- header -->\n{text}\n<!-- /header -->"),
+                Kind::Other,
+            );
+        }
+        out.push(&page.text, Kind::Other);
+        body = body.saturating_add(page.text.len());
+        if let Some(text) = running_for(
+            document,
+            page.slots.footer_for(number),
+            number,
+            body,
+            &mut showings,
+            budget,
+        ) {
+            out.push(
+                &format!("<!-- footer -->\n{text}\n<!-- /footer -->"),
+                Kind::Other,
+            );
+        }
     }
     let mut result = out.take();
     let definitions = render_definitions(document, budget);
@@ -148,18 +309,72 @@ pub(crate) fn render(document: &Document, budget: &mut Budget) -> Result<String,
     Ok(result)
 }
 
-fn body_pages(document: &Document, lists: &mut Layout, budget: &mut Budget) -> Vec<String> {
+fn running_for(
+    document: &Document,
+    index: Option<usize>,
+    number: usize,
+    body: usize,
+    showings: &mut Showings,
+    budget: &mut Budget,
+) -> Option<String> {
+    let index = index?;
+    let first = showings.first.get(index).copied().flatten();
+    if let Some(length) = first
+        && (length == 0
+            || showings.repeated.saturating_add(length) > body.saturating_add(RUNNING_ALLOWANCE))
+    {
+        return None;
+    }
+    crate::work::add(first.unwrap_or(1));
+    let text = render_running(document, index, number, budget);
+    let length = text.as_ref().map_or(0, String::len);
+    if first.is_some() {
+        showings.repeated = showings.repeated.saturating_add(length);
+    } else if budget.node::<Option<usize>>(0) {
+        if showings.first.len() <= index {
+            showings.first.resize(index.saturating_add(1), None);
+        }
+        if let Some(slot) = showings.first.get_mut(index) {
+            *slot = Some(length);
+        }
+    }
+    text
+}
+
+fn body_pages(document: &Document, lists: &mut Layout, budget: &mut Budget) -> Vec<Page> {
     let mut pages = Vec::new();
     let mut current = Blocks::default();
     let mut has_content = false;
+    let mut slots = Slots::default();
     for block in &document.blocks {
-        if matches!(block, Block::PageBreak) {
-            if has_content {
-                lists.open.clear();
-                pages.push(current.take());
-                has_content = false;
+        match block {
+            Block::PageBreak => {
+                if has_content {
+                    lists.open.clear();
+                    pages.push(Page {
+                        text: current.take(),
+                        slots,
+                    });
+                    slots.hide_header = false;
+                    slots.hide_footer = false;
+                    has_content = false;
+                }
+                continue;
             }
-            continue;
+            Block::Running {
+                kind,
+                pages: applies,
+                index,
+            } => {
+                slots.set(*kind, *applies, *index);
+                continue;
+            }
+            Block::Hide { header, footer } => {
+                slots.hide_header |= *header;
+                slots.hide_footer |= *footer;
+                continue;
+            }
+            Block::Paragraph(_) | Block::Table(_) => {}
         }
         let Some((text, kind)) = render_block(block, lists, budget) else {
             if !budget.alive() {
@@ -170,7 +385,10 @@ fn body_pages(document: &Document, lists: &mut Layout, budget: &mut Budget) -> V
         current.push(&text, kind);
         has_content = true;
     }
-    pages.push(current.take());
+    pages.push(Page {
+        text: current.take(),
+        slots,
+    });
     pages
 }
 
@@ -181,7 +399,7 @@ fn render_block(block: &Block, lists: &mut Layout, budget: &mut Budget) -> Optio
             let text = render_table(table, budget);
             (!text.is_empty()).then_some((text, Kind::Other))
         }
-        Block::PageBreak => None,
+        Block::PageBreak | Block::Running { .. } | Block::Hide { .. } => None,
     };
     if let Some((text, _)) = &rendered
         && !budget.bytes(text.len().saturating_mul(COPIES))
@@ -525,7 +743,7 @@ fn cell_text(cell: &Cell) -> String {
                 ),
             },
             Block::Table(table) => nested_table_html(table),
-            Block::PageBreak => continue,
+            Block::PageBreak | Block::Running { .. } | Block::Hide { .. } => continue,
         };
         if part.is_empty() {
             continue;
@@ -689,6 +907,7 @@ fn flatten<'t>(inlines: &'t [Inline], context: Context, pieces: &mut Vec<Piece<'
                 )));
             }
             Inline::Anchor(name) => pieces.push(Piece::Atom(anchor_atom(name))),
+            Inline::PageNumber => {}
             Inline::NoteRef(index) => {
                 pieces.push(Piece::Atom(format!("[^{}]", index.saturating_add(1))));
             }

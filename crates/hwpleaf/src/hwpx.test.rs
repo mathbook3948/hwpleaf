@@ -276,14 +276,62 @@ fn a_footnote_is_a_note_reference_and_a_note() {
 }
 
 #[test]
-fn headers_footers_and_hidden_comments_are_read_but_not_written() {
-    for tag in ["header", "footer", "hiddenComment"] {
-        let ctrl = format!(
-            "<hp:ctrl><hp:{tag}>{}</hp:{tag}></hp:ctrl>",
-            sub_list(&text("inside"))
+fn a_hidden_comment_is_read_but_not_written() {
+    let ctrl = format!(
+        "<hp:ctrl><hp:hiddenComment>{}</hp:hiddenComment></hp:ctrl>",
+        sub_list(&text("inside"))
+    );
+    assert_eq!(markdown(&p(&run(0, &(t("body") + &ctrl)))), "body\n");
+}
+
+fn running(tag: &str, apply: &str, words: &str) -> String {
+    format!(
+        "<hp:ctrl><hp:{tag} applyPageType=\"{apply}\">{}</hp:{tag}></hp:ctrl>",
+        sub_list(&text(words))
+    )
+}
+
+#[test]
+fn a_header_and_a_footer_show_around_the_page() {
+    let body = p(&run(
+        0,
+        &(running("header", "BOTH", "top") + &running("footer", "BOTH", "bottom") + &t("body")),
+    ));
+    assert_eq!(
+        markdown(&body),
+        "<!-- header -->\ntop\n<!-- /header -->\n\nbody\n\n<!-- footer -->\nbottom\n<!-- /footer -->\n"
+    );
+}
+
+#[test]
+fn headers_apply_by_the_parity_of_the_page() {
+    let body = p(&run(
+        0,
+        &(running("header", "ODD", "odd head")
+            + &running("header", "EVEN", "even head")
+            + &t("one")),
+    )) + &section_break_page("two")
+        + &section_break_page("three");
+    let md = markdown(&body);
+    let pages: Vec<&str> = md.split("<!-- page ").skip(1).collect();
+    assert!(pages[0].contains("odd head"), "{md}");
+    assert!(pages[1].contains("even head"), "{md}");
+    assert!(pages[2].contains("odd head"), "{md}");
+}
+
+#[test]
+fn a_page_hiding_leaves_the_header_out_of_its_page() {
+    let hide = "<hp:ctrl><hp:pageHiding hideHeader=\"1\" hideFooter=\"0\"/></hp:ctrl>";
+    let body = p(&run(0, &(running("header", "BOTH", "head") + &t("one"))))
+        + &section_break_page("two")
+        + &format!(
+            "<hp:p paraPrIDRef=\"0\" styleIDRef=\"0\" pageBreak=\"1\">{}</hp:p>",
+            run(0, &(hide.to_string() + &t("three")))
         );
-        assert_eq!(markdown(&p(&run(0, &(t("body") + &ctrl)))), "body\n");
-    }
+    let md = markdown(&body);
+    let pages: Vec<&str> = md.split("<!-- page ").skip(1).collect();
+    assert!(pages[1].contains("head"), "{md}");
+    assert!(!pages[2].contains("head"), "{md}");
 }
 
 #[test]
@@ -555,6 +603,13 @@ fn a_dutmal_inside_a_control_wrapper_is_read_too() {
         "<hp:ctrl><hp:dutmal><hp:mainText>a</hp:mainText><hp:subText>b</hp:subText></hp:dutmal></hp:ctrl>",
     ));
     assert_eq!(markdown(&body), "<ruby>a<rt>b</rt></ruby>\n");
+}
+
+fn section_break_page(words: &str) -> String {
+    format!(
+        "<hp:p paraPrIDRef=\"0\" styleIDRef=\"0\" pageBreak=\"1\">{}</hp:p>",
+        run(0, &t(words))
+    )
 }
 
 #[test]

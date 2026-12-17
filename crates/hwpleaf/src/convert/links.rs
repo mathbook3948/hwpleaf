@@ -140,6 +140,7 @@ fn collect(paragraphs: &[source::Paragraph], index: &mut Index, budget: &mut Bud
                 Control::Note { paragraphs, .. } => collect(paragraphs, index, budget),
                 Control::Equation { caption, .. } => collect(&caption.paragraphs, index, budget),
                 Control::HeaderFooter { .. }
+                | Control::HidePage { .. }
                 | Control::FieldEnd
                 | Control::AutoNumber { .. }
                 | Control::Ruby { .. }

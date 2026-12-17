@@ -5,6 +5,37 @@ pub(crate) struct Document {
     pub(crate) blocks: Vec<Block>,
     /// The footnotes and endnotes that the body refers to, in the order of their first reference.
     pub(crate) notes: Vec<Note>,
+    /// The headers and footers that [`Block::Running`] refers to.
+    pub(crate) running: Vec<Running>,
+}
+
+/// The content of a header or a footer.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Running {
+    /// Its content.
+    pub(crate) blocks: Vec<Block>,
+    /// Whether it shows the number of the page it is on.
+    pub(crate) numbered: bool,
+}
+
+/// Which of the two a running text is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RunningKind {
+    /// At the top of pages.
+    Header,
+    /// At the bottom of pages.
+    Footer,
+}
+
+/// The pages a running text applies to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pages {
+    /// Every page.
+    Both,
+    /// Even pages.
+    Even,
+    /// Odd pages.
+    Odd,
 }
 
 /// A block of the body, a table cell, or a note.
@@ -17,6 +48,23 @@ pub(crate) enum Block {
     /// The start of a new page, where the file records one. It starts a page only when the page
     /// before it has content.
     PageBreak,
+    /// From the page that holds it on, the header or footer at this index of
+    /// [`Document::running`] shows on the pages it applies to.
+    Running {
+        /// Header or footer.
+        kind: RunningKind,
+        /// The pages it applies to.
+        pages: Pages,
+        /// Its index in [`Document::running`].
+        index: usize,
+    },
+    /// The header, the footer, or both are hidden on the page that holds this.
+    Hide {
+        /// Whether the header is hidden.
+        header: bool,
+        /// Whether the footer is hidden.
+        footer: bool,
+    },
 }
 
 /// A paragraph and the role its shape gives it.
@@ -123,6 +171,8 @@ pub(crate) enum Inline {
         /// Whether it stands on its own lines, which it may only when it is all its paragraph holds.
         display: bool,
     },
+    /// The number of the page that shows it, in a header or footer.
+    PageNumber,
     /// A picture, by its alternative text.
     Image {
         /// The alternative text, or empty.

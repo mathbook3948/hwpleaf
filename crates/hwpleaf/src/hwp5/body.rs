@@ -15,6 +15,7 @@ use crate::source::FieldKind;
 use crate::source::HeaderFooterKind;
 use crate::source::Inline;
 use crate::source::NoteKind;
+use crate::source::PageSet;
 use crate::source::Paragraph;
 use crate::source::Section;
 use crate::source::Shape;
@@ -46,6 +47,7 @@ const AUTO_NUMBER: u32 = id(b"atno");
 const RUBY: u32 = id(b"tdut");
 const OVERLAP: u32 = id(b"tcps");
 const HIDDEN_COMMENT: u32 = id(b"tcmt");
+const PAGE_HIDING: u32 = id(b"pghd");
 const PICTURE: u32 = id(b"$pic");
 const CONTAINER: u32 = id(b"$con");
 const HYPERLINK: u32 = id(b"%hlk");
@@ -340,10 +342,23 @@ impl<'a> Reader<'_, 'a> {
                 } else {
                     HeaderFooterKind::Footer
                 };
+                let pages = match fields.u32() & 3 {
+                    1 => PageSet::Even,
+                    2 => PageSet::Odd,
+                    _ => PageSet::Both,
+                };
                 let paragraphs = self.first_list(record, depth);
                 Some(Control::HeaderFooter {
                     kind: which,
+                    pages,
                     paragraphs,
+                })
+            }
+            PAGE_HIDING => {
+                let flags = fields.u32();
+                Some(Control::HidePage {
+                    header: flags & 1 != 0,
+                    footer: flags & 2 != 0,
                 })
             }
             HIDDEN_COMMENT => Some(Control::Hidden {
