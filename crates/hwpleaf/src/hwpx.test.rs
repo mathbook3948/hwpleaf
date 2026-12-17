@@ -15,6 +15,8 @@ use crate::hwpx::fixture::t;
 use crate::hwpx::fixture::table;
 use crate::hwpx::fixture::text;
 use crate::hwpx::fixture::zip;
+use crate::source::Control;
+use crate::source::Inline;
 
 fn read_document(bytes: &[u8]) -> Document {
     read(bytes, &Limits::default(), &mut Budget::unlimited()).unwrap()
@@ -502,4 +504,54 @@ fn a_nested_control_past_the_depth_limit_is_dropped() {
     let md = crate::to_markdown_with(&bytes, &crate::Options::default().limits(limits)).unwrap();
     assert!(!md.contains("deep"));
     assert!(crate::to_markdown(&bytes).unwrap().contains("deep"));
+}
+
+#[test]
+fn a_dutmal_is_ruby_text_with_its_main_and_sub_text() {
+    let dutmal = "<hp:dutmal posType=\"TOP\"><hp:mainText>\u{6F22}\u{5B57}</hp:mainText><hp:subText>kanji</hp:subText></hp:dutmal>";
+    let body = p(&run(0, &(t("a ") + dutmal + &t(" b"))));
+    assert_eq!(
+        markdown(&body),
+        "a <ruby>\u{6F22}\u{5B57}<rt>kanji</rt></ruby> b\n"
+    );
+    let document = read_document(&one(&body));
+    let Inline::Control(control) = &document.sections[0].paragraphs[0].content[1] else {
+        panic!("no control");
+    };
+    assert_eq!(
+        **control,
+        Control::Ruby {
+            base: "\u{6F22}\u{5B57}".to_string(),
+            reading: "kanji".to_string(),
+        }
+    );
+}
+
+#[test]
+fn a_dutmal_with_one_side_is_plain_text() {
+    let only_main = "<hp:dutmal><hp:mainText>base</hp:mainText></hp:dutmal>";
+    let only_sub = "<hp:dutmal><hp:subText>guide</hp:subText></hp:dutmal>";
+    let body = p(&run(0, only_main)) + &p(&run(0, only_sub));
+    assert_eq!(markdown(&body), "base\n\nguide\n");
+}
+
+#[test]
+fn a_compose_is_its_characters_in_plain_text() {
+    let compose = "<hp:compose circleType=\"CHAR\" composeType=\"OVERLAP\" charPrCnt=\"1\" composeText=\"AB\"><hp:charPr prIDRef=\"0\"/></hp:compose>";
+    let body = p(&run(0, &(t("x ") + compose + &t(" y"))));
+    assert_eq!(markdown(&body), "x AB y\n");
+    let document = read_document(&one(&body));
+    let Inline::Control(control) = &document.sections[0].paragraphs[0].content[1] else {
+        panic!("no control");
+    };
+    assert_eq!(**control, Control::Overlap("AB".to_string()));
+}
+
+#[test]
+fn a_dutmal_inside_a_control_wrapper_is_read_too() {
+    let body = p(&run(
+        0,
+        "<hp:ctrl><hp:dutmal><hp:mainText>a</hp:mainText><hp:subText>b</hp:subText></hp:dutmal></hp:ctrl>",
+    ));
+    assert_eq!(markdown(&body), "<ruby>a<rt>b</rt></ruby>\n");
 }
