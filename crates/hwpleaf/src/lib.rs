@@ -7,6 +7,11 @@
 
 #![warn(missing_docs)]
 
+#[allow(
+    dead_code,
+    reason = "the document reader will call the equation converter once it exists"
+)]
+mod equation;
 mod error;
 
 pub use error::Error;
