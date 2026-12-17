@@ -16,7 +16,11 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - One conversion turns the source model into the Markdown model, so headings, lists, emphasis, tables, notes, and links are decided once for both formats.
 - The Markdown model and renderer are those of docxleaf, written again for hwpleaf, so the two crates write the same Markdown for the same structure.
 - An HWP file is recognized by the compound file signature and an HWPX file by the ZIP signature, and the format reader is chosen from that alone.
-- An HWP 5.0 file's streams are read through a compound file reader, and its records through one record reader that bounds every size by the bytes left.
+- An HWP 5.0 file's streams are read through a compound file reader, and its records through one cursor over the stream bytes that bounds every size by the bytes left.
+- A record's children are the records after it with a greater level, and the cursor reads them in one pass with no index of the records.
+- Every node that the reader, the conversion, and the Markdown writer build is charged to one memory budget, `Limits::max_memory_bytes`, at its size when it is made.
+- A document that passes the memory budget or the record limit fails with `ErrorKind::LimitExceeded` and no text.
+- A character shape refers to its font name by index, and a style's outline level is read once per style.
 - A distribution document's body streams are decrypted with the key its own distribution record carries, and then read like any other body stream.
 - A password-protected document and an HWP 3.x file fail with `ErrorKind::Unsupported`.
 - An outline paragraph at level L is a Markdown heading of level L plus 1, capped at 6, and a style named for an outline level N gives level N without a label.

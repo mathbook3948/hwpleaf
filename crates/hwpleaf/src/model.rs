@@ -7,13 +7,6 @@ pub(crate) struct Document {
     pub(crate) notes: Vec<Note>,
 }
 
-impl Document {
-    /// Renders the document as CommonMark with GitHub tables and footnotes.
-    pub(crate) fn to_markdown(&self) -> String {
-        crate::markdown::render(self)
-    }
-}
-
 /// A block of the body, a table cell, or a note.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Block {

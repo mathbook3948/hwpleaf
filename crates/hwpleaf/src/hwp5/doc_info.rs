@@ -1,6 +1,6 @@
-use crate::error::Error;
+use crate::budget::Budget;
+use crate::hwp5::records::Cursor;
 use crate::hwp5::records::Fields;
-use crate::hwp5::records::Records;
 use crate::source::Baseline;
 use crate::source::BinItem;
 use crate::source::Bullet;
@@ -27,47 +27,76 @@ const NUMBERING_LEVELS: usize = 7;
 const EXTENDED_LEVELS: usize = 3;
 const HEAD_SIZE: usize = 12;
 
-/// Reads the definitions of the DocInfo stream into a document with no sections.
-pub(crate) fn read(records: &Records<'_>) -> Result<Document, Error> {
+/// Reads the definitions of the DocInfo stream into a document with no sections, charging each
+/// one to `budget`.
+pub(crate) fn read(bytes: &[u8], budget: &mut Budget) -> Document {
     let mut document = Document::default();
+    let mut cursor = Cursor::new(bytes);
     let mut hangul_fonts = 0usize;
-    let mut faces: Vec<String> = Vec::new();
-    let mut face_ids: Vec<usize> = Vec::new();
-    for index in 0..records.len() {
-        let Some(record) = records.get(index) else {
-            continue;
-        };
+    while let Some(record) = cursor.take(budget) {
         let mut fields = Fields::new(record.data);
         match record.tag {
             ID_MAPPINGS => {
                 fields.skip(4 * HANGUL_FONT_COUNT);
                 hangul_fonts = usize::try_from(fields.u32()).unwrap_or(0);
             }
-            BIN_DATA => document.bin_items.push(bin_item(&mut fields)),
+            BIN_DATA => {
+                let item = bin_item(&mut fields);
+                let heap = match &item {
+                    BinItem::Link { path } => path.len(),
+                    BinItem::Embedding { extension, .. } => extension.len(),
+                    BinItem::Storage { .. } => 0,
+                };
+                if budget.node::<BinItem>(heap) {
+                    document.bin_items.push(item);
+                }
+            }
             FACE_NAME => {
                 fields.skip(1);
-                faces.push(fields.counted_utf16());
+                let name = fields.counted_utf16();
+                if budget.node::<String>(name.len()) {
+                    document.faces.push(name);
+                }
             }
             CHAR_SHAPE => {
-                let (shape, face) = char_shape(&mut fields);
-                document.char_shapes.push(shape);
-                face_ids.push(face);
+                if budget.node::<CharShape>(0) {
+                    document
+                        .char_shapes
+                        .push(char_shape(&mut fields, hangul_fonts));
+                }
             }
-            NUMBERING => document.numberings.push(numbering(&mut fields)),
-            BULLET => document.bullets.push(bullet(&mut fields)),
-            PARA_SHAPE => document.para_shapes.push(para_shape(&mut fields)),
-            STYLE => document.styles.push(style(&mut fields)),
+            NUMBERING => {
+                let numbering = numbering(&mut fields);
+                let heap: usize = numbering
+                    .levels
+                    .iter()
+                    .map(|level| size_of::<NumberLevel>() + level.format.len())
+                    .sum();
+                if budget.node::<Numbering>(heap) {
+                    document.numberings.push(numbering);
+                }
+            }
+            BULLET => {
+                if budget.node::<Bullet>(0) {
+                    document.bullets.push(bullet(&mut fields));
+                }
+            }
+            PARA_SHAPE => {
+                if budget.node::<ParaShape>(0) {
+                    document.para_shapes.push(para_shape(&mut fields));
+                }
+            }
+            STYLE => {
+                let style = style(&mut fields);
+                if budget.node::<Style>(style.name.len() + style.english_name.len()) {
+                    document.styles.push(style);
+                }
+            }
             _ => {}
         }
     }
-    for (shape, face) in document.char_shapes.iter_mut().zip(face_ids) {
-        if face < hangul_fonts.min(faces.len())
-            && let Some(name) = faces.get(face)
-        {
-            shape.face = name.clone();
-        }
-    }
-    Ok(document)
+    document.faces.truncate(hangul_fonts);
+    document
 }
 
 fn bin_item(fields: &mut Fields<'_>) -> BinItem {
@@ -88,7 +117,7 @@ fn bin_item(fields: &mut Fields<'_>) -> BinItem {
     }
 }
 
-fn char_shape(fields: &mut Fields<'_>) -> (CharShape, usize) {
+fn char_shape(fields: &mut Fields<'_>, hangul_fonts: usize) -> CharShape {
     let face = usize::from(fields.u16());
     fields.seek(46);
     let attributes = fields.u32();
@@ -99,15 +128,14 @@ fn char_shape(fields: &mut Fields<'_>) -> (CharShape, usize) {
     } else {
         Baseline::Normal
     };
-    let shape = CharShape {
+    CharShape {
         italic: attributes & 1 != 0,
         bold: attributes & 2 != 0,
         underline: (attributes >> 2) & 3 == 1,
         strike: (attributes >> 18) & 7 != 0,
         vertical,
-        face: String::new(),
-    };
-    (shape, face)
+        face: (face < hangul_fonts).then_some(face),
+    }
 }
 
 fn para_shape(fields: &mut Fields<'_>) -> ParaShape {

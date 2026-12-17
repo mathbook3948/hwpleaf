@@ -27,8 +27,8 @@ fn an_uncompressed_and_a_compressed_document_read_the_same() {
     let plain = hwp_with(0, &info(), &[body("hello")]);
     let packed = hwp_with(1, &info(), &[body("hello")]);
     let limits = Limits::default();
-    let one = read(&plain, &limits).unwrap();
-    let two = read(&packed, &limits).unwrap();
+    let one = read(&plain, &limits, &mut Budget::unlimited()).unwrap();
+    let two = read(&packed, &limits, &mut Budget::unlimited()).unwrap();
     assert_eq!(one, two);
     assert_eq!(first_text(&one), "hello");
 }
@@ -36,14 +36,14 @@ fn an_uncompressed_and_a_compressed_document_read_the_same() {
 #[test]
 fn sections_are_read_in_order_until_one_is_missing() {
     let file = hwp_with(0, &info(), &[body("a"), body("b"), body("c")]);
-    let document = read(&file, &Limits::default()).unwrap();
+    let document = read(&file, &Limits::default(), &mut Budget::unlimited()).unwrap();
     assert_eq!(document.sections.len(), 3);
 }
 
 #[test]
 fn a_compound_file_without_a_file_header_is_not_hwp() {
     let file = compound_streams(&[("WordDocument", b"data")]);
-    let error = read(&file, &Limits::default()).unwrap_err();
+    let error = read(&file, &Limits::default(), &mut Budget::unlimited()).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::NotHwp);
 }
 
@@ -52,7 +52,7 @@ fn a_file_header_with_another_signature_is_not_hwp() {
     let mut header = file_header(0);
     header[0] = b'X';
     let file = compound_streams(&[("FileHeader", &header)]);
-    let error = read(&file, &Limits::default()).unwrap_err();
+    let error = read(&file, &Limits::default(), &mut Budget::unlimited()).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::NotHwp);
 }
 
@@ -60,7 +60,7 @@ fn a_file_header_with_another_signature_is_not_hwp() {
 fn a_password_a_distribution_flag_and_drm_are_unsupported() {
     for attributes in [1 << 1, 1 << 2, 1 << 4, (1 << 2) | 1] {
         let file = hwp_with(attributes, &info(), &[body("x")]);
-        let error = read(&file, &Limits::default()).unwrap_err();
+        let error = read(&file, &Limits::default(), &mut Budget::unlimited()).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Unsupported, "{attributes}");
     }
 }
@@ -70,13 +70,17 @@ fn a_document_without_doc_info_or_body_is_damaged() {
     let header = file_header(0);
     let no_info = compound_streams(&[("FileHeader", &header)]);
     assert_eq!(
-        read(&no_info, &Limits::default()).unwrap_err().kind(),
+        read(&no_info, &Limits::default(), &mut Budget::unlimited())
+            .unwrap_err()
+            .kind(),
         ErrorKind::Damaged
     );
     let info = info();
     let no_body = compound_streams(&[("FileHeader", &header), ("DocInfo", &info)]);
     assert_eq!(
-        read(&no_body, &Limits::default()).unwrap_err().kind(),
+        read(&no_body, &Limits::default(), &mut Budget::unlimited())
+            .unwrap_err()
+            .kind(),
         ErrorKind::Damaged
     );
 }
@@ -84,7 +88,7 @@ fn a_document_without_doc_info_or_body_is_damaged() {
 #[test]
 fn a_cut_compound_file_is_damaged() {
     let file = hwp_with(0, &info(), &[body("hello")]);
-    let error = read(&file[..300], &Limits::default()).unwrap_err();
+    let error = read(&file[..300], &Limits::default(), &mut Budget::unlimited()).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Damaged);
 }
 
@@ -93,7 +97,7 @@ fn a_section_cut_in_the_middle_gives_the_paragraphs_before_the_cut() {
     let mut text = paragraphs(0, &[Para::new().text("kept"), Para::new().text("lost")]);
     text.truncate(text.len() - 10);
     let file = hwp_with(0, &info(), &[text]);
-    let document = read(&file, &Limits::default()).unwrap();
+    let document = read(&file, &Limits::default(), &mut Budget::unlimited()).unwrap();
     assert_eq!(first_text(&document), "kept");
 }
 
@@ -112,7 +116,7 @@ fn a_compressed_section_with_a_damaged_tail_gives_what_inflated() {
         ("DocInfo", &info),
         ("BodyText/Section0", &packed),
     ]);
-    let document = read(&file, &Limits::default()).unwrap();
+    let document = read(&file, &Limits::default(), &mut Budget::unlimited()).unwrap();
     assert!(!document.sections[0].paragraphs.is_empty());
     assert_eq!(first_text(&document), "line 0");
 }
@@ -125,7 +129,9 @@ fn a_stream_larger_than_the_limit_fails_with_the_limit_error() {
         ..Limits::default()
     };
     assert_eq!(
-        read(&file, &limits).unwrap_err().kind(),
+        read(&file, &limits, &mut Budget::new(&limits))
+            .unwrap_err()
+            .kind(),
         ErrorKind::LimitExceeded
     );
 }
@@ -138,7 +144,9 @@ fn a_stream_that_inflates_past_the_limit_fails_before_it_grows() {
         ..Limits::default()
     };
     assert_eq!(
-        read(&file, &limits).unwrap_err().kind(),
+        read(&file, &limits, &mut Budget::new(&limits))
+            .unwrap_err()
+            .kind(),
         ErrorKind::LimitExceeded
     );
 }
@@ -155,7 +163,9 @@ fn streams_together_past_the_total_limit_fail() {
         ..Limits::default()
     };
     assert_eq!(
-        read(&file, &limits).unwrap_err().kind(),
+        read(&file, &limits, &mut Budget::new(&limits))
+            .unwrap_err()
+            .kind(),
         ErrorKind::LimitExceeded
     );
 }
@@ -169,7 +179,9 @@ fn more_records_than_the_limit_fail() {
         ..Limits::default()
     };
     assert_eq!(
-        read(&file, &limits).unwrap_err().kind(),
+        read(&file, &limits, &mut Budget::new(&limits))
+            .unwrap_err()
+            .kind(),
         ErrorKind::LimitExceeded
     );
 }

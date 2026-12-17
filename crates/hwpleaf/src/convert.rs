@@ -5,6 +5,8 @@ mod tables;
 use std::collections::HashMap;
 use std::collections::HashSet;
 
+use crate::budget::Budget;
+use crate::error::Error;
 use crate::model;
 use crate::model::Block;
 use crate::model::Inline;
@@ -23,12 +25,20 @@ use crate::source::Numbering;
 
 const MAX_HEADING_LEVEL: u8 = 6;
 
-/// Turns the source model of a document into its Markdown model.
-pub(crate) fn convert(document: &source::Document) -> model::Document {
+/// Turns the source model of a document into its Markdown model, charging every node it builds
+/// to `budget`.
+pub(crate) fn convert(
+    document: &source::Document,
+    budget: &mut Budget,
+) -> Result<model::Document, Error> {
+    let anchors = link_targets(document, budget);
+    let style_levels = style_levels(document, budget);
     let mut converter = Converter {
         source: document,
+        budget,
         notes: Vec::new(),
-        anchors: link_targets(document),
+        anchors,
+        style_levels,
         counters: HashMap::new(),
         outline: None,
         in_note: false,
@@ -37,14 +47,13 @@ pub(crate) fn convert(document: &source::Document) -> model::Document {
     for (index, section) in document.sections.iter().enumerate() {
         converter.outline = section.outline_numbering;
         if index > 0 {
-            blocks.push(Block::PageBreak);
+            converter.block(&mut blocks, Block::PageBreak);
         }
         converter.paragraphs(&section.paragraphs, true, &mut blocks);
     }
-    model::Document {
-        blocks,
-        notes: converter.notes,
-    }
+    let notes = converter.notes;
+    budget.check()?;
+    Ok(model::Document { blocks, notes })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -61,8 +70,10 @@ struct Counter {
 
 struct Converter<'s> {
     source: &'s source::Document,
+    budget: &'s mut Budget,
     notes: Vec<model::Note>,
     anchors: HashSet<String>,
+    style_levels: Vec<Option<usize>>,
     counters: HashMap<CounterKey, Counter>,
     outline: Option<usize>,
     in_note: bool,
@@ -80,8 +91,73 @@ struct Frame {
 }
 
 impl Converter<'_> {
+    fn block(&mut self, out: &mut Vec<Block>, block: Block) {
+        let heap = match &block {
+            Block::Paragraph(paragraph) => match &paragraph.role {
+                Role::Heading {
+                    label: Some(label), ..
+                } => label.capacity(),
+                Role::ListItem {
+                    marker: Marker::Label(label),
+                    ..
+                } => label.capacity(),
+                Role::Body | Role::Heading { .. } | Role::ListItem { .. } => 0,
+            },
+            Block::Table(_) | Block::PageBreak => 0,
+        };
+        if self.budget.node::<Block>(heap) {
+            out.push(block);
+        }
+    }
+
+    fn put(&mut self, frames: &mut [Frame], inline: Inline) {
+        let heap = match &inline {
+            Inline::Text { text, .. } => text.capacity(),
+            Inline::Link { target, .. } => target.capacity(),
+            Inline::Anchor(name) => name.capacity(),
+            Inline::Math(latex) => latex.capacity(),
+            Inline::Image { alt, target } => alt
+                .capacity()
+                .saturating_add(target.as_ref().map_or(0, String::capacity)),
+            Inline::LineBreak | Inline::NoteRef(_) => 0,
+        };
+        if self.budget.node::<Inline>(heap) {
+            push(frames, inline);
+        }
+    }
+
+    fn close(&mut self, frames: &mut Vec<Frame>, links: &mut usize) {
+        if frames.len() < 2 {
+            return;
+        }
+        let Some(frame) = frames.pop() else {
+            return;
+        };
+        match frame.target {
+            Some(target) if !frame.inlines.is_empty() => {
+                *links = links.saturating_sub(1);
+                self.put(
+                    frames,
+                    Inline::Link {
+                        target,
+                        inlines: frame.inlines,
+                    },
+                );
+            }
+            Some(_) => *links = links.saturating_sub(1),
+            None => {
+                for inline in frame.inlines {
+                    push(frames, inline);
+                }
+            }
+        }
+    }
+
     fn paragraphs(&mut self, paragraphs: &[source::Paragraph], top: bool, out: &mut Vec<Block>) {
         for paragraph in paragraphs {
+            if !self.budget.alive() {
+                break;
+            }
             crate::work::add(1);
             self.paragraph(paragraph, top, out);
         }
@@ -94,14 +170,14 @@ impl Converter<'_> {
                 || paragraph.page_break
                 || shape.is_some_and(|s| s.page_break_before))
         {
-            out.push(Block::PageBreak);
+            self.block(out, Block::PageBreak);
         }
         let role = self.role(paragraph);
         let mut around = Around::default();
         let inlines = self.inlines(&paragraph.content, &mut around);
         out.append(&mut around.before);
         if !inlines.is_empty() {
-            out.push(Block::Paragraph(model::Paragraph { role, inlines }));
+            self.block(out, Block::Paragraph(model::Paragraph { role, inlines }));
         }
         out.append(&mut around.after);
     }
@@ -149,9 +225,7 @@ impl Converter<'_> {
     }
 
     fn style_role(&self, paragraph: &source::Paragraph) -> Role {
-        let level = self.source.styles.get(paragraph.style).and_then(|style| {
-            outline_level(&style.name).or_else(|| outline_level(&style.english_name))
-        });
+        let level = self.style_levels.get(paragraph.style).copied().flatten();
         match level {
             Some(level) => Role::Heading {
                 level: heading_level(level),
@@ -221,16 +295,17 @@ impl Converter<'_> {
     }
 
     fn inlines(&mut self, content: &[source::Inline], around: &mut Around) -> Vec<Inline> {
+        let mut links = 0usize;
         let mut frames = vec![Frame {
             target: None,
             inlines: Vec::new(),
         }];
         for inline in content {
-            let in_link = frames.iter().any(|frame| frame.target.is_some());
+            let in_link = links > 0;
             match inline {
                 source::Inline::Text { text, char_shape } => {
                     let style = self.style_of(*char_shape, in_link);
-                    push(
+                    self.put(
                         &mut frames,
                         Inline::Text {
                             text: text.clone(),
@@ -238,8 +313,8 @@ impl Converter<'_> {
                         },
                     );
                 }
-                source::Inline::LineBreak => push(&mut frames, Inline::LineBreak),
-                source::Inline::Tab => push(
+                source::Inline::LineBreak => self.put(&mut frames, Inline::LineBreak),
+                source::Inline::Tab => self.put(
                     &mut frames,
                     Inline::Text {
                         text: "\t".to_string(),
@@ -256,23 +331,29 @@ impl Converter<'_> {
                             | FieldKind::ClickHere
                             | FieldKind::Other(_) => None,
                         };
-                        frames.push(Frame {
-                            target,
-                            inlines: Vec::new(),
-                        });
+                        let heap = target.as_ref().map_or(0, String::capacity);
+                        if self.budget.node::<Frame>(heap) {
+                            if target.is_some() {
+                                links = links.saturating_add(1);
+                            }
+                            frames.push(Frame {
+                                target,
+                                inlines: Vec::new(),
+                            });
+                        }
                     }
-                    Control::FieldEnd => close(&mut frames),
+                    Control::FieldEnd => self.close(&mut frames, &mut links),
                     other => {
                         let produced = self.control(other, around);
                         for inline in produced {
-                            push(&mut frames, inline);
+                            self.put(&mut frames, inline);
                         }
                     }
                 },
             }
         }
         while frames.len() > 1 {
-            close(&mut frames);
+            self.close(&mut frames, &mut links);
         }
         frames.pop().map(|frame| frame.inlines).unwrap_or_default()
     }
@@ -306,6 +387,9 @@ impl Converter<'_> {
             }
             Control::Note { paragraphs, .. } => {
                 let index = self.notes.len();
+                if !self.budget.node::<model::Note>(0) {
+                    return Vec::new();
+                }
                 self.notes.push(model::Note { blocks: Vec::new() });
                 let outer = std::mem::replace(&mut self.in_note, true);
                 let mut blocks = Vec::new();
@@ -350,29 +434,6 @@ fn push(frames: &mut [Frame], inline: Inline) {
     }
 }
 
-fn close(frames: &mut Vec<Frame>) {
-    if frames.len() < 2 {
-        return;
-    }
-    let Some(frame) = frames.pop() else {
-        return;
-    };
-    match frame.target {
-        Some(target) if !frame.inlines.is_empty() => push(
-            frames,
-            Inline::Link {
-                target,
-                inlines: frame.inlines,
-            },
-        ),
-        _ => {
-            for inline in frame.inlines {
-                push(frames, inline);
-            }
-        }
-    }
-}
-
 fn heading_level(level: usize) -> u8 {
     u8::try_from(level.clamp(1, usize::from(MAX_HEADING_LEVEL))).unwrap_or(MAX_HEADING_LEVEL)
 }
@@ -398,15 +459,34 @@ fn outline_level(name: &str) -> Option<usize> {
     (1..=10).contains(&level).then_some(level)
 }
 
-fn link_targets(document: &source::Document) -> HashSet<String> {
+fn style_levels(document: &source::Document, budget: &mut Budget) -> Vec<Option<usize>> {
+    let count = document.styles.len();
+    if !budget.bytes(count.saturating_mul(size_of::<Option<usize>>())) {
+        return Vec::new();
+    }
+    document
+        .styles
+        .iter()
+        .map(|style| {
+            crate::work::add(style.name.len().saturating_add(style.english_name.len()));
+            outline_level(&style.name).or_else(|| outline_level(&style.english_name))
+        })
+        .collect()
+}
+
+fn link_targets(document: &source::Document, budget: &mut Budget) -> HashSet<String> {
     let mut targets = HashSet::new();
     for section in &document.sections {
-        collect_targets(&section.paragraphs, &mut targets);
+        collect_targets(&section.paragraphs, &mut targets, budget);
     }
     targets
 }
 
-fn collect_targets(paragraphs: &[source::Paragraph], targets: &mut HashSet<String>) {
+fn collect_targets(
+    paragraphs: &[source::Paragraph],
+    targets: &mut HashSet<String>,
+    budget: &mut Budget,
+) {
     for paragraph in paragraphs {
         for inline in &paragraph.content {
             let source::Inline::Control(control) = inline else {
@@ -416,31 +496,38 @@ fn collect_targets(paragraphs: &[source::Paragraph], targets: &mut HashSet<Strin
                 Control::FieldBegin(field) => {
                     if let FieldKind::Hyperlink { target } = &field.kind
                         && target.starts_with('#')
+                        && budget.node::<String>(target.capacity())
                     {
                         targets.insert(target.clone());
                     }
                 }
                 Control::Table(table) => {
                     for cell in &table.cells {
-                        collect_targets(&cell.paragraphs, targets);
+                        collect_targets(&cell.paragraphs, targets, budget);
                     }
-                    collect_targets(&table.caption.paragraphs, targets);
+                    collect_targets(&table.caption.paragraphs, targets, budget);
                 }
-                Control::Shape(shape) => collect_shape_targets(shape, targets),
-                Control::Note { paragraphs, .. } => collect_targets(paragraphs, targets),
-                Control::Equation { caption, .. } => collect_targets(&caption.paragraphs, targets),
+                Control::Shape(shape) => collect_shape_targets(shape, targets, budget),
+                Control::Note { paragraphs, .. } => collect_targets(paragraphs, targets, budget),
+                Control::Equation { caption, .. } => {
+                    collect_targets(&caption.paragraphs, targets, budget);
+                }
                 _ => {}
             }
         }
     }
 }
 
-fn collect_shape_targets(shape: &source::Shape, targets: &mut HashSet<String>) {
-    collect_targets(&shape.paragraphs, targets);
-    collect_targets(&shape.caption.paragraphs, targets);
+fn collect_shape_targets(
+    shape: &source::Shape,
+    targets: &mut HashSet<String>,
+    budget: &mut Budget,
+) {
+    collect_targets(&shape.paragraphs, targets, budget);
+    collect_targets(&shape.caption.paragraphs, targets, budget);
     if let source::ShapeKind::Group(children) = &shape.kind {
         for child in children {
-            collect_shape_targets(child, targets);
+            collect_shape_targets(child, targets, budget);
         }
     }
 }

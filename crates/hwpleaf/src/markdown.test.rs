@@ -25,10 +25,14 @@ fn body(inlines: Vec<Inline>) -> Block {
 }
 
 fn render_blocks(blocks: Vec<Block>) -> String {
-    render(&Document {
-        blocks,
-        notes: Vec::new(),
-    })
+    render(
+        &Document {
+            blocks,
+            notes: Vec::new(),
+        },
+        &mut Budget::unlimited(),
+    )
+    .unwrap()
 }
 
 fn cell(blocks: Vec<Block>, columns: u32, rows: u32) -> Cell {
@@ -370,5 +374,8 @@ fn notes_are_defined_after_the_body_and_indent_their_further_paragraphs() {
             blocks: vec![body(vec![text("first")]), body(vec![text("second")])],
         }],
     };
-    assert_eq!(render(&document), "x[^1]\n\n[^1]: first\n\n    second\n");
+    assert_eq!(
+        render(&document, &mut Budget::unlimited()).unwrap(),
+        "x[^1]\n\n[^1]: first\n\n    second\n"
+    );
 }

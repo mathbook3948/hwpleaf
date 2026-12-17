@@ -16,6 +16,7 @@
 
 #![warn(missing_docs)]
 
+mod budget;
 mod cfb;
 mod convert;
 mod equation;
@@ -29,6 +30,8 @@ mod model;
 mod options;
 mod source;
 mod work;
+
+use budget::Budget;
 
 pub use error::Error;
 pub use error::ErrorKind;
@@ -47,8 +50,11 @@ pub fn to_markdown(bytes: &[u8]) -> Result<String, Error> {
 /// [`ErrorKind::LimitExceeded`] once it passes their [`Limits`].
 pub fn to_markdown_with(bytes: &[u8], options: &Options) -> Result<String, Error> {
     if cfb::is_compound(bytes) {
-        let source = hwp5::read(bytes, &options.limits)?;
-        return Ok(convert::convert(&source).to_markdown());
+        let mut budget = Budget::new(&options.limits);
+        let source = hwp5::read(bytes, &options.limits, &mut budget)?;
+        let document = convert::convert(&source, &mut budget)?;
+        drop(source);
+        return markdown::render(&document, &mut budget);
     }
     if bytes.starts_with(HWP_3) {
         return Err(Error::new(

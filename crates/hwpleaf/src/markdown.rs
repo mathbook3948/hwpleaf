@@ -1,6 +1,8 @@
 use std::borrow::Cow;
 use std::mem;
 
+use crate::budget::Budget;
+use crate::error::Error;
 use crate::model::Block;
 use crate::model::Cell;
 use crate::model::Document;
@@ -26,6 +28,7 @@ const MAX_GRID_COLUMNS: usize = 1024;
 const MAX_COLUMNS: usize = 64;
 const MAX_LABEL_CHARS: usize = 64;
 const NOTE_INDENT: &str = "    ";
+const COPIES: usize = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
@@ -117,9 +120,9 @@ fn longest_backtick_run(text: &str) -> usize {
     longest
 }
 
-pub(crate) fn render(document: &Document) -> String {
+pub(crate) fn render(document: &Document, budget: &mut Budget) -> Result<String, Error> {
     let mut lists = Layout::default();
-    let pages = body_pages(document, &mut lists);
+    let pages = body_pages(document, &mut lists, budget);
     let mut out = Blocks::default();
     let shown = pages.iter().filter(|page| !page.is_empty()).count();
     let mut number = 0usize;
@@ -131,7 +134,7 @@ pub(crate) fn render(document: &Document) -> String {
         out.push(page, Kind::Other);
     }
     let mut result = out.take();
-    let definitions = render_definitions(document);
+    let definitions = render_definitions(document, budget);
     if !definitions.is_empty() {
         if !result.is_empty() {
             result.push_str("\n\n");
@@ -141,10 +144,11 @@ pub(crate) fn render(document: &Document) -> String {
     if !result.is_empty() {
         result.push('\n');
     }
-    result
+    budget.check()?;
+    Ok(result)
 }
 
-fn body_pages(document: &Document, lists: &mut Layout) -> Vec<String> {
+fn body_pages(document: &Document, lists: &mut Layout, budget: &mut Budget) -> Vec<String> {
     let mut pages = Vec::new();
     let mut current = Blocks::default();
     let mut has_content = false;
@@ -157,7 +161,10 @@ fn body_pages(document: &Document, lists: &mut Layout) -> Vec<String> {
             }
             continue;
         }
-        let Some((text, kind)) = render_block(block, lists) else {
+        let Some((text, kind)) = render_block(block, lists, budget) else {
+            if !budget.alive() {
+                break;
+            }
             continue;
         };
         current.push(&text, kind);
@@ -167,15 +174,20 @@ fn body_pages(document: &Document, lists: &mut Layout) -> Vec<String> {
     pages
 }
 
-fn render_block(block: &Block, lists: &mut Layout) -> Option<(String, Kind)> {
+fn render_block(block: &Block, lists: &mut Layout, budget: &mut Budget) -> Option<(String, Kind)> {
     let rendered = match block {
         Block::Paragraph(paragraph) => render_paragraph(paragraph, lists),
         Block::Table(table) => {
-            let text = render_table(table);
+            let text = render_table(table, budget);
             (!text.is_empty()).then_some((text, Kind::Other))
         }
         Block::PageBreak => None,
     };
+    if let Some((text, _)) = &rendered
+        && !budget.bytes(text.len().saturating_mul(COPIES))
+    {
+        return None;
+    }
     if rendered
         .as_ref()
         .is_some_and(|(_, kind)| !matches!(kind, Kind::List | Kind::NestedList))
@@ -297,7 +309,7 @@ struct Content {
     label: bool,
 }
 
-fn placements(table: &Table) -> (Vec<Placement>, Vec<Content>) {
+fn placements(table: &Table, budget: &mut Budget) -> (Vec<Placement>, Vec<Content>) {
     let mut placements = Vec::new();
     let mut contents = Vec::new();
     let mut below: Vec<Option<(usize, usize)>> = Vec::new();
@@ -308,6 +320,9 @@ fn placements(table: &Table) -> (Vec<Placement>, Vec<Content>) {
         for (column, slot) in below.iter_mut().enumerate() {
             let owner = slot.map(|(owner, _)| owner);
             if let Some(content) = owner.filter(|owner| previous != Some(*owner)) {
+                if !budget.node::<Placement>(0) {
+                    return (placements, contents);
+                }
                 placements.push(Placement {
                     row,
                     column,
@@ -335,6 +350,11 @@ fn placements(table: &Table) -> (Vec<Placement>, Vec<Content>) {
             }
             let owner = contents.len();
             let text = cell_text(cell);
+            if !budget.node::<Content>(text.len().saturating_mul(COPIES))
+                || !budget.node::<Placement>(0)
+            {
+                return (placements, contents);
+            }
             contents.push(Content {
                 label: is_label(cell, &text),
                 text,
@@ -370,8 +390,8 @@ struct Grid {
 }
 
 impl Grid {
-    fn of(table: &Table) -> Self {
-        let (placements, mut contents) = placements(table);
+    fn of(table: &Table, budget: &mut Budget) -> Self {
+        let (placements, mut contents) = placements(table, budget);
         let mut starts: Vec<usize> = placements
             .iter()
             .filter(|placement| placement.origin)
@@ -398,7 +418,14 @@ impl Grid {
             };
             let index = compact(placement.column);
             if slots.len() <= index {
+                let added = index.saturating_add(1).saturating_sub(slots.len());
+                if !budget.bytes(added.saturating_mul(size_of::<String>())) {
+                    break;
+                }
                 slots.resize(index + 1, String::new());
+            }
+            if !budget.bytes(content.text.len().saturating_add(4)) {
+                break;
             }
             if let Some(slot) = slots.get_mut(index) {
                 if !slot.is_empty() {
@@ -418,8 +445,8 @@ impl Grid {
     }
 }
 
-fn render_table(table: &Table) -> String {
-    let grid = Grid::of(table);
+fn render_table(table: &Table, budget: &mut Budget) -> String {
+    let grid = Grid::of(table, budget);
     if grid.columns == 0 {
         return String::new();
     }
@@ -555,11 +582,17 @@ fn nested_table_html(table: &Table) -> String {
     if has_text { html } else { String::new() }
 }
 
-fn render_definitions(document: &Document) -> String {
+fn render_definitions(document: &Document, budget: &mut Budget) -> String {
     let mut out = String::new();
     let mut previous_spanned_blocks = None;
     for (index, note) in document.notes.iter().enumerate() {
-        let (text, spanned_blocks) = render_note(index, note);
+        if !budget.alive() {
+            break;
+        }
+        let (text, spanned_blocks) = render_note(index, note, budget);
+        if !budget.bytes(text.len()) {
+            break;
+        }
         if let Some(previous) = previous_spanned_blocks {
             out.push_str(if previous { "\n\n" } else { "\n" });
         }
@@ -569,13 +602,13 @@ fn render_definitions(document: &Document) -> String {
     out
 }
 
-fn render_note(index: usize, note: &Note) -> (String, bool) {
+fn render_note(index: usize, note: &Note, budget: &mut Budget) -> (String, bool) {
     let label = format!("[^{}]:", index.saturating_add(1));
     let mut lists = Layout::default();
     let rendered = note
         .blocks
         .iter()
-        .filter_map(|block| render_block(block, &mut lists))
+        .filter_map(|block| render_block(block, &mut lists, budget))
         .collect();
     definition(&label, rendered)
 }

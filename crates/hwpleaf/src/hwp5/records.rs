@@ -1,5 +1,4 @@
-use crate::error::Error;
-use crate::error::ErrorKind;
+use crate::budget::Budget;
 
 const SIZE_ESCAPE: u32 = 0xFFF;
 
@@ -14,120 +13,56 @@ pub(crate) struct Record<'a> {
     pub(crate) data: &'a [u8],
 }
 
-/// The records of one stream, with where each one's descendants end.
-#[derive(Debug, Default)]
-pub(crate) struct Records<'a> {
-    items: Vec<Record<'a>>,
-    ends: Vec<usize>,
+/// A reader of the records of one stream, one after the other.
+///
+/// Records are stored in pre-order, so the children of a record are the records that follow it
+/// with a greater level. Nothing is indexed: a cursor holds only where it is, and reading all
+/// the records of a stream takes memory in no proportion to how many there are.
+#[derive(Clone, Debug)]
+pub(crate) struct Cursor<'a> {
+    bytes: &'a [u8],
+    at: usize,
 }
 
-impl<'a> Records<'a> {
-    /// Reads every record of `bytes`, stopping at the first one that does not fit in the bytes
-    /// left, and counting each against `budget`, the number of records still allowed.
-    pub(crate) fn parse(bytes: &'a [u8], budget: &mut u64) -> Result<Self, Error> {
-        let mut items = Vec::new();
-        let mut at = 0usize;
-        while at < bytes.len() {
-            let Some(header) = word(bytes, at) else {
-                break;
-            };
-            let mut start = at.saturating_add(4);
-            let mut size = usize::try_from(header >> 20).unwrap_or(usize::MAX);
-            if header >> 20 == SIZE_ESCAPE {
-                let Some(long) = word(bytes, start) else {
-                    break;
-                };
-                size = usize::try_from(long).unwrap_or(usize::MAX);
-                start = start.saturating_add(4);
-            }
-            let Some(data) = start
-                .checked_add(size)
-                .and_then(|end| bytes.get(start..end))
-            else {
-                break;
-            };
-            *budget = budget.checked_sub(1).ok_or_else(|| {
-                Error::new(
-                    ErrorKind::LimitExceeded,
-                    "the document holds too many records",
-                )
-            })?;
-            crate::work::add(1);
-            items.push(Record {
-                tag: u16::try_from(header & 0x3FF).unwrap_or(0),
-                level: u16::try_from((header >> 10) & 0x3FF).unwrap_or(0),
-                data,
-            });
-            at = start.saturating_add(size);
+impl<'a> Cursor<'a> {
+    pub(crate) fn new(bytes: &'a [u8]) -> Self {
+        Self { bytes, at: 0 }
+    }
+
+    fn header(&self) -> Option<(Record<'a>, usize)> {
+        let header = word(self.bytes, self.at)?;
+        let mut start = self.at.saturating_add(4);
+        let mut size = usize::try_from(header >> 20).unwrap_or(usize::MAX);
+        if header >> 20 == SIZE_ESCAPE {
+            size = usize::try_from(word(self.bytes, start)?).unwrap_or(usize::MAX);
+            start = start.saturating_add(4);
         }
-        let ends = ends_of(&items);
-        Ok(Self { items, ends })
+        let end = start.checked_add(size)?;
+        let data = self.bytes.get(start..end)?;
+        let record = Record {
+            tag: u16::try_from(header & 0x3FF).unwrap_or(0),
+            level: u16::try_from((header >> 10) & 0x3FF).unwrap_or(0),
+            data,
+        };
+        Some((record, end))
     }
 
-    pub(crate) fn len(&self) -> usize {
-        self.items.len()
+    /// The record the cursor is at, without reading it.
+    pub(crate) fn peek(&self) -> Option<Record<'a>> {
+        self.header().map(|(record, _)| record)
     }
 
-    pub(crate) fn get(&self, index: usize) -> Option<&Record<'a>> {
-        self.items.get(index)
-    }
-
-    /// The index after the record at `index` and all its descendants.
-    pub(crate) fn end(&self, index: usize) -> usize {
-        self.ends.get(index).copied().unwrap_or(self.items.len())
-    }
-
-    /// The indices of the direct children of the record at `index`.
-    pub(crate) fn children(&self, index: usize) -> Children<'_, 'a> {
-        Children {
-            records: self,
-            next: index.saturating_add(1),
-            end: self.end(index),
-        }
-    }
-}
-
-/// The direct children of a record, in order.
-#[derive(Debug)]
-pub(crate) struct Children<'r, 'a> {
-    records: &'r Records<'a>,
-    next: usize,
-    end: usize,
-}
-
-impl Iterator for Children<'_, '_> {
-    type Item = usize;
-
-    fn next(&mut self) -> Option<usize> {
-        if self.next >= self.end {
+    /// Reads the record the cursor is at, counting it against `budget`, which a failed charge
+    /// leaves with no record to give.
+    pub(crate) fn take(&mut self, budget: &mut Budget) -> Option<Record<'a>> {
+        let (record, next) = self.header()?;
+        if !budget.record() {
             return None;
         }
-        let index = self.next;
-        self.next = self.records.end(index).max(index.saturating_add(1));
-        Some(index)
+        crate::work::add(1);
+        self.at = next;
+        Some(record)
     }
-}
-
-fn ends_of(items: &[Record<'_>]) -> Vec<usize> {
-    let mut ends = vec![items.len(); items.len()];
-    let mut open: Vec<usize> = Vec::new();
-    for (index, record) in items.iter().enumerate() {
-        while let Some(&top) = open.last() {
-            if items
-                .get(top)
-                .is_some_and(|open| open.level >= record.level)
-            {
-                if let Some(end) = ends.get_mut(top) {
-                    *end = index;
-                }
-                open.pop();
-            } else {
-                break;
-            }
-        }
-        open.push(index);
-    }
-    ends
 }
 
 fn word(bytes: &[u8], at: usize) -> Option<u32> {

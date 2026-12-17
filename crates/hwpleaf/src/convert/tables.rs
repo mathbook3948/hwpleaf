@@ -14,13 +14,20 @@ impl Converter<'_> {
             after.append(&mut caption);
         }
         if let Some(converted) = self.grid(table) {
-            after.push(Block::Table(converted));
+            self.block(after, Block::Table(converted));
         }
         after.append(&mut caption);
     }
 
     fn grid(&mut self, table: &Table) -> Option<model::Table> {
         crate::work::add(table.cells.len());
+        let per_cell = size_of::<usize>().saturating_add(size_of::<u32>());
+        if !self
+            .budget
+            .bytes(table.cells.len().saturating_mul(per_cell))
+        {
+            return None;
+        }
         let mut order: Vec<usize> = (0..table.cells.len()).collect();
         order.sort_by_key(|&index| {
             table
@@ -31,6 +38,12 @@ impl Converter<'_> {
         let mut present: Vec<u32> = table.cells.iter().map(|cell| cell.row).collect();
         present.sort_unstable();
         present.dedup();
+        if !self
+            .budget
+            .bytes(present.len().saturating_mul(size_of::<model::Row>()))
+        {
+            return None;
+        }
         let mut rows: Vec<model::Row> = vec![model::Row::default(); present.len()];
         for index in order {
             let Some(cell) = table.cells.get(index) else {
@@ -44,6 +57,9 @@ impl Converter<'_> {
             let spanned = last.saturating_sub(first).max(1);
             let mut blocks = Vec::new();
             self.paragraphs(&cell.paragraphs, false, &mut blocks);
+            if !self.budget.node::<model::Cell>(0) {
+                break;
+            }
             if let Some(row) = rows.get_mut(first) {
                 row.cells.push(model::Cell {
                     blocks,
