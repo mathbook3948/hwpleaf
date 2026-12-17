@@ -1,0 +1,16 @@
+name: Feature request
+description: Ask for a part of HWP or HWPX that hwpleaf does not read yet.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to do
+      description: The document content you want read, and what hwpleaf gives now.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How it could work
+      description: The output or the Rust API you would expect.

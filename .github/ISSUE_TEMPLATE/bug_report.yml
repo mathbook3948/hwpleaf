@@ -1,0 +1,39 @@
+name: Bug report
+description: hwpleaf reads a document wrong, fails, or crashes.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report a security problem here. Follow the [security policy](https://github.com/mathbook3948/hwpleaf/security/policy) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected, and what hwpleaf gave instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Attach the smallest HWP or HWPX file that shows the problem, and the code that reads it.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: hwpleaf version
+      description: The release, or the commit if you depend on the Git repository.
+    validations:
+      required: true
+  - type: input
+    id: producer
+    attributes:
+      label: Program that wrote the file
+      description: For example Hancom Office 2024, Hancom Docs, or Hangul 2010.
+  - type: textarea
+    id: output
+    attributes:
+      label: Error or panic output
+      render: text
