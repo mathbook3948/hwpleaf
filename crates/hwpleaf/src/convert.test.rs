@@ -859,3 +859,106 @@ fn emphasis_over_the_body_text_stays() {
     let paras = vec![Para::new().run(1).text("Whole")];
     assert_eq!(markdown(&emphasised_outline(), &paras), "**Whole**\n");
 }
+
+fn toc_shapes() -> Shapes {
+    let mut shapes = Shapes::plain();
+    shapes.char_shapes = vec![char_shape(0), char_shape(BOLD)];
+    shapes
+        .styles
+        .push(style("\u{CC28}\u{B840} 1", "TOC 1", 0, 0));
+    shapes
+        .styles
+        .push(style("\u{CC28}\u{B840} 2", "TOC 2", 0, 0));
+    shapes.styles.push(style(
+        "\u{CC28}\u{B840} \u{C81C}\u{BAA9}",
+        "TOC Heading",
+        0,
+        0,
+    ));
+    shapes.styles.push(style("\u{BAA9}\u{CC28}1.1", "", 0, 0));
+    shapes
+}
+
+fn entry(style: u8, title: &str, page: &str) -> Para {
+    Para::new()
+        .style(style)
+        .text(title)
+        .inline_control(9)
+        .text(page)
+}
+
+#[test]
+fn table_of_contents_entries_are_a_nested_list_without_their_tab_and_page() {
+    let paras = vec![
+        Para::new().style(3).text("Contents"),
+        entry(1, "First", "1"),
+        entry(2, "Sub", "2"),
+        entry(2, "Another", "iv"),
+        entry(1, "Second", "9"),
+    ];
+    assert_eq!(
+        markdown(&toc_shapes(), &paras),
+        "Contents\n\n- First\n  - Sub\n  - Another\n- Second\n"
+    );
+}
+
+#[test]
+fn a_table_of_contents_entry_linked_to_its_heading_keeps_the_link_on_its_title() {
+    let linked = Para::new()
+        .style(1)
+        .control(3, b"%hlk", field(1, b"%hlk", "?#40;0;1;0;"))
+        .run(1)
+        .text("Title")
+        .inline_control(9)
+        .text("12")
+        .field_end();
+    let heading = Para::new().id(40).text("Title");
+    assert_eq!(
+        markdown(&toc_shapes(), &[linked, heading]),
+        "- [Title](#para-40)\n\n<a id=\"para-40\"></a>Title\n"
+    );
+}
+
+#[test]
+fn a_page_number_that_alone_is_linked_moves_its_link_to_the_title() {
+    let entry = Para::new()
+        .style(1)
+        .text("Title")
+        .inline_control(9)
+        .control(3, b"%hlk", field(1, b"%hlk", "?#41;0;1;0;"))
+        .text("12")
+        .field_end();
+    let heading = Para::new().id(41).text("Title");
+    assert_eq!(
+        markdown(&toc_shapes(), &[entry, heading]),
+        "- [Title](#para-41)\n\n<a id=\"para-41\"></a>Title\n"
+    );
+}
+
+#[test]
+fn text_after_the_last_tab_that_is_no_page_number_stays() {
+    let paras = vec![entry(1, "Left", "right words")];
+    assert_eq!(markdown(&toc_shapes(), &paras), "- Left\tright words\n");
+}
+
+#[test]
+fn a_style_that_only_resembles_a_table_of_contents_style_is_body_text() {
+    let paras = vec![
+        Para::new().style(4).text("Plain"),
+        Para::new().style(3).text("Heading"),
+    ];
+    assert_eq!(markdown(&toc_shapes(), &paras), "Plain\n\nHeading\n");
+}
+
+#[test]
+fn bold_over_a_whole_table_of_contents_entry_is_dropped() {
+    let paras = vec![
+        Para::new()
+            .style(1)
+            .run(1)
+            .text("Bold")
+            .inline_control(9)
+            .text("3"),
+    ];
+    assert_eq!(markdown(&toc_shapes(), &paras), "- Bold\n");
+}

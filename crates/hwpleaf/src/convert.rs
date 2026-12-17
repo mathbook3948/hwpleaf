@@ -2,6 +2,7 @@ mod links;
 mod numbers;
 mod shapes;
 mod tables;
+mod toc;
 
 use std::collections::HashMap;
 
@@ -33,12 +34,14 @@ pub(crate) fn convert(
 ) -> Result<model::Document, Error> {
     let links = links::Links::build(document, budget);
     let style_levels = style_levels(document, budget);
+    let toc_levels = toc::levels(document, budget);
     let mut converter = Converter {
         source: document,
         budget,
         notes: Vec::new(),
         links,
         style_levels,
+        toc_levels,
         counters: HashMap::new(),
         outline: None,
         in_note: false,
@@ -74,6 +77,7 @@ struct Converter<'s> {
     notes: Vec<model::Note>,
     links: links::Links,
     style_levels: Vec<Option<usize>>,
+    toc_levels: Vec<Option<u8>>,
     counters: HashMap<CounterKey, Counter>,
     outline: Option<usize>,
     in_note: bool,
@@ -174,6 +178,7 @@ impl Converter<'_> {
             self.block(out, Block::PageBreak);
         }
         let role = self.role(paragraph);
+        let entry = matches!(role, Role::ListItem { .. }) && self.toc_level(paragraph).is_some();
         let mut around = Around::default();
         let mut inlines = self.inlines(&paragraph.content, &mut around);
         let anchor = links::paragraph_anchor(paragraph.id);
@@ -185,7 +190,10 @@ impl Converter<'_> {
             inlines.insert(0, Inline::Anchor(anchor));
         }
         lone_equation_is_display(&mut inlines);
-        if matches!(role, Role::Heading { .. }) {
+        if entry {
+            toc::drop_page_number(&mut inlines);
+        }
+        if entry || matches!(role, Role::Heading { .. }) {
             drop_covering_emphasis(&mut inlines);
         }
         out.append(&mut around.before);
@@ -237,7 +245,17 @@ impl Converter<'_> {
         }
     }
 
+    fn toc_level(&self, paragraph: &source::Paragraph) -> Option<u8> {
+        self.toc_levels.get(paragraph.style).copied().flatten()
+    }
+
     fn style_role(&self, paragraph: &source::Paragraph) -> Role {
+        if let Some(level) = self.toc_level(paragraph) {
+            return Role::ListItem {
+                depth: level.saturating_sub(1),
+                marker: Marker::Bullet,
+            };
+        }
         let level = self.style_levels.get(paragraph.style).copied().flatten();
         match level {
             Some(level) => Role::Heading {
