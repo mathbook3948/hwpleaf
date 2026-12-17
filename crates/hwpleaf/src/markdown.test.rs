@@ -518,13 +518,6 @@ fn render_page_twelve(running: crate::model::Running) -> String {
 }
 
 #[test]
-fn a_footer_that_holds_the_slot_character_keeps_working() {
-    let footer = running_text(vec![text("a\u{FDD0}b"), Inline::PageNumber], true);
-    let out = paged_with_footer(footer, 2);
-    assert!(out.contains("<!-- footer -->\nab\n<!-- /footer -->"));
-}
-
-#[test]
 fn a_footer_shown_after_its_first_page_is_spliced_not_rendered_again() {
     let footer = running_text(vec![Inline::PageNumber], true);
     let (_, one) = crate::work::measure(|| paged_with_footer(footer.clone(), 10));

@@ -510,3 +510,18 @@ pub(crate) fn hyperlink_target(command: &str) -> String {
     }
     address.trim().to_string()
 }
+
+/// Whether a character is a Unicode noncharacter, which carries no text by definition.
+pub(crate) fn is_noncharacter(character: char) -> bool {
+    let code = u32::from(character);
+    (0xFDD0..=0xFDEF).contains(&code) || code & 0xFFFE == 0xFFFE
+}
+
+/// The text without its noncharacters.
+pub(crate) fn without_noncharacters(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.contains(is_noncharacter) {
+        std::borrow::Cow::Owned(text.chars().filter(|c| !is_noncharacter(*c)).collect())
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    }
+}

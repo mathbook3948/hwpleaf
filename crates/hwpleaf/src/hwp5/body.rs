@@ -287,7 +287,8 @@ impl<'a> Reader<'_, 'a> {
         if buffer.is_empty() {
             return;
         }
-        let text = String::from_utf16_lossy(buffer);
+        let text =
+            crate::source::without_noncharacters(&String::from_utf16_lossy(buffer)).into_owned();
         buffer.clear();
         self.push(out, Inline::Text { text, char_shape });
     }

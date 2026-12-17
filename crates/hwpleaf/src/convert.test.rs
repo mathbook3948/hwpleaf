@@ -1136,6 +1136,27 @@ fn the_page_number_of_a_footer_is_the_number_of_its_page() {
 }
 
 #[test]
+fn a_noncharacter_in_body_or_footer_text_is_dropped_and_the_page_number_stays() {
+    let footer = Para::new()
+        .text("a\u{FDD0}b\u{FDEF}\u{FFFE}\u{1FFFF}c ")
+        .control(18, b"atno", crate::fixture::auto_number(1, 0, 1));
+    let paras = vec![
+        with_footer(0, &[footer]).page_start(),
+        Para::new().page_start().text("t\u{10FFFF}w\u{FDD0}o"),
+    ];
+    let text = plain(&paras);
+    assert!(
+        text.contains("<!-- footer -->\nabc 1\n<!-- /footer -->"),
+        "{text}"
+    );
+    assert!(
+        text.contains("<!-- footer -->\nabc 2\n<!-- /footer -->"),
+        "{text}"
+    );
+    assert!(text.contains("two"), "{text}");
+}
+
+#[test]
 fn a_hidden_header_is_left_out_of_the_page_that_hides_it() {
     let hide = Para::new()
         .control(

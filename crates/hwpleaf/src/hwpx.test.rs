@@ -330,6 +330,20 @@ fn a_header_and_a_footer_show_around_the_page() {
 }
 
 #[test]
+fn a_noncharacter_in_body_or_footer_text_is_dropped_and_the_page_number_stays() {
+    let number = "<hp:ctrl><hp:autoNum num=\"1\" numType=\"PAGE\"/></hp:ctrl>";
+    let footer = format!(
+        "<hp:ctrl><hp:footer applyPageType=\"BOTH\">{}</hp:footer></hp:ctrl>",
+        sub_list(&p(&run(0, &(t("a\u{FDD0}b\u{FFFF}\u{1FFFE}c ") + number))))
+    );
+    let body = p(&run(0, &(footer + &t("t\u{FDEF}wo"))));
+    assert_eq!(
+        markdown(&body),
+        "two\n\n<!-- footer -->\nabc 1\n<!-- /footer -->\n"
+    );
+}
+
+#[test]
 fn headers_apply_by_the_parity_of_the_page() {
     let body = p(&run(
         0,
