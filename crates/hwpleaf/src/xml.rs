@@ -600,7 +600,7 @@ impl Parsing<'_> {
                 return Ok(());
             }
         }
-        let cleaned = without_control_characters(chunk);
+        let cleaned = without_unreadable_characters(chunk);
         tree.add_text(&mut parent.children, &cleaned, budget)?;
         Ok(())
     }
@@ -610,13 +610,16 @@ fn attribute_value<'a>(
     attribute: &'a quick_xml::events::attributes::Attribute<'_>,
 ) -> Cow<'a, str> {
     match attribute.normalized_value(quick_xml::XmlVersion::Implicit1_0) {
-        Ok(value) => Cow::Owned(without_control_characters(&value).into_owned()),
+        Ok(value) => Cow::Owned(without_unreadable_characters(&value).into_owned()),
         Err(_) => attribute.value.clone(),
     }
 }
 
-fn without_control_characters(text: &str) -> Cow<'_, str> {
-    let forbidden = |character: char| character < ' ' && !matches!(character, '\t' | '\n' | '\r');
+fn without_unreadable_characters(text: &str) -> Cow<'_, str> {
+    let forbidden = |character: char| {
+        (character < ' ' && !matches!(character, '\t' | '\n' | '\r'))
+            || crate::source::is_noncharacter(character)
+    };
     if text.contains(forbidden) {
         Cow::Owned(text.chars().filter(|c| !forbidden(*c)).collect())
     } else {

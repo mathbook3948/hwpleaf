@@ -143,7 +143,7 @@ pub(crate) fn decode_utf16(bytes: &[u8]) -> String {
         .iter()
         .map(|pair| u16::from_le_bytes(*pair))
         .collect();
-    String::from_utf16_lossy(&units)
+    crate::source::without_noncharacters(&String::from_utf16_lossy(&units)).into_owned()
 }
 
 #[cfg(test)]
