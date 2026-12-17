@@ -1,27 +1,5 @@
 use super::*;
 
-const SAMPLE_RECORD: [&str; 8] = [
-    "e5875b679292929292d792a792a19240774377467712566ef3b7f3b7f3c6f3c4",
-    "f3cbf3c0f3cbf3b0003800ad98dd98af98f6b387b3f5b3803a023a793a0e3aa9",
-    "9aac9ad89aae9adb9adb053605fbcefdce3f7a4f7a4b7a4c7a7bfa7ab4b4b4b4",
-    "b4b4b4b4b4b4b4b4b4b4b4b43d3d3d3d3d3d3d3d3d3df0f0f0f0f0f0f0f0cfcf",
-    "cfcfcfcfcfcfcfcfcfcfcfcfcf4c4c4c4ce8e8e8e8e8e8e8e8e8e8e8e8e8e8e8",
-    "cf5d5d5d5d5daaaaaaaaaaaaaaaaaaaaaaaa8c8c8c8c8c8c8c8c8c8c8cbdbdfb",
-    "fbfbfbfbfbfbfbfbfbfbfbfbfbfb5d5d5d5d5d5d5d3c3c3c3c3c3c3c3c3c3c55",
-    "55555555555555555514141414141414141414141414142a2a2a2a2a2a2a2a2a",
-];
-
-fn hex(text: &str) -> Vec<u8> {
-    text.as_bytes()
-        .chunks(2)
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
-        .collect()
-}
-
-fn sample_record() -> Vec<u8> {
-    hex(&SAMPLE_RECORD.concat())
-}
-
 fn record_for(seed: u32, key: &[u8; KEY_BYTES]) -> Vec<u8> {
     crate::fixture::distribution_record(seed, key)
 }
@@ -58,11 +36,9 @@ fn the_pad_repeats_each_value_by_a_count_from_one_to_sixteen() {
 }
 
 #[test]
-fn the_key_of_a_real_distribution_record_is_found() {
-    assert_eq!(
-        key(&sample_record()),
-        Some(hex("45003500330037003400310044003800").try_into().unwrap())
-    );
+fn the_key_of_a_built_distribution_record_is_found() {
+    let wanted: [u8; KEY_BYTES] = *b"synthetic-key-01";
+    assert_eq!(key(&record_for(0x675B_87E5, &wanted)), Some(wanted));
 }
 
 #[test]
