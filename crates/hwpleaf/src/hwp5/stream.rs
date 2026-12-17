@@ -5,12 +5,14 @@ use miniz_oxide::inflate::decompress_to_vec_zlib_with_limit;
 use crate::cfb::Compound;
 use crate::error::Error;
 use crate::error::ErrorKind;
+use crate::hwp5::distribution;
 use crate::limits::Limits;
 
 /// The streams of a compound file, each read within the [`Limits`].
 pub(crate) struct Streams<'b> {
     compound: Compound<'b>,
     compressed: bool,
+    distribution: bool,
     limits: &'b Limits,
     total: u64,
 }
@@ -20,6 +22,7 @@ impl<'b> Streams<'b> {
         Self {
             compound,
             compressed: false,
+            distribution: false,
             limits,
             total: 0,
         }
@@ -27,6 +30,10 @@ impl<'b> Streams<'b> {
 
     pub(crate) fn set_compressed(&mut self, compressed: bool) {
         self.compressed = compressed;
+    }
+
+    pub(crate) fn set_distribution(&mut self, distribution: bool) {
+        self.distribution = distribution;
     }
 
     /// The bytes of a stream that the file stores as they are, or `None` when it has none.
@@ -40,7 +47,27 @@ impl<'b> Streams<'b> {
         self.fetch(path, self.compressed)
     }
 
+    /// The content of one section of the body, whether the document keeps it in `BodyText` or,
+    /// as a distribution document does, encrypted in `ViewText`, or `None` when it has none.
+    pub(crate) fn read_section(&mut self, index: usize) -> Result<Option<Vec<u8>>, Error> {
+        let name = format!("Section{index}");
+        if self.distribution {
+            self.fetch_with(&["ViewText", &name], self.compressed, true)
+        } else {
+            self.fetch_with(&["BodyText", &name], self.compressed, false)
+        }
+    }
+
     fn fetch(&mut self, path: &[&str], compressed: bool) -> Result<Option<Vec<u8>>, Error> {
+        self.fetch_with(path, compressed, false)
+    }
+
+    fn fetch_with(
+        &mut self,
+        path: &[&str],
+        compressed: bool,
+        encrypted: bool,
+    ) -> Result<Option<Vec<u8>>, Error> {
         let Some(index) = self.compound.find(path) else {
             return Ok(None);
         };
@@ -53,6 +80,13 @@ impl<'b> Streams<'b> {
             .compound
             .read(index, max)
             .ok_or_else(|| Error::new(ErrorKind::Damaged, "a stream of the document is damaged"))?;
+        let mut raw = raw;
+        if encrypted && distribution::decrypt(&mut raw).is_none() {
+            return Err(Error::new(
+                ErrorKind::Damaged,
+                "a stream of the distribution document does not start with its distribution record",
+            ));
+        }
         let data = if compressed { self.inflate(&raw)? } else { raw };
         self.total = self.total.saturating_add(data.len() as u64);
         if self.total > self.limits.max_total_bytes {

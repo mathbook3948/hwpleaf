@@ -57,8 +57,14 @@ fn a_file_header_with_another_signature_is_not_hwp() {
 }
 
 #[test]
-fn a_password_a_distribution_flag_and_drm_are_unsupported() {
-    for attributes in [1 << 1, 1 << 2, 1 << 4, (1 << 2) | 1] {
+fn a_password_and_drm_are_unsupported_even_with_the_distribution_flag() {
+    for attributes in [
+        1 << 1,
+        1 << 4,
+        (1 << 2) | (1 << 1),
+        (1 << 2) | (1 << 4),
+        (1 << 1) | 1,
+    ] {
         let file = hwp_with(attributes, &info(), &[body("x")]);
         let error = read(&file, &Limits::default(), &mut Budget::unlimited()).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Unsupported, "{attributes}");
@@ -184,4 +190,80 @@ fn more_records_than_the_limit_fail() {
             .kind(),
         ErrorKind::LimitExceeded
     );
+}
+
+#[test]
+fn a_distribution_document_reads_like_any_other() {
+    let limits = Limits::default();
+    let plain = read(
+        &hwp_with(0, &info(), &[body("hello")]),
+        &limits,
+        &mut Budget::unlimited(),
+    );
+    for attributes in [1 << 2, (1 << 2) | 1] {
+        let file = hwp_with(attributes, &info(), &[body("hello"), body("again")]);
+        let document = read(&file, &limits, &mut Budget::unlimited()).unwrap();
+        assert_eq!(document.sections.len(), 2, "{attributes}");
+        assert_eq!(first_text(&document), "hello", "{attributes}");
+        assert_eq!(document.sections[0], plain.as_ref().unwrap().sections[0]);
+    }
+}
+
+#[test]
+fn a_distribution_document_without_view_text_is_damaged() {
+    let header = file_header(1 << 2);
+    let info = info();
+    let body = body("x");
+    let file = compound_streams(&[
+        ("FileHeader", &header),
+        ("DocInfo", &info),
+        ("BodyText/Section0", &body),
+    ]);
+    let error = read(&file, &Limits::default(), &mut Budget::unlimited()).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Damaged);
+}
+
+#[test]
+fn a_view_text_stream_without_its_record_is_damaged() {
+    let header = file_header(1 << 2);
+    let info = info();
+    let body = body("x");
+    let file = compound_streams(&[
+        ("FileHeader", &header),
+        ("DocInfo", &info),
+        ("ViewText/Section0", &body),
+    ]);
+    let error = read(&file, &Limits::default(), &mut Budget::unlimited()).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Damaged);
+}
+
+#[test]
+fn a_view_text_stream_cut_inside_its_blocks_gives_the_paragraphs_before_the_cut() {
+    let lines: Vec<Para> = (0..40)
+        .map(|n| Para::new().text(&format!("line {n}")))
+        .collect();
+    let section = paragraphs(0, &lines);
+    let mut stream = crate::fixture::view_stream(7, &crate::fixture::DISTRIBUTION_KEY, &section);
+    stream.truncate(stream.len() / 2 + 3);
+    let header = file_header(1 << 2);
+    let info = info();
+    let file = compound_streams(&[
+        ("FileHeader", &header),
+        ("DocInfo", &info),
+        ("ViewText/Section0", &stream),
+    ]);
+    let document = read(&file, &Limits::default(), &mut Budget::unlimited()).unwrap();
+    let count = document.sections[0].paragraphs.len();
+    assert!(count > 0 && count < 40, "{count}");
+}
+
+#[test]
+fn a_decrypted_stream_counts_against_the_limits() {
+    let file = hwp_with(1 << 2, &info(), &[body(&"x".repeat(400))]);
+    let small = Limits {
+        max_stream_bytes: 300,
+        ..Limits::default()
+    };
+    let error = read(&file, &small, &mut Budget::unlimited()).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::LimitExceeded);
 }

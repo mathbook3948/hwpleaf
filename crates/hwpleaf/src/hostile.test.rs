@@ -32,6 +32,14 @@ fn assert_linear(build: impl Fn(usize) -> Vec<u8>) {
     );
 }
 
+fn distribution_file_of(section: Vec<u8>) -> Vec<u8> {
+    crate::fixture::hwp_with(
+        (1 << 2) | 1,
+        &crate::fixture::doc_info(&Shapes::plain()),
+        &[section],
+    )
+}
+
 fn one_table(rows: u16, cols: u16, cells: &[Cell]) -> Vec<u8> {
     let para = Para::new().control(11, b"tbl ", table(1, rows, cols, cells, &[]));
     paragraphs(0, &[para])
@@ -241,4 +249,22 @@ fn many_text_runs_after_many_open_fields_cost_work_in_proportion() {
         }
         paragraphs(0, &[para])
     });
+}
+
+#[test]
+fn a_distribution_document_costs_work_in_proportion() {
+    let build = |n: usize| {
+        let many: Vec<Para> = (0..n * 10)
+            .map(|k| Para::new().text(&format!("p{k}")))
+            .collect();
+        distribution_file_of(paragraphs(0, &many))
+    };
+    let (small_work, small_len) = measure(&build(50));
+    let (large_work, large_len) = measure(&build(200));
+    assert!(small_work > 0 && small_len > 0);
+    assert!(
+        large_work <= 5 * small_work + 4096,
+        "work {small_work} then {large_work}"
+    );
+    assert!(large_len <= 5 * small_len + 4096);
 }

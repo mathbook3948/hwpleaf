@@ -32,7 +32,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - Every node that either format reader, the conversion, and the Markdown writer build, and every id map of the HWPX header, is charged to one memory budget, `Limits::max_memory_bytes`, at its size when it is made.
 - A document that passes the memory budget or the record limit fails with `ErrorKind::LimitExceeded` and no text.
 - A character shape refers to its font name by index, and a style's outline level is read once per style.
-- A password-protected document, a distribution document, and an HWP 3.x file fail with `ErrorKind::Unsupported`.
+- A password-protected document, a DRM-protected document, and an HWP 3.x file fail with `ErrorKind::Unsupported`, and so does one that is both a distribution document and password-protected or DRM-protected.
 - An outline paragraph at level L is a Markdown heading of level L plus 1, capped at 6, and a style named for an outline level N gives level N without a label.
 - A heading takes its label from the outline numbering of its section.
 - A numbered paragraph is a list item at its level, with a label built from the format string of its numbering and the number format of each level.
@@ -60,8 +60,14 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - An equation is converted to LaTeX and written between `$` marks inside its paragraph.
 - An equation that is the only visible content of its paragraph is written as display math between `$$` lines.
 - An equation with an empty script is dropped.
+- A distribution document keeps its body in `ViewText/Section<N>` where other documents use `BodyText/Section<N>`, and the rest of the reader does not know which one a section came from.
+- Each `ViewText` stream starts with a distribution record of 256 bytes, which is XORed with a pad that the linear congruential generator of Microsoft Visual C makes from the first four bytes of the record, and the key is the 16 bytes at an offset of four plus the low four bits of that seed.
+- The bytes after the record are AES-128 ECB blocks, decrypted in place within the stream's own buffer, and what they hold is the section stream, compressed or not, that any other document has.
+- The AES code is written in the crate with the decrypt direction only, and it is not constant-time, since it undoes the obfuscation of a key that the file itself carries and keeps no secret.
+- A tail of a view stream that is not a whole block is dropped, and the section is read from what decrypted, as a damaged stream is.
+- A view stream that does not start with a distribution record of 256 bytes fails with `ErrorKind::Damaged`.
+- The `DocInfo` stream of a distribution document is read as any other.
 
 ## Open
 
-- Whether a distribution document's body streams are decrypted with the key its own distribution record carries, and then read like any other body stream.
 - How page boundaries, headers, and footers show in the Markdown.
