@@ -12,7 +12,7 @@ The expected files hold the text of the documents as it is, so they contain char
 
 | Folder | Library | Commit | License | Files |
 | --- | --- | --- | --- | --- |
-| `hwplib` | [hwplib](https://github.com/neolord0/hwplib) | `db5269ff723e` | Apache-2.0, in `licenses/hwplib-LICENSE` | 44 |
+| `hwplib` | [hwplib](https://github.com/neolord0/hwplib) | `db5269ff723e` | Apache-2.0, in `licenses/hwplib-LICENSE` | 43 |
 | `hwpxlib` | [hwpxlib](https://github.com/neolord0/hwpxlib) | `5c41a49b6af6` | Apache-2.0, in `licenses/hwpxlib-LICENSE` | 49 |
 | `hwp-rs` | [hwp-rs](https://github.com/hahnlee/hwp-rs) | `e41e7b427e13` | Apache-2.0, in `licenses/hwp-rs-LICENSE` | 12 |
 
@@ -22,7 +22,7 @@ hwplib and hwpxlib state their license in the `licenses` element of their `pom.x
 
 | Folder | Path in the library | Taken |
 | --- | --- | --- |
-| `hwplib` | `sample_hwp/` | every `.hwp`, with the same relative path |
+| `hwplib` | `sample_hwp/` | every `.hwp` but `big_file.hwp`, with the same relative path |
 | `hwpxlib` | `testFile/` | every `.hwpx`, with the same relative path |
 | `hwp-rs` | `crates/hwp/tests/integration/project/files/` | every `.hwp`, directly in the folder |
 
@@ -31,3 +31,4 @@ hwplib and hwpxlib state their license in the `licenses` element of their `pom.x
 - `crates/hwp/tests/integration/hancom/files/` of hwp-rs holds Hancom's own format documents, and its README says Hancom holds the copyright. They are not under the license of hwp-rs, so they are not copied.
 - `crates/hwp/tests/integration/naver_documents/files/` of hwp-rs holds two forms that Naver published, and its README says Naver holds the copyright. They are left out for the same reason.
 - `sample_hwp/image/sample.jpg` of hwplib and the XML files in `testFile/reader_writer/` of hwpxlib are not HWP documents.
+- `sample_hwp/big_file.hwp` of hwplib is 10 MB of the same paragraphs repeated, and its Markdown is 5.7 MB, so only `sweep.sh` reads it.
