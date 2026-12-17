@@ -41,10 +41,12 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
         index = index.saturating_add(1);
     }
     if document.sections.is_empty() {
-        return Err(Error::new(
-            ErrorKind::Damaged,
-            "the document has no body stream",
-        ));
+        let message = if header.distribution {
+            "the distribution document has no ViewText section stream"
+        } else {
+            "the document has no BodyText section stream"
+        };
+        return Err(Error::new(ErrorKind::Damaged, message));
     }
     Ok(document)
 }

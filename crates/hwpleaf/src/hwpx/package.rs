@@ -107,20 +107,20 @@ pub(crate) fn read(
     for item in &package.items {
         by_id.entry(item.id.as_str()).or_insert(item);
     }
-    let mut seen: HashSet<&str> = HashSet::new();
+    let mut seen: HashSet<String> = HashSet::new();
     let mut sections: Vec<String> = Vec::new();
     for id in &spine {
         if let Some(item) = by_id.get(id.as_str())
             && is_section(&item.href)
             && sections.len() < MAX_SECTIONS
-            && seen.insert(item.href.as_str())
+            && seen.insert(crate::zip::key(&item.href))
         {
             sections.push(item.href.clone());
         }
     }
     if sections.is_empty() {
         for item in &package.items {
-            if is_section(&item.href) && seen.insert(item.href.as_str()) {
+            if is_section(&item.href) && seen.insert(crate::zip::key(&item.href)) {
                 sections.push(item.href.clone());
             }
         }
