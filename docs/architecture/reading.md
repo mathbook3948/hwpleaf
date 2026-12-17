@@ -21,8 +21,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - Every node that the reader, the conversion, and the Markdown writer build is charged to one memory budget, `Limits::max_memory_bytes`, at its size when it is made.
 - A document that passes the memory budget or the record limit fails with `ErrorKind::LimitExceeded` and no text.
 - A character shape refers to its font name by index, and a style's outline level is read once per style.
-- A distribution document's body streams are decrypted with the key its own distribution record carries, and then read like any other body stream.
-- A password-protected document and an HWP 3.x file fail with `ErrorKind::Unsupported`.
+- A password-protected document, a distribution document, and an HWP 3.x file fail with `ErrorKind::Unsupported`.
 - An outline paragraph at level L is a Markdown heading of level L plus 1, capped at 6, and a style named for an outline level N gives level N without a label.
 - A heading takes its label from the outline numbering of its section.
 - A numbered paragraph is a list item at its level, with a label built from the format string of its numbering and the number format of each level.
@@ -47,9 +46,11 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A bookmark is written as an anchor only when a link targets it.
 - A page marker is written when a paragraph starts a page by its line layout, its page-break flag, or its paragraph shape, or when a new section begins, and only when the document has more than one page.
 - Headers, footers, master pages, and hidden comments are read but not written.
-- An equation is written as its script in inline code until the script is converted to LaTeX.
+- An equation is converted to LaTeX and written between `$` marks inside its paragraph.
+- An equation that is the only visible content of its paragraph is written as display math between `$$` lines.
+- An equation with an empty script is dropped.
 
 ## Open
 
-- How Hancom equation script maps to LaTeX.
+- Whether a distribution document's body streams are decrypted with the key its own distribution record carries, and then read like any other body stream.
 - How page boundaries, headers, and footers show in the Markdown.

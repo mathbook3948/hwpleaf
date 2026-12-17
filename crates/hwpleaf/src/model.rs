@@ -116,8 +116,13 @@ pub(crate) enum Inline {
     LineBreak,
     /// A reference to the note at this index of [`Document::notes`].
     NoteRef(usize),
-    /// An equation as LaTeX, inside the text.
-    Math(String),
+    /// An equation as LaTeX.
+    Math {
+        /// The LaTeX, without delimiters.
+        latex: String,
+        /// Whether it stands on its own lines, which it may only when it is all its paragraph holds.
+        display: bool,
+    },
     /// A picture, by its alternative text.
     Image {
         /// The alternative text, or empty.

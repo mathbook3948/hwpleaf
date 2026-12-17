@@ -115,7 +115,7 @@ impl Converter<'_> {
             Inline::Text { text, .. } => text.capacity(),
             Inline::Link { target, .. } => target.capacity(),
             Inline::Anchor(name) => name.capacity(),
-            Inline::Math(latex) => latex.capacity(),
+            Inline::Math { latex, .. } => latex.capacity(),
             Inline::Ruby { base, reading } => base.capacity().saturating_add(reading.capacity()),
             Inline::Image { alt, target } => alt
                 .capacity()
@@ -175,7 +175,8 @@ impl Converter<'_> {
         }
         let role = self.role(paragraph);
         let mut around = Around::default();
-        let inlines = self.inlines(&paragraph.content, &mut around);
+        let mut inlines = self.inlines(&paragraph.content, &mut around);
+        lone_equation_is_display(&mut inlines);
         out.append(&mut around.before);
         if !inlines.is_empty() {
             self.block(out, Block::Paragraph(model::Paragraph { role, inlines }));
@@ -369,20 +370,13 @@ impl Converter<'_> {
             Control::Equation {
                 script, caption, ..
             } => {
-                let mut inlines = Vec::new();
-                let script = script.trim();
-                if !script.is_empty() {
-                    inlines.push(match crate::equation::equation_to_latex(script) {
-                        Some(latex) => Inline::Math(latex),
-                        None => Inline::Text {
-                            text: script.to_string(),
-                            style: TextStyle {
-                                code: true,
-                                ..TextStyle::default()
-                            },
-                        },
-                    });
-                }
+                let inlines = crate::equation::equation_to_latex(script)
+                    .map(|latex| Inline::Math {
+                        latex,
+                        display: false,
+                    })
+                    .into_iter()
+                    .collect();
                 self.paragraphs(&caption.paragraphs, false, &mut around.after);
                 inlines
             }
@@ -439,6 +433,16 @@ impl Converter<'_> {
             | Control::FieldBegin(_)
             | Control::FieldEnd => Vec::new(),
         }
+    }
+}
+
+fn lone_equation_is_display(inlines: &mut [Inline]) {
+    let mut visible = inlines.iter_mut().filter(|inline| match inline {
+        Inline::Text { text, .. } => !text.trim().is_empty(),
+        _ => true,
+    });
+    if let (Some(Inline::Math { display, .. }), None) = (visible.next(), visible.next()) {
+        *display = true;
     }
 }
 

@@ -529,12 +529,38 @@ fn a_group_gives_the_pictures_and_text_of_its_members() {
 }
 
 #[test]
-fn an_equation_is_its_script_in_inline_code_until_it_is_converted() {
+fn an_equation_in_a_line_of_text_is_inline_math() {
     let para = Para::new()
         .text("so ")
         .control(11, b"eqed", equation(1, "x over y"))
         .text(" holds");
-    assert_eq!(plain(&[para]), "so `x over y` holds\n");
+    assert_eq!(plain(&[para]), "so $\\frac{x}{y}$ holds\n");
+}
+
+#[test]
+fn an_equation_alone_in_its_paragraph_is_display_math() {
+    let para = Para::new()
+        .text(" ")
+        .control(11, b"eqed", equation(1, "a+b"))
+        .text("  ");
+    assert_eq!(plain(&[para]), "$$\na+b\n$$\n");
+}
+
+#[test]
+fn two_equations_or_an_equation_with_text_stay_inline() {
+    let two =
+        Para::new()
+            .control(11, b"eqed", equation(1, "a"))
+            .control(11, b"eqed", equation(1, "b"));
+    assert_eq!(plain(&[two]), "$a$ $b$\n");
+}
+
+#[test]
+fn an_empty_equation_leaves_nothing() {
+    let para = Para::new()
+        .text("x")
+        .control(11, b"eqed", equation(1, "  "));
+    assert_eq!(plain(&[para]), "x\n");
 }
 
 #[test]

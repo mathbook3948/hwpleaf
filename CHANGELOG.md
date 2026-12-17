@@ -4,4 +4,5 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
-- Read HWP 5.0 documents into Markdown: paragraphs, headings, lists, emphasis, tables with merged cells, footnotes and endnotes, links, bookmarks, pictures, text boxes, and equations as inline code, ruby text, and overlapping characters.
+- Read HWP 5.0 documents into Markdown: paragraphs, headings, lists, emphasis, tables with merged cells, footnotes and endnotes, links, bookmarks, pictures, text boxes, equations as LaTeX, ruby text, and overlapping characters.
+- Convert Hancom equation scripts to LaTeX.

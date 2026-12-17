@@ -692,8 +692,12 @@ fn flatten<'t>(inlines: &'t [Inline], context: Context, pieces: &mut Vec<Piece<'
             Inline::NoteRef(index) => {
                 pieces.push(Piece::Atom(format!("[^{}]", index.saturating_add(1))));
             }
-            Inline::Math(latex) => {
-                let atom = math_atom(latex, context.mode == Mode::Cell);
+            Inline::Math { latex, display } => {
+                let atom = if *display && context.mode == Mode::Block && !context.in_link {
+                    display_atom(latex, context.indent)
+                } else {
+                    math_atom(latex, context.mode == Mode::Cell)
+                };
                 if matches!(pieces.last(), Some(Piece::Math(_))) {
                     push_text(" ", TextStyle::default(), pieces);
                 }
@@ -918,6 +922,11 @@ fn math_atom(latex: &str, in_table: bool) -> String {
     } else {
         format!("${latex}$")
     }
+}
+
+fn display_atom(latex: &str, indent: usize) -> String {
+    let pad = " ".repeat(indent);
+    format!("$$\n{pad}{latex}\n{pad}$$")
 }
 
 fn anchor_atom(name: &str) -> String {
