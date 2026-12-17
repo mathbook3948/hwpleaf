@@ -79,7 +79,7 @@ pub(super) fn github_links(markdown: &str) -> Vec<BareUrl> {
         let first = markdown
             .get(host_start..)
             .and_then(|tail| tail.chars().next());
-        if !first.is_some_and(super::is_word) || !host.accepts(host_start) {
+        if !first.is_some_and(super::inline::is_word) || !host.accepts(host_start) {
             index = index.saturating_add(1);
             continue;
         }
@@ -117,7 +117,7 @@ fn link_start(bytes: &[u8], index: usize) -> Option<(usize, bool)> {
 }
 
 fn is_host_character(character: char) -> bool {
-    super::is_word(character) || matches!(character, '-' | '_' | '.' | '\\')
+    super::inline::is_word(character) || matches!(character, '-' | '_' | '.' | '\\')
 }
 
 fn starts_with_ignoring_case(bytes: &[u8], prefix: &str) -> bool {
@@ -156,7 +156,7 @@ fn trim_trailing(text: &str, start: usize, mut end: usize) -> usize {
 fn entity_start(url: &str) -> Option<usize> {
     let body = url.strip_suffix(';')?;
     let name_start = body
-        .rfind(|c: char| !c.is_ascii_alphanumeric() && c != super::SLOT)
+        .rfind(|c: char| !c.is_ascii_alphanumeric() && c != super::pages::SLOT)
         .map_or(0, |at| at.saturating_add(1));
     let ampersand = name_start.checked_sub(1)?;
     (name_start < body.len() && body.get(ampersand..name_start) == Some("&")).then_some(ampersand)

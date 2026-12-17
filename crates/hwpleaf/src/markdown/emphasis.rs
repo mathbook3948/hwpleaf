@@ -441,7 +441,7 @@ fn character_may_be_space(character: char) -> bool {
 }
 
 fn character_may_be_punctuation(character: char) -> bool {
-    !super::is_word(character)
+    !super::inline::is_word(character)
         || matches!(character, '\u{2460}'..='\u{24FF}' | '\u{1F130}'..='\u{1F189}')
 }
 
