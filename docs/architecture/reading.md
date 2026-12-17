@@ -11,7 +11,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - The reader is three stages: a format reader, a shared conversion, and a Markdown renderer.
 - There are two format readers, one for HWP 5.0 and one for HWPX, and each turns its file into the same source model, which mirrors Hancom's document model rather than Markdown.
 - The source model holds the document's character shapes, paragraph shapes, styles, numberings, bullets, and binary items, and its sections, each a list of paragraphs whose content is text runs in a character shape and controls in reading order.
-- Controls are tables, drawing objects with their pictures and text, equations as Hancom equation script, footnotes and endnotes, headers and footers, field starts and ends, bookmarks, and automatic numbers.
+- Controls are tables, drawing objects with their pictures and text, equations as Hancom equation script, footnotes and endnotes, headers and footers, field starts and ends, bookmarks, automatic numbers, ruby text, and overlapping characters.
 - Shapes, styles, numberings, bullets, and binary items are referred to by index, with the ids each format uses mapped to the same indices.
 - One conversion turns the source model into the Markdown model, so headings, lists, emphasis, tables, notes, and links are decided once for both formats.
 - The Markdown model and renderer are those of docxleaf, written again for hwpleaf, so the two crates write the same Markdown for the same structure.
@@ -32,6 +32,8 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A label that is only a number and a period becomes a plain number marker, and any other label is written as text.
 - A bulleted paragraph is a bullet item whatever its bullet character.
 - Bold, italic, underline, strikethrough, superscript, and subscript come from the character shape, and links carry no underline.
+- A ruby control is written as `<ruby>` with its main text and its sub text in `<rt>`, and one with only one of the two is written as that text.
+- An overlapping-characters control is written as its characters in plain text.
 - Fields other than hyperlinks pass their text through unchanged.
 - A hyperlink takes the target of its field command up to the first unescaped semicolon.
 - The first row of a table is its header, and a top-level table is always written as a GFM table with a merged cell shown once.

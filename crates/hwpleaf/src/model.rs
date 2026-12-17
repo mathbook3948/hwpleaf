@@ -105,6 +105,13 @@ pub(crate) enum Inline {
     },
     /// The start of a bookmark that a link in the document points to.
     Anchor(String),
+    /// Text with a reading guide above it, such as furigana.
+    Ruby {
+        /// The text the guide annotates.
+        base: String,
+        /// The guide.
+        reading: String,
+    },
     /// A line break inside the paragraph.
     LineBreak,
     /// A reference to the note at this index of [`Document::notes`].

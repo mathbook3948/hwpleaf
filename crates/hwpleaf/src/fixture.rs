@@ -573,6 +573,20 @@ pub(crate) fn equation(level: u16, script: &str) -> Vec<u8> {
     out
 }
 
+pub(crate) fn ruby(level: u16, main: &str, sub: &str) -> Vec<u8> {
+    let mut tail = counted(main);
+    tail.extend(counted(sub));
+    tail.extend([0u8; 16]);
+    tail.extend(3u32.to_le_bytes());
+    control_header(level, b"tdut", &tail)
+}
+
+pub(crate) fn overlap(level: u16, characters: &str) -> Vec<u8> {
+    let mut tail = counted(characters);
+    tail.extend([1, 0xFD, 0, 0]);
+    control_header(level, b"tcps", &tail)
+}
+
 pub(crate) fn section_definition(level: u16, outline: u16, page_start: u16) -> Vec<u8> {
     let mut tail = vec![0u8; 14];
     tail.extend(outline.to_le_bytes());

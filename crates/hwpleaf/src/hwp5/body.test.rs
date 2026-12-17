@@ -300,3 +300,29 @@ fn nesting_past_the_depth_limit_is_dropped_without_recursing() {
     let section = read_section(&bytes, 8, &mut Budget::unlimited());
     assert_eq!(section.paragraphs.len(), 1);
 }
+
+#[test]
+fn ruby_and_overlap_controls_give_their_texts() {
+    let para = Para::new()
+        .control(23, b"tdut", crate::fixture::ruby(1, "main", "sub"))
+        .control(23, b"tcps", crate::fixture::overlap(1, "ab"));
+    let section = read(&para.bytes(0));
+    let controls: Vec<&Control> = section.paragraphs[0]
+        .content
+        .iter()
+        .filter_map(|inline| match inline {
+            Inline::Control(control) => Some(&**control),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        controls,
+        [
+            &Control::Ruby {
+                base: "main".into(),
+                reading: "sub".into()
+            },
+            &Control::Overlap("ab".into())
+        ]
+    );
+}

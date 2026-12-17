@@ -116,6 +116,7 @@ impl Converter<'_> {
             Inline::Link { target, .. } => target.capacity(),
             Inline::Anchor(name) => name.capacity(),
             Inline::Math(latex) => latex.capacity(),
+            Inline::Ruby { base, reading } => base.capacity().saturating_add(reading.capacity()),
             Inline::Image { alt, target } => alt
                 .capacity()
                 .saturating_add(target.as_ref().map_or(0, String::capacity)),
@@ -400,6 +401,19 @@ impl Converter<'_> {
                 }
                 vec![Inline::NoteRef(index)]
             }
+            Control::Ruby { base, reading } => {
+                if reading.trim().is_empty() {
+                    plain(base)
+                } else if base.trim().is_empty() {
+                    plain(reading)
+                } else {
+                    vec![Inline::Ruby {
+                        base: base.clone(),
+                        reading: reading.clone(),
+                    }]
+                }
+            }
+            Control::Overlap(characters) => plain(characters),
             Control::Bookmark(name) if self.anchors.contains(&format!("#{name}")) => {
                 vec![Inline::Anchor(name.clone())]
             }
@@ -426,6 +440,16 @@ impl Converter<'_> {
             | Control::FieldEnd => Vec::new(),
         }
     }
+}
+
+fn plain(text: &str) -> Vec<Inline> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    vec![Inline::Text {
+        text: text.to_string(),
+        style: TextStyle::default(),
+    }]
 }
 
 fn push(frames: &mut [Frame], inline: Inline) {

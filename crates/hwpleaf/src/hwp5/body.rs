@@ -43,6 +43,8 @@ const HEADER: u32 = id(b"head");
 const FOOTER: u32 = id(b"foot");
 const BOOKMARK: u32 = id(b"bokm");
 const AUTO_NUMBER: u32 = id(b"atno");
+const RUBY: u32 = id(b"tdut");
+const OVERLAP: u32 = id(b"tcps");
 const HIDDEN_COMMENT: u32 = id(b"tcmt");
 const PICTURE: u32 = id(b"$pic");
 const CONTAINER: u32 = id(b"$con");
@@ -344,6 +346,12 @@ impl<'a> Reader<'_, 'a> {
                 paragraphs: self.first_list(record, depth),
             }),
             BOOKMARK => Some(Control::Bookmark(self.bookmark_name(record))),
+            RUBY => {
+                let base = fields.counted_utf16();
+                let reading = fields.counted_utf16();
+                Some(Control::Ruby { base, reading })
+            }
+            OVERLAP => Some(Control::Overlap(fields.counted_utf16())),
             AUTO_NUMBER => {
                 let attributes = fields.u32();
                 let number = u32::from(fields.u16());

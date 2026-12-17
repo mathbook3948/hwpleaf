@@ -274,6 +274,15 @@ pub(crate) enum Control {
         /// The number it showed when the file was saved.
         number: u32,
     },
+    /// Text with a reading guide beside it, such as furigana.
+    Ruby {
+        /// The text the guide annotates.
+        base: String,
+        /// The guide.
+        reading: String,
+    },
+    /// Characters laid over one another in a single cell, as the text of the characters.
+    Overlap(String),
     /// A hidden comment.
     Hidden {
         /// Its content.
@@ -292,7 +301,8 @@ impl Control {
                 description,
                 ..
             } => script.capacity().saturating_add(description.capacity()),
-            Self::Bookmark(name) => name.capacity(),
+            Self::Bookmark(name) | Self::Overlap(name) => name.capacity(),
+            Self::Ruby { base, reading } => base.capacity().saturating_add(reading.capacity()),
             Self::FieldBegin(field) => match &field.kind {
                 FieldKind::Hyperlink { target } => target.capacity(),
                 FieldKind::Other(code) => code.capacity(),

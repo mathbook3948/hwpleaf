@@ -679,6 +679,15 @@ fn flatten<'t>(inlines: &'t [Inline], context: Context, pieces: &mut Vec<Piece<'
         match inline {
             Inline::Text { text, style } => push_text(text, *style, pieces),
             Inline::LineBreak => pieces.push(Piece::Break),
+            Inline::Ruby { base, reading } => {
+                let in_table = context.mode == Mode::Cell;
+                let flat = |text: &str| escape(&text.replace(['\r', '\n'], " "), in_table, false);
+                pieces.push(Piece::Atom(format!(
+                    "<ruby>{}<rt>{}</rt></ruby>",
+                    flat(base),
+                    flat(reading)
+                )));
+            }
             Inline::Anchor(name) => pieces.push(Piece::Atom(anchor_atom(name))),
             Inline::NoteRef(index) => {
                 pieces.push(Piece::Atom(format!("[^{}]", index.saturating_add(1))));

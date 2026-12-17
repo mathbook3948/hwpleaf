@@ -18,11 +18,13 @@ use crate::fixture::group;
 use crate::fixture::markdown;
 use crate::fixture::note;
 use crate::fixture::numbering;
+use crate::fixture::overlap;
 use crate::fixture::para_shape;
 use crate::fixture::para_shape_with;
 use crate::fixture::picture;
 use crate::fixture::picture_component;
 use crate::fixture::rectangle_component;
+use crate::fixture::ruby;
 use crate::fixture::section_definition;
 use crate::fixture::style;
 use crate::fixture::table;
@@ -605,4 +607,38 @@ fn markdown_syntax_in_the_text_is_escaped() {
         plain(&[Para::new().text("1. not a list *star* [x] #")]),
         "1\\. not a list \\*star\\* \\[x\\] #\n"
     );
+}
+
+#[test]
+fn a_ruby_control_is_text_with_its_reading_above() {
+    let para = Para::new()
+        .text("a ")
+        .control(23, b"tdut", ruby(1, "\u{6F22}\u{5B57}", "kanji"))
+        .text(" b");
+    assert_eq!(
+        plain(&[para]),
+        "a <ruby>\u{6F22}\u{5B57}<rt>kanji</rt></ruby> b\n"
+    );
+}
+
+#[test]
+fn a_ruby_control_with_only_one_side_is_plain_text() {
+    let only_base = Para::new().control(23, b"tdut", ruby(1, "base", ""));
+    let only_reading = Para::new().control(23, b"tdut", ruby(1, "", "guide"));
+    assert_eq!(plain(&[only_base, only_reading]), "base\n\nguide\n");
+}
+
+#[test]
+fn ruby_text_is_escaped() {
+    let para = Para::new().control(23, b"tdut", ruby(1, "a<b", "*c"));
+    assert_eq!(plain(&[para]), "<ruby>a\\<b<rt>\\*c</rt></ruby>\n");
+}
+
+#[test]
+fn overlapping_characters_are_plain_text() {
+    let para = Para::new()
+        .text("no. ")
+        .control(23, b"tcps", overlap(1, "12"))
+        .text(".");
+    assert_eq!(plain(&[para]), "no. 12.\n");
 }
