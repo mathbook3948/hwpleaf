@@ -63,6 +63,32 @@ fn sections_come_in_the_order_of_the_spine() {
 }
 
 #[test]
+fn a_section_named_twice_in_another_case_is_read_once() {
+    let hpf = crate::hwpx::fixture::content_hpf(
+        1,
+        "<opf:item id=\"again\" href=\"contents/SECTION0.xml\" media-type=\"application/xml\"/>",
+    )
+    .replace(
+        "<opf:itemref idref=\"section0\"/>",
+        "<opf:itemref idref=\"section0\"/><opf:itemref idref=\"again\"/>",
+    );
+    let body = section(&text("once"));
+    let bytes = zip(
+        &[
+            (
+                "META-INF/container.xml",
+                crate::hwpx::fixture::CONTAINER.as_bytes(),
+            ),
+            ("Contents/content.hpf", hpf.as_bytes()),
+            ("Contents/header.xml", header().as_bytes()),
+            ("Contents/section0.xml", body.as_bytes()),
+        ],
+        false,
+    );
+    assert_eq!(crate::to_markdown(&bytes).unwrap(), "once\n");
+}
+
+#[test]
 fn a_package_without_a_manifest_reads_the_default_parts() {
     let body = section(&text("plain"));
     let head = header();

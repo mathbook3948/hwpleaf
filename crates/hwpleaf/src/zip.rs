@@ -288,7 +288,7 @@ fn compressed_data<'b>(bytes: &'b [u8], entry: &Entry) -> Result<&'b [u8], Error
     bytes.get(start..end).ok_or_else(truncated)
 }
 
-fn key(name: &str) -> String {
+pub(crate) fn key(name: &str) -> String {
     name.trim_start_matches('/').to_ascii_lowercase()
 }
 
