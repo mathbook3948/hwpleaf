@@ -1,0 +1,57 @@
+use crate::convert::Converter;
+use crate::model;
+use crate::model::Block;
+use crate::source::CaptionSide;
+use crate::source::Table;
+
+impl Converter<'_> {
+    /// Appends a table, with its caption before or after it, to `after`.
+    pub(super) fn table(&mut self, table: &Table, after: &mut Vec<Block>) {
+        let mut caption = Vec::new();
+        self.paragraphs(&table.caption.paragraphs, false, &mut caption);
+        let before_table = matches!(table.caption.side, CaptionSide::Top | CaptionSide::Left);
+        if before_table {
+            after.append(&mut caption);
+        }
+        if let Some(converted) = self.grid(table) {
+            after.push(Block::Table(converted));
+        }
+        after.append(&mut caption);
+    }
+
+    fn grid(&mut self, table: &Table) -> Option<model::Table> {
+        crate::work::add(table.cells.len());
+        let mut order: Vec<usize> = (0..table.cells.len()).collect();
+        order.sort_by_key(|&index| {
+            table
+                .cells
+                .get(index)
+                .map_or((u32::MAX, u32::MAX), |cell| (cell.row, cell.col))
+        });
+        let mut present: Vec<u32> = table.cells.iter().map(|cell| cell.row).collect();
+        present.sort_unstable();
+        present.dedup();
+        let mut rows: Vec<model::Row> = vec![model::Row::default(); present.len()];
+        for index in order {
+            let Some(cell) = table.cells.get(index) else {
+                continue;
+            };
+            let Ok(first) = present.binary_search(&cell.row) else {
+                continue;
+            };
+            let end = cell.row.saturating_add(cell.row_span.max(1));
+            let last = present.partition_point(|row| *row < end);
+            let spanned = last.saturating_sub(first).max(1);
+            let mut blocks = Vec::new();
+            self.paragraphs(&cell.paragraphs, false, &mut blocks);
+            if let Some(row) = rows.get_mut(first) {
+                row.cells.push(model::Cell {
+                    blocks,
+                    columns: cell.col_span.max(1),
+                    rows: u32::try_from(spanned).unwrap_or(u32::MAX),
+                });
+            }
+        }
+        (!rows.is_empty()).then_some(model::Table { rows })
+    }
+}

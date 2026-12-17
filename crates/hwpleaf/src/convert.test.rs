@@ -1,0 +1,608 @@
+use crate::fixture::BOLD;
+use crate::fixture::ITALIC;
+use crate::fixture::Para;
+use crate::fixture::STRIKE;
+use crate::fixture::SUBSCRIPT;
+use crate::fixture::SUPERSCRIPT;
+use crate::fixture::Shapes;
+use crate::fixture::UNDERLINE;
+use crate::fixture::bin_data;
+use crate::fixture::bookmark;
+use crate::fixture::bullet;
+use crate::fixture::caption;
+use crate::fixture::cell;
+use crate::fixture::char_shape;
+use crate::fixture::equation;
+use crate::fixture::field;
+use crate::fixture::group;
+use crate::fixture::markdown;
+use crate::fixture::note;
+use crate::fixture::numbering;
+use crate::fixture::para_shape;
+use crate::fixture::para_shape_with;
+use crate::fixture::picture;
+use crate::fixture::picture_component;
+use crate::fixture::rectangle_component;
+use crate::fixture::section_definition;
+use crate::fixture::style;
+use crate::fixture::table;
+use crate::fixture::text_box;
+
+fn plain(paras: &[Para]) -> String {
+    markdown(&Shapes::plain(), paras)
+}
+
+fn styled(shapes: &[u32], paras: &[Para]) -> String {
+    let mut base = Shapes::plain();
+    base.char_shapes = shapes
+        .iter()
+        .map(|attributes| char_shape(*attributes))
+        .collect();
+    markdown(&base, paras)
+}
+
+#[test]
+fn paragraphs_are_separated_by_a_blank_line() {
+    assert_eq!(
+        plain(&[Para::new().text("one"), Para::new().text("two")]),
+        "one\n\ntwo\n"
+    );
+}
+
+#[test]
+fn empty_paragraphs_leave_no_trace() {
+    assert_eq!(
+        plain(&[Para::new(), Para::new().text("one"), Para::new().text("  ")]),
+        "one\n"
+    );
+}
+
+#[test]
+fn a_line_break_is_a_hard_break_and_a_tab_stays_a_tab() {
+    let para = Para::new()
+        .text("a")
+        .unit(10)
+        .text("b")
+        .inline_control(9)
+        .text("c");
+    assert_eq!(plain(&[para]), "a\\\nb\tc\n");
+}
+
+#[test]
+fn emphasis_follows_the_character_shape_of_each_run() {
+    let para = Para::new()
+        .run(0)
+        .text("plain ")
+        .run(1)
+        .text("bold")
+        .run(0)
+        .text(" ")
+        .run(2)
+        .text("italic")
+        .run(0)
+        .text(" ")
+        .run(3)
+        .text("struck");
+    assert_eq!(
+        styled(&[0, BOLD, ITALIC, STRIKE], &[para]),
+        "plain **bold** *italic* ~~struck~~\n"
+    );
+}
+
+#[test]
+fn underline_and_baseline_shifts_become_html() {
+    let para = Para::new()
+        .run(0)
+        .text("a")
+        .run(1)
+        .text("u")
+        .run(0)
+        .text("b")
+        .run(2)
+        .text("2")
+        .run(0)
+        .text("c")
+        .run(3)
+        .text("i");
+    assert_eq!(
+        styled(&[0, UNDERLINE, SUPERSCRIPT, SUBSCRIPT], &[para]),
+        "a<u>u</u>b<sup>2</sup>c<sub>i</sub>\n"
+    );
+}
+
+#[test]
+fn bold_italic_runs_merge_into_one_span() {
+    let para = Para::new().run(0).text("x ").run(1).text("both");
+    assert_eq!(styled(&[0, BOLD | ITALIC], &[para]), "x ***both***\n");
+}
+
+fn outline_shapes() -> Shapes {
+    let mut shapes = Shapes::plain();
+    shapes.para_shapes = vec![
+        para_shape(0, 0, 0),
+        para_shape(1, 0, 0),
+        para_shape(1, 1, 0),
+        para_shape(1, 9 & 7, 0),
+    ];
+    shapes.numberings = vec![numbering(&[("^1.", 0), ("^2.", 8), ("(^3)", 1)])];
+    shapes
+        .styles
+        .push(style("\u{AC1C}\u{C694} 2", "Outline 2", 0, 0));
+    shapes.styles.push(style("x", "Outline 3", 0, 0));
+    shapes
+}
+
+fn with_outline(paras: Vec<Para>) -> Vec<Para> {
+    let mut all = vec![Para::new().control(2, b"secd", section_definition(1, 1, 0))];
+    all.extend(paras);
+    all
+}
+
+#[test]
+fn an_outline_paragraph_is_a_heading_with_its_outline_label() {
+    let paras = with_outline(vec![
+        Para::new().shape(1).text("First"),
+        Para::new().shape(2).text("Sub"),
+        Para::new().shape(2).text("Next"),
+        Para::new().shape(1).text("Second"),
+        Para::new().shape(0).text("body"),
+    ]);
+    assert_eq!(
+        markdown(&outline_shapes(), &paras),
+        "# 1. First\n\n## \u{AC00}. Sub\n\n## \u{B098}. Next\n\n# 2. Second\n\nbody\n"
+    );
+}
+
+#[test]
+fn a_deeper_outline_level_is_capped_at_heading_six() {
+    let mut shapes = outline_shapes();
+    shapes.para_shapes.push(para_shape(1, 6, 0));
+    let paras = with_outline(vec![Para::new().shape(4).text("deep")]);
+    assert!(markdown(&shapes, &paras).starts_with("###### "));
+}
+
+#[test]
+fn a_style_named_outline_makes_a_heading_without_a_label() {
+    let paras = vec![
+        Para::new().style(1).text("Title two"),
+        Para::new().style(2).text("Title three"),
+    ];
+    assert_eq!(
+        markdown(&outline_shapes(), &paras),
+        "## Title two\n\n### Title three\n"
+    );
+}
+
+#[test]
+fn the_outline_label_is_empty_when_the_numbering_shows_none() {
+    let mut shapes = outline_shapes();
+    shapes.numberings = vec![numbering(&[("", 0)])];
+    let paras = with_outline(vec![Para::new().shape(1).text("Plain")]);
+    assert_eq!(markdown(&shapes, &paras), "# Plain\n");
+}
+
+fn list_shapes() -> Shapes {
+    let mut shapes = Shapes::plain();
+    shapes.numberings = vec![
+        numbering(&[("^1.", 0), ("^2)", 8), ("(^3)", 3)]),
+        numbering(&[("^1", 13)]),
+    ];
+    shapes.bullets = vec![bullet(0xF06C)];
+    shapes.para_shapes = vec![
+        para_shape(0, 0, 0),
+        para_shape(2, 0, 1),
+        para_shape(2, 1, 1),
+        para_shape(2, 2, 1),
+        para_shape(3, 0, 1),
+        para_shape(2, 0, 2),
+    ];
+    shapes
+}
+
+#[test]
+fn numbered_paragraphs_count_per_level_and_reset_deeper_levels() {
+    let paras = vec![
+        Para::new().shape(1).text("one"),
+        Para::new().shape(2).text("a"),
+        Para::new().shape(2).text("b"),
+        Para::new().shape(1).text("two"),
+        Para::new().shape(2).text("again"),
+    ];
+    assert_eq!(
+        markdown(&list_shapes(), &paras),
+        "1. one\n   - \u{AC00}) a\n   - \u{B098}) b\n2. two\n   - \u{AC00}) again\n"
+    );
+}
+
+#[test]
+fn a_third_level_label_uses_the_format_of_its_level() {
+    let paras = vec![
+        Para::new().shape(1).text("one"),
+        Para::new().shape(2).text("a"),
+        Para::new().shape(3).text("deep"),
+        Para::new().shape(3).text("deeper"),
+    ];
+    let text = markdown(&list_shapes(), &paras);
+    assert_eq!(
+        text,
+        "1. one\n   - \u{AC00}) a\n     - (i) deep\n     - (ii) deeper\n"
+    );
+}
+
+#[test]
+fn a_bullet_paragraph_is_a_bullet_item() {
+    let paras = vec![
+        Para::new().shape(4).text("x"),
+        Para::new().shape(4).text("y"),
+    ];
+    assert_eq!(markdown(&list_shapes(), &paras), "- x\n- y\n");
+}
+
+#[test]
+fn a_numbering_is_counted_apart_from_the_others() {
+    let paras = vec![
+        Para::new().shape(1).text("a"),
+        Para::new().shape(5).text("b"),
+        Para::new().shape(1).text("c"),
+        Para::new().shape(5).text("d"),
+    ];
+    assert_eq!(
+        markdown(&list_shapes(), &paras),
+        "1. a\n- \u{4E00} b\n2. c\n- \u{4E8C} d\n"
+    );
+}
+
+#[test]
+fn a_paragraph_that_names_a_missing_numbering_is_body_text() {
+    let mut shapes = list_shapes();
+    shapes.para_shapes.push(para_shape(2, 0, 9));
+    assert_eq!(
+        markdown(&shapes, &[Para::new().shape(6).text("lost")]),
+        "lost\n"
+    );
+}
+
+#[test]
+fn a_table_has_its_first_row_as_the_header() {
+    let cells = vec![
+        cell(0, 0, "a"),
+        cell(0, 1, "b"),
+        cell(1, 0, "c"),
+        cell(1, 1, "d"),
+    ];
+    let para = Para::new().control(11, b"tbl ", table(1, 2, 2, &cells, &[]));
+    assert_eq!(plain(&[para]), "| a | b |\n| --- | --- |\n| c | d |\n");
+}
+
+#[test]
+fn a_cell_that_spans_rows_and_columns_is_shown_once() {
+    let cells = vec![
+        cell(0, 0, "wide").span(1, 2),
+        cell(1, 0, "tall").span(2, 1),
+        cell(1, 1, "x"),
+        cell(1, 2, "y"),
+        cell(2, 1, "z"),
+        cell(2, 2, "w"),
+    ];
+    let para = Para::new().control(11, b"tbl ", table(1, 3, 3, &cells, &[]));
+    assert_eq!(
+        plain(&[para]),
+        "| wide |  |  |\n| --- | --- | --- |\n| tall | x | y |\n| tall | z | w |\n"
+    );
+}
+
+#[test]
+fn cells_in_file_order_other_than_reading_order_are_sorted_by_address() {
+    let cells = vec![
+        cell(1, 0, "c"),
+        cell(0, 1, "b"),
+        cell(0, 0, "a"),
+        cell(1, 1, "d"),
+    ];
+    let para = Para::new().control(11, b"tbl ", table(1, 2, 2, &cells, &[]));
+    assert_eq!(plain(&[para]), "| a | b |\n| --- | --- |\n| c | d |\n");
+}
+
+#[test]
+fn a_table_in_a_cell_is_html() {
+    let inner = Para::new().control(
+        11,
+        b"tbl ",
+        table(1, 1, 2, &[cell(0, 0, "p"), cell(0, 1, "q")], &[]),
+    );
+    let outer = vec![
+        cell(0, 0, "head"),
+        cell(1, 0, "").paras(vec![Para::new().text("t"), inner]),
+    ];
+    let para = Para::new().control(11, b"tbl ", table(1, 2, 1, &outer, &[]));
+    let text = plain(&[para]);
+    assert!(
+        text.contains("t<br><table><tr><th>p</th><th>q</th></tr></table>"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_caption_goes_before_or_after_the_table_by_its_side() {
+    let cells = vec![cell(0, 0, "a")];
+    let below = caption(2, 3, &[Para::new().text("below")]);
+    let above = caption(2, 2, &[Para::new().text("above")]);
+    let text = plain(&[
+        Para::new().control(11, b"tbl ", table(1, 1, 1, &cells, &below)),
+        Para::new().control(11, b"tbl ", table(1, 1, 1, &cells, &above)),
+    ]);
+    assert_eq!(text, "| a |\n| --- |\n\nbelow\n\nabove\n\n| a |\n| --- |\n");
+}
+
+#[test]
+fn a_caption_number_is_written_as_digits() {
+    let cells = vec![cell(0, 0, "a")];
+    let caption_paras =
+        Para::new()
+            .text("Table ")
+            .control(18, b"atno", crate::fixture::auto_number(1, 4, 7));
+    let below = caption(2, 3, &[caption_paras]);
+    let text = plain(&[Para::new().control(11, b"tbl ", table(1, 1, 1, &cells, &below))]);
+    assert!(text.ends_with("Table 7\n"), "{text}");
+}
+
+#[test]
+fn notes_are_numbered_in_order_of_reference_and_defined_at_the_end() {
+    let first = Para::new()
+        .text("one")
+        .control(
+            17,
+            b"fn  ",
+            note(1, b"fn  ", &[Para::new().text("first note")]),
+        )
+        .text(" two")
+        .control(
+            17,
+            b"en  ",
+            note(1, b"en  ", &[Para::new().text("second note")]),
+        );
+    assert_eq!(
+        plain(&[first]),
+        "one[^1] two[^2]\n\n[^1]: first note\n[^2]: second note\n"
+    );
+}
+
+#[test]
+fn a_note_leaves_out_its_own_automatic_number() {
+    let inside = Para::new()
+        .control(18, b"atno", crate::fixture::auto_number(3, 1, 1))
+        .text(" text");
+    let para = Para::new()
+        .text("x")
+        .control(17, b"fn  ", note(1, b"fn  ", &[inside]));
+    assert_eq!(plain(&[para]), "x[^1]\n\n[^1]: text\n");
+}
+
+#[test]
+fn a_note_in_a_cell_is_numbered_in_reading_order() {
+    let in_cell = Para::new().text("c").control(
+        17,
+        b"fn  ",
+        note(1, b"fn  ", &[Para::new().text("cell note")]),
+    );
+    let cells = vec![cell(0, 0, "").paras(vec![in_cell])];
+    let table = Para::new().control(11, b"tbl ", table(1, 1, 1, &cells, &[]));
+    let after = Para::new().text("after").control(
+        17,
+        b"fn  ",
+        note(1, b"fn  ", &[Para::new().text("later")]),
+    );
+    let text = plain(&[table, after]);
+    assert!(text.contains("| c[^1] |"), "{text}");
+    assert!(text.contains("after[^2]"), "{text}");
+}
+
+fn link(target: &str, text: &str) -> Para {
+    Para::new()
+        .text("see ")
+        .control(3, b"%hlk", field(1, b"%hlk", target))
+        .text(text)
+        .field_end()
+}
+
+#[test]
+fn a_hyperlink_field_becomes_a_link_to_its_target() {
+    assert_eq!(
+        plain(&[link("http\\://example.com/a;1;0;0;", "here")]),
+        "see [here](http://example.com/a)\n"
+    );
+}
+
+#[test]
+fn a_run_in_a_hyperlink_has_no_underline() {
+    let mut shapes = Shapes::plain();
+    shapes.char_shapes = vec![char_shape(0), char_shape(UNDERLINE)];
+    let para = Para::new()
+        .run(1)
+        .text("a ")
+        .control(3, b"%hlk", field(1, b"%hlk", "http\\://x.org;1;0;0;"))
+        .text("linked")
+        .field_end()
+        .text(" b");
+    assert_eq!(
+        markdown(&shapes, &[para]),
+        "<u>a</u> [linked](http://x.org) <u>b</u>\n"
+    );
+}
+
+#[test]
+fn a_bookmark_is_an_anchor_only_when_a_link_targets_it() {
+    let target = Para::new()
+        .control(22, b"bokm", bookmark(1, "chapter"))
+        .text("here");
+    let other = Para::new()
+        .control(22, b"bokm", bookmark(1, "unused"))
+        .text("there");
+    let text = plain(&[link("#chapter;1;0;0;", "jump"), target, other]);
+    assert_eq!(
+        text,
+        "see [jump](#chapter)\n\n<a id=\"chapter\"></a>here\n\nthere\n"
+    );
+}
+
+#[test]
+fn a_click_here_field_keeps_its_text() {
+    let para = Para::new()
+        .control(3, b"%clk", field(1, b"%clk", "guide"))
+        .text("filled")
+        .field_end();
+    assert_eq!(plain(&[para]), "filled\n");
+}
+
+#[test]
+fn an_unclosed_hyperlink_still_ends_with_its_paragraph() {
+    let para = Para::new()
+        .control(3, b"%hlk", field(1, b"%hlk", "http\\://x.org;1;0;0;"))
+        .text("open");
+    assert_eq!(plain(&[para]), "[open](http://x.org)\n");
+}
+
+fn picture_shapes() -> Shapes {
+    let mut shapes = Shapes::plain();
+    shapes.bin_data = vec![bin_data("png", 1), bin_data("jpg", 2)];
+    shapes
+}
+
+#[test]
+fn a_picture_is_an_image_of_its_binary_item_with_its_description_as_alt() {
+    let para = Para::new().control(11, b"gso ", picture(1, "a cat\r\nsitting", 2, &[]));
+    assert_eq!(
+        markdown(&picture_shapes(), &[para]),
+        "![a cat sitting](BinData/BIN0002.jpg)\n"
+    );
+}
+
+#[test]
+fn a_picture_without_a_description_has_empty_alt() {
+    let para = Para::new().control(11, b"gso ", picture(1, "", 1, &[]));
+    assert_eq!(
+        markdown(&picture_shapes(), &[para]),
+        "![](BinData/BIN0001.png)\n"
+    );
+}
+
+#[test]
+fn a_picture_of_a_missing_item_has_no_target() {
+    let para = Para::new().control(11, b"gso ", picture(1, "x", 9, &[]));
+    assert_eq!(markdown(&picture_shapes(), &[para]), "![x]()\n");
+}
+
+#[test]
+fn a_picture_caption_goes_by_its_side() {
+    let above = caption(2, 2, &[Para::new().text("Figure")]);
+    let para = Para::new().control(11, b"gso ", picture(1, "p", 1, &above));
+    assert_eq!(
+        markdown(&picture_shapes(), &[para]),
+        "Figure\n\n![p](BinData/BIN0001.png)\n"
+    );
+}
+
+#[test]
+fn the_text_of_a_text_box_follows_the_paragraph_that_holds_it() {
+    let para = Para::new().text("before").control(
+        11,
+        b"gso ",
+        text_box(1, &[Para::new().text("inside"), Para::new().text("more")]),
+    );
+    assert_eq!(plain(&[para]), "before\n\ninside\n\nmore\n");
+}
+
+#[test]
+fn a_group_gives_the_pictures_and_text_of_its_members() {
+    let members = vec![
+        picture_component(3, 1),
+        rectangle_component(3, &[Para::new().text("label")]),
+        picture_component(3, 2),
+    ];
+    let para = Para::new().control(11, b"gso ", group(1, &members));
+    assert_eq!(
+        markdown(&picture_shapes(), &[para]),
+        "![](BinData/BIN0001.png)![](BinData/BIN0002.jpg)\n\nlabel\n"
+    );
+}
+
+#[test]
+fn an_equation_is_its_script_in_inline_code_until_it_is_converted() {
+    let para = Para::new()
+        .text("so ")
+        .control(11, b"eqed", equation(1, "x over y"))
+        .text(" holds");
+    assert_eq!(plain(&[para]), "so `x over y` holds\n");
+}
+
+#[test]
+fn a_header_and_a_footer_are_not_rendered() {
+    let header = crate::fixture::note(1, b"head", &[Para::new().text("running head")]);
+    let footer = crate::fixture::note(1, b"foot", &[Para::new().text("running foot")]);
+    let para = Para::new()
+        .control(16, b"head", header)
+        .control(16, b"foot", footer)
+        .text("body");
+    assert_eq!(plain(&[para]), "body\n");
+}
+
+#[test]
+fn a_hidden_comment_is_not_rendered() {
+    let hidden = crate::fixture::note(1, b"tcmt", &[Para::new().text("secret")]);
+    let para = Para::new().text("shown").control(15, b"tcmt", hidden);
+    assert_eq!(plain(&[para]), "shown\n");
+}
+
+#[test]
+fn pages_are_marked_where_the_layout_starts_one() {
+    let paras = vec![
+        Para::new().page_start().text("one"),
+        Para::new().text("still one"),
+        Para::new().page_start().text("two"),
+        Para::new().divide(4).text("three"),
+    ];
+    assert_eq!(
+        plain(&paras),
+        "<!-- page 1 -->\n\none\n\nstill one\n\n<!-- page 2 -->\n\ntwo\n\n<!-- page 3 -->\n\nthree\n"
+    );
+}
+
+#[test]
+fn a_document_of_one_page_has_no_page_marker() {
+    assert_eq!(plain(&[Para::new().page_start().text("only")]), "only\n");
+}
+
+#[test]
+fn a_paragraph_shape_that_breaks_the_page_starts_a_page() {
+    let mut shapes = Shapes::plain();
+    shapes.para_shapes = vec![para_shape(0, 0, 0), para_shape_with(0, 0, 0, 1 << 19)];
+    let paras = vec![Para::new().text("a"), Para::new().shape(1).text("b")];
+    assert_eq!(
+        markdown(&shapes, &paras),
+        "<!-- page 1 -->\n\na\n\n<!-- page 2 -->\n\nb\n"
+    );
+}
+
+#[test]
+fn a_second_section_starts_a_page() {
+    let shapes = Shapes::plain();
+    let file = crate::fixture::hwp(
+        &shapes,
+        &[
+            crate::fixture::paragraphs(0, &[Para::new().text("s1")]),
+            crate::fixture::paragraphs(0, &[Para::new().text("s2")]),
+        ],
+    );
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "<!-- page 1 -->\n\ns1\n\n<!-- page 2 -->\n\ns2\n"
+    );
+}
+
+#[test]
+fn markdown_syntax_in_the_text_is_escaped() {
+    assert_eq!(
+        plain(&[Para::new().text("1. not a list *star* [x] #")]),
+        "1\\. not a list \\*star\\* \\[x\\] #\n"
+    );
+}

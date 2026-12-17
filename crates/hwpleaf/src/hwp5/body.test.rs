@@ -1,0 +1,306 @@
+use super::*;
+use crate::fixture::Cell as FixtureCell;
+use crate::fixture::Para;
+use crate::fixture::record;
+use crate::source::Control;
+use crate::source::Inline;
+
+fn read(bytes: &[u8]) -> Section {
+    let mut budget = u64::MAX;
+    let records = Records::parse(bytes, &mut budget).unwrap();
+    read_section(&records, 64)
+}
+
+fn texts(paragraph: &Paragraph) -> Vec<(String, usize)> {
+    paragraph
+        .content
+        .iter()
+        .filter_map(|inline| match inline {
+            Inline::Text { text, char_shape } => Some((text.clone(), *char_shape)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn text_is_split_where_the_character_shape_changes() {
+    let para = Para::new()
+        .run(4)
+        .text("ab")
+        .run(5)
+        .text("cd")
+        .run(4)
+        .text("e");
+    let section = read(&para.bytes(0));
+    assert_eq!(
+        texts(&section.paragraphs[0]),
+        [("ab".into(), 4), ("cd".into(), 5), ("e".into(), 4)]
+    );
+}
+
+#[test]
+fn run_positions_count_the_units_of_controls() {
+    let para = Para::new()
+        .run(0)
+        .text("a")
+        .inline_control(9)
+        .run(2)
+        .text("b");
+    let section = read(&para.bytes(0));
+    assert_eq!(
+        texts(&section.paragraphs[0]),
+        [("a".into(), 0), ("b".into(), 2)]
+    );
+    assert!(matches!(section.paragraphs[0].content[1], Inline::Tab));
+}
+
+#[test]
+fn runs_given_out_of_order_are_sorted_by_position() {
+    let data = [
+        [7u32.to_le_bytes(), 2u32.to_le_bytes()].concat(),
+        [0u32.to_le_bytes(), 1u32.to_le_bytes()].concat(),
+    ]
+    .concat();
+    assert_eq!(char_shape_runs(&data), [(0, 1), (7, 2)]);
+}
+
+#[test]
+fn control_characters_become_line_breaks_spaces_and_hyphens() {
+    let para = Para::new()
+        .text("a")
+        .unit(10)
+        .text("b")
+        .unit(30)
+        .text("c")
+        .unit(24)
+        .text("d")
+        .unit(0)
+        .unit(27);
+    let section = read(&para.bytes(0));
+    let content = &section.paragraphs[0].content;
+    assert_eq!(content.len(), 3);
+    assert!(matches!(&content[0], Inline::Text { text, .. } if text == "a"));
+    assert!(matches!(content[1], Inline::LineBreak));
+    assert!(matches!(&content[2], Inline::Text { text, .. } if text == "b c-d"));
+}
+
+#[test]
+fn a_surrogate_pair_is_one_character() {
+    let para = Para::new().unit(0xD83D).unit(0xDE00);
+    let section = read(&para.bytes(0));
+    assert_eq!(texts(&section.paragraphs[0])[0].0, "\u{1F600}");
+}
+
+#[test]
+fn the_header_gives_the_shape_style_and_breaks() {
+    let para = Para::new()
+        .shape(7)
+        .style(3)
+        .divide(0x0C)
+        .page_start()
+        .text("x");
+    let section = read(&para.bytes(0));
+    let paragraph = &section.paragraphs[0];
+    assert_eq!((paragraph.para_shape, paragraph.style), (7, 3));
+    assert!(paragraph.page_break && paragraph.column_break && paragraph.starts_page);
+    let plain = read(&Para::new().text("y").bytes(0));
+    assert!(!plain.paragraphs[0].page_break && !plain.paragraphs[0].starts_page);
+}
+
+#[test]
+fn controls_are_paired_with_their_records_by_id() {
+    let first = crate::fixture::note(1, b"fn  ", &[Para::new().text("one")]);
+    let second = crate::fixture::note(1, b"en  ", &[Para::new().text("two")]);
+    let para = Para::new()
+        .control(17, b"en  ", second)
+        .control(17, b"fn  ", first);
+    let section = read(&para.bytes(0));
+    let kinds: Vec<NoteKind> = section.paragraphs[0]
+        .content
+        .iter()
+        .filter_map(|inline| match inline {
+            Inline::Control(control) => match &**control {
+                Control::Note { kind, .. } => Some(*kind),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(kinds, [NoteKind::Endnote, NoteKind::Footnote]);
+}
+
+#[test]
+fn a_control_with_no_record_is_dropped() {
+    let mut para = Para::new().text("a").control(17, b"fn  ", Vec::new());
+    para = para.text("b");
+    let section = read(&para.bytes(0));
+    assert_eq!(texts(&section.paragraphs[0]).len(), 2);
+    assert_eq!(section.paragraphs[0].content.len(), 2);
+}
+
+#[test]
+fn an_unknown_control_is_skipped() {
+    let unknown = crate::fixture::control_header(1, b"zzzz", &[1, 2, 3]);
+    let para = Para::new().control(11, b"zzzz", unknown).text("kept");
+    let section = read(&para.bytes(0));
+    assert_eq!(texts(&section.paragraphs[0])[0].0, "kept");
+}
+
+#[test]
+fn a_section_definition_gives_the_outline_numbering_and_the_first_page_number() {
+    let para = Para::new().control(2, b"secd", crate::fixture::section_definition(1, 3, 5));
+    let section = read(&para.bytes(0));
+    assert_eq!(section.outline_numbering, Some(2));
+    assert_eq!(section.page_start, Some(5));
+    let none = read(
+        &Para::new()
+            .control(2, b"secd", crate::fixture::section_definition(1, 0, 0))
+            .bytes(0),
+    );
+    assert_eq!((none.outline_numbering, none.page_start), (None, None));
+}
+
+fn only_table(section: &Section) -> &crate::source::Table {
+    match &section.paragraphs[0].content[0] {
+        Inline::Control(control) => match &**control {
+            Control::Table(table) => table,
+            other => panic!("{other:?}"),
+        },
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_table_gives_its_cells_with_addresses_spans_and_paragraphs() {
+    let cells = vec![
+        crate::fixture::cell(0, 0, "a").span(2, 1),
+        crate::fixture::cell(0, 1, "b"),
+        FixtureCell {
+            row: 1,
+            col: 1,
+            row_span: 1,
+            col_span: 3,
+            paras: vec![Para::new().text("c"), Para::new().text("d")],
+        },
+    ];
+    let para = Para::new().control(11, b"tbl ", crate::fixture::table(1, 2, 4, &cells, &[]));
+    let section = read(&para.bytes(0));
+    let table = only_table(&section);
+    assert_eq!((table.rows, table.cols), (2, 4));
+    assert_eq!(table.cells.len(), 3);
+    assert_eq!((table.cells[0].row_span, table.cells[0].col_span), (2, 1));
+    assert_eq!(
+        (
+            table.cells[2].row,
+            table.cells[2].col,
+            table.cells[2].col_span
+        ),
+        (1, 1, 3)
+    );
+    assert_eq!(table.cells[2].paragraphs.len(), 2);
+}
+
+#[test]
+fn a_cell_whose_paragraphs_are_children_of_its_list_header_reads_the_same() {
+    let mut out = crate::fixture::control_header(1, b"tbl ", &crate::fixture::common(""));
+    out.extend(record(0x4D, 2, &[0, 0, 0, 0, 1, 0, 1, 0]));
+    let mut tail = Vec::new();
+    tail.extend([0u8; 8]);
+    out.extend(crate::fixture::list_header(2, 1, &tail[..0]));
+    out.extend(crate::fixture::paragraphs(3, &[Para::new().text("nested")]));
+    let para = Para::new().control(11, b"tbl ", out);
+    let section = read(&para.bytes(0));
+    let table = only_table(&section);
+    assert_eq!(table.cells[0].paragraphs.len(), 1);
+    assert_eq!(table.cells[0].col_span, 1);
+}
+
+#[test]
+fn a_cell_list_header_with_a_lying_paragraph_count_reads_what_is_there() {
+    let mut out = crate::fixture::control_header(1, b"tbl ", &crate::fixture::common(""));
+    out.extend(record(0x4D, 2, &[0, 0, 0, 0, 1, 0, 1, 0]));
+    out.extend(crate::fixture::list_header(2, 60000, &[]));
+    out.extend(crate::fixture::paragraphs(2, &[Para::new().text("only")]));
+    let para = Para::new().control(11, b"tbl ", out);
+    let section = read(&para.bytes(0));
+    assert_eq!(only_table(&section).cells[0].paragraphs.len(), 1);
+}
+
+#[test]
+fn a_hyperlink_field_gives_its_target_without_the_escapes_and_options() {
+    let command = "http\\://a.b/c\\;d;1;0;0;";
+    let para = Para::new()
+        .control(3, b"%hlk", crate::fixture::field(1, b"%hlk", command))
+        .field_end();
+    let section = read(&para.bytes(0));
+    match &section.paragraphs[0].content[0] {
+        Inline::Control(control) => match &**control {
+            Control::FieldBegin(field) => assert_eq!(
+                field.kind,
+                FieldKind::Hyperlink {
+                    target: "http://a.b/c;d".to_string()
+                }
+            ),
+            other => panic!("{other:?}"),
+        },
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(
+        &section.paragraphs[0].content[1],
+        Inline::Control(control) if **control == Control::FieldEnd
+    ));
+}
+
+#[test]
+fn a_bookmark_gives_its_name_from_the_parameter_set() {
+    let para = Para::new().control(22, b"bokm", crate::fixture::bookmark(1, "name1"));
+    let section = read(&para.bytes(0));
+    assert!(matches!(
+        &section.paragraphs[0].content[0],
+        Inline::Control(control) if **control == Control::Bookmark("name1".to_string())
+    ));
+}
+
+#[test]
+fn a_picture_gives_its_binary_item_and_description() {
+    let para = Para::new().control(11, b"gso ", crate::fixture::picture(1, "alt", 4, &[]));
+    let section = read(&para.bytes(0));
+    let Inline::Control(control) = &section.paragraphs[0].content[0] else {
+        panic!();
+    };
+    let Control::Shape(shape) = &**control else {
+        panic!();
+    };
+    assert_eq!(shape.kind, ShapeKind::Picture { bin_item: Some(3) });
+    assert_eq!(shape.description, "alt");
+}
+
+#[test]
+fn an_equation_gives_its_script() {
+    let para = Para::new().control(11, b"eqed", crate::fixture::equation(1, "a over b"));
+    let section = read(&para.bytes(0));
+    let Inline::Control(control) = &section.paragraphs[0].content[0] else {
+        panic!();
+    };
+    assert!(matches!(&**control, Control::Equation { script, .. } if script == "a over b"));
+}
+
+#[test]
+fn nesting_past_the_depth_limit_is_dropped_without_recursing() {
+    let mut inner = Para::new().text("deep");
+    for _ in 0..40 {
+        let cells = vec![FixtureCell {
+            row: 0,
+            col: 0,
+            row_span: 1,
+            col_span: 1,
+            paras: vec![inner],
+        }];
+        inner = Para::new().control(11, b"tbl ", crate::fixture::table(1, 1, 1, &cells, &[]));
+    }
+    let bytes = inner.bytes(0);
+    let mut budget = u64::MAX;
+    let records = Records::parse(&bytes, &mut budget).unwrap();
+    let section = read_section(&records, 8);
+    assert_eq!(section.paragraphs.len(), 1);
+}

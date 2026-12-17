@@ -1,0 +1,175 @@
+use super::*;
+use crate::fixture::Para;
+use crate::fixture::Shapes;
+use crate::fixture::compound_streams;
+use crate::fixture::doc_info;
+use crate::fixture::file_header;
+use crate::fixture::hwp_with;
+use crate::fixture::paragraphs;
+
+fn body(text: &str) -> Vec<u8> {
+    paragraphs(0, &[Para::new().text(text)])
+}
+
+fn info() -> Vec<u8> {
+    doc_info(&Shapes::plain())
+}
+
+fn first_text(document: &Document) -> String {
+    match &document.sections[0].paragraphs[0].content[0] {
+        crate::source::Inline::Text { text, .. } => text.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn an_uncompressed_and_a_compressed_document_read_the_same() {
+    let plain = hwp_with(0, &info(), &[body("hello")]);
+    let packed = hwp_with(1, &info(), &[body("hello")]);
+    let limits = Limits::default();
+    let one = read(&plain, &limits).unwrap();
+    let two = read(&packed, &limits).unwrap();
+    assert_eq!(one, two);
+    assert_eq!(first_text(&one), "hello");
+}
+
+#[test]
+fn sections_are_read_in_order_until_one_is_missing() {
+    let file = hwp_with(0, &info(), &[body("a"), body("b"), body("c")]);
+    let document = read(&file, &Limits::default()).unwrap();
+    assert_eq!(document.sections.len(), 3);
+}
+
+#[test]
+fn a_compound_file_without_a_file_header_is_not_hwp() {
+    let file = compound_streams(&[("WordDocument", b"data")]);
+    let error = read(&file, &Limits::default()).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::NotHwp);
+}
+
+#[test]
+fn a_file_header_with_another_signature_is_not_hwp() {
+    let mut header = file_header(0);
+    header[0] = b'X';
+    let file = compound_streams(&[("FileHeader", &header)]);
+    let error = read(&file, &Limits::default()).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::NotHwp);
+}
+
+#[test]
+fn a_password_a_distribution_flag_and_drm_are_unsupported() {
+    for attributes in [1 << 1, 1 << 2, 1 << 4, (1 << 2) | 1] {
+        let file = hwp_with(attributes, &info(), &[body("x")]);
+        let error = read(&file, &Limits::default()).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Unsupported, "{attributes}");
+    }
+}
+
+#[test]
+fn a_document_without_doc_info_or_body_is_damaged() {
+    let header = file_header(0);
+    let no_info = compound_streams(&[("FileHeader", &header)]);
+    assert_eq!(
+        read(&no_info, &Limits::default()).unwrap_err().kind(),
+        ErrorKind::Damaged
+    );
+    let info = info();
+    let no_body = compound_streams(&[("FileHeader", &header), ("DocInfo", &info)]);
+    assert_eq!(
+        read(&no_body, &Limits::default()).unwrap_err().kind(),
+        ErrorKind::Damaged
+    );
+}
+
+#[test]
+fn a_cut_compound_file_is_damaged() {
+    let file = hwp_with(0, &info(), &[body("hello")]);
+    let error = read(&file[..300], &Limits::default()).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Damaged);
+}
+
+#[test]
+fn a_section_cut_in_the_middle_gives_the_paragraphs_before_the_cut() {
+    let mut text = paragraphs(0, &[Para::new().text("kept"), Para::new().text("lost")]);
+    text.truncate(text.len() - 10);
+    let file = hwp_with(0, &info(), &[text]);
+    let document = read(&file, &Limits::default()).unwrap();
+    assert_eq!(first_text(&document), "kept");
+}
+
+#[test]
+fn a_compressed_section_with_a_damaged_tail_gives_what_inflated() {
+    let lines: Vec<Para> = (0..400)
+        .map(|n| Para::new().text(&format!("line {n}")))
+        .collect();
+    let mut packed = crate::fixture::compress(&paragraphs(0, &lines));
+    let cut = packed.len() / 2;
+    packed.truncate(cut);
+    let header = file_header(1);
+    let info = crate::fixture::compress(&info());
+    let file = compound_streams(&[
+        ("FileHeader", &header),
+        ("DocInfo", &info),
+        ("BodyText/Section0", &packed),
+    ]);
+    let document = read(&file, &Limits::default()).unwrap();
+    assert!(!document.sections[0].paragraphs.is_empty());
+    assert_eq!(first_text(&document), "line 0");
+}
+
+#[test]
+fn a_stream_larger_than_the_limit_fails_with_the_limit_error() {
+    let file = hwp_with(0, &info(), &[body(&"x".repeat(5000))]);
+    let limits = Limits {
+        max_stream_bytes: 1000,
+        ..Limits::default()
+    };
+    assert_eq!(
+        read(&file, &limits).unwrap_err().kind(),
+        ErrorKind::LimitExceeded
+    );
+}
+
+#[test]
+fn a_stream_that_inflates_past_the_limit_fails_before_it_grows() {
+    let file = hwp_with(1, &info(), &[body(&"x".repeat(200_000))]);
+    let limits = Limits {
+        max_stream_bytes: 10_000,
+        ..Limits::default()
+    };
+    assert_eq!(
+        read(&file, &limits).unwrap_err().kind(),
+        ErrorKind::LimitExceeded
+    );
+}
+
+#[test]
+fn streams_together_past_the_total_limit_fail() {
+    let file = hwp_with(
+        0,
+        &info(),
+        &[body(&"x".repeat(3000)), body(&"y".repeat(3000))],
+    );
+    let limits = Limits {
+        max_total_bytes: 4000,
+        ..Limits::default()
+    };
+    assert_eq!(
+        read(&file, &limits).unwrap_err().kind(),
+        ErrorKind::LimitExceeded
+    );
+}
+
+#[test]
+fn more_records_than_the_limit_fail() {
+    let many: Vec<Para> = (0..50).map(|_| Para::new().text("x")).collect();
+    let file = hwp_with(0, &info(), &[paragraphs(0, &many)]);
+    let limits = Limits {
+        max_records: 20,
+        ..Limits::default()
+    };
+    assert_eq!(
+        read(&file, &limits).unwrap_err().kind(),
+        ErrorKind::LimitExceeded
+    );
+}

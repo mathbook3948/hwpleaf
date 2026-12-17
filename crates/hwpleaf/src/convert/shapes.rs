@@ -1,0 +1,58 @@
+use crate::convert::Around;
+use crate::convert::Converter;
+use crate::model::Inline;
+use crate::source::BinItem;
+use crate::source::CaptionSide;
+use crate::source::Shape;
+use crate::source::ShapeKind;
+
+impl Converter<'_> {
+    /// The pictures of a shape as images, and its text and caption as blocks around the
+    /// paragraph that holds it.
+    pub(super) fn shape(&mut self, shape: &Shape, around: &mut Around) -> Vec<Inline> {
+        let mut inlines = Vec::new();
+        self.shape_into(shape, &mut inlines, around);
+        let mut caption = Vec::new();
+        self.paragraphs(&shape.caption.paragraphs, false, &mut caption);
+        match shape.caption.side {
+            CaptionSide::Top | CaptionSide::Left => around.before.append(&mut caption),
+            CaptionSide::Bottom | CaptionSide::Right => around.after.append(&mut caption),
+        }
+        inlines
+    }
+
+    fn shape_into(&mut self, shape: &Shape, inlines: &mut Vec<Inline>, around: &mut Around) {
+        crate::work::add(1);
+        match &shape.kind {
+            ShapeKind::Picture { bin_item } => inlines.push(Inline::Image {
+                alt: shape
+                    .description
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                target: bin_item.and_then(|index| self.bin_target(index)),
+            }),
+            ShapeKind::Group(children) => {
+                for child in children {
+                    self.shape_into(child, inlines, around);
+                }
+            }
+            ShapeKind::Other => {}
+        }
+        self.paragraphs(&shape.paragraphs, false, &mut around.after);
+    }
+
+    fn bin_target(&self, index: usize) -> Option<String> {
+        match self.source.bin_items.get(index)? {
+            BinItem::Embedding { id, extension } => {
+                if extension.is_empty() {
+                    Some(format!("BinData/BIN{id:04X}"))
+                } else {
+                    Some(format!("BinData/BIN{id:04X}.{extension}"))
+                }
+            }
+            BinItem::Link { path } => Some(path.clone()),
+            BinItem::Storage { .. } => None,
+        }
+    }
+}
