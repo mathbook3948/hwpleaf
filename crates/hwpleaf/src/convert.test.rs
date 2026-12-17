@@ -642,3 +642,38 @@ fn overlapping_characters_are_plain_text() {
         .text(".");
     assert_eq!(plain(&[para]), "no. 12.\n");
 }
+
+fn picture_alt(description: &str) -> String {
+    let para = Para::new().control(11, b"gso ", picture(1, description, 0, &[]));
+    plain(&[para])
+}
+
+#[test]
+fn the_description_hancom_writes_by_itself_is_not_alt_text() {
+    let korean = "\u{ADF8}\u{B9BC}\u{C785}\u{B2C8}\u{B2E4}.";
+    assert_eq!(picture_alt(korean), "![]()\n");
+    let with_lines = format!(
+        "{korean}\r\n\u{C6D0}\u{BCF8} \u{ADF8}\u{B9BC}\u{C758} \u{C774}\u{B984}: a.jpg\r\nF-stop : 2.8"
+    );
+    assert_eq!(picture_alt(&with_lines), "![]()\n");
+    let joined = format!("{korean}name: a.bmpsize: 3pixel");
+    assert_eq!(picture_alt(&joined), "![]()\n");
+    assert_eq!(
+        picture_alt("This is Picture.\r\nOriginal Picture Name: a.png"),
+        "![]()\n"
+    );
+}
+
+#[test]
+fn a_description_the_author_wrote_stays_alt_text() {
+    let korean = "\u{ADF8}\u{B9BC}\u{C785}\u{B2C8}\u{B2E4}.";
+    assert_eq!(picture_alt("a cat"), "![a cat]()\n");
+    assert_eq!(
+        picture_alt(&format!("{korean} a logo")),
+        format!("![{korean} a logo]()\n")
+    );
+    assert_eq!(
+        picture_alt(&format!("{korean}\r\na logo of the firm")),
+        format!("![{korean} a logo of the firm]()\n")
+    );
+}
