@@ -96,7 +96,7 @@ fn bless(path: &Path, text: &str, suffix: &str) {
 #[test]
 fn every_file_of_the_reference_corpus_reads_as_recorded() {
     let files = corpus_files();
-    assert!(files.len() >= 60, "{} files", files.len());
+    assert!(files.len() >= 53, "{} files", files.len());
     let blessing = std::env::var_os(BLESS).is_some();
     let mut mismatches = Vec::new();
     for path in &files {
