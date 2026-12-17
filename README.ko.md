@@ -55,7 +55,7 @@ hwpxlib의 테스트 문서와, hwpleaf가 이를 변환한 Markdown을 손대�
 </tr>
 </table>
 
-문서는 hwpxlib의 테스트 파일 [ParaHead.hwpx](https://github.com/neolord0/hwpxlib/blob/5c41a49b6af6/testFile/tool/textextractor/ParaHead.hwpx)이고, [Apache License 2.0](https://github.com/neolord0/hwpxlib/blob/5c41a49b6af6/license.txt)을 따릅니다. 그림은 한컴오피스가 파일 안에 저장해 둔 첫 페이지 미리보기라서, 한컴이 직접 그린 모습입니다. 파일과 이 예시를 다시 만드는 스크립트는 [.github/assets](https://github.com/mathbook3948/hwpleaf/tree/main/.github/assets)에 있습니다.
+문서는 hwpxlib의 테스트 파일 [ParaHead.hwpx](https://github.com/neolord0/hwpxlib/blob/5c41a49b6af6/testFile/tool/textextractor/ParaHead.hwpx)이고, [Apache License 2.0](https://github.com/neolord0/hwpxlib/blob/5c41a49b6af6/license.txt)을 따릅니다. 그림은 한컴오피스가 파일 안에 저장해 둔 첫 페이지 미리보기라서, 한컴이 직접 그린 모습입니다. 이 예시를 다시 만드는 스크립트는 [.github/assets](https://github.com/mathbook3948/hwpleaf/tree/main/.github/assets)에 있습니다.
 
 ```sh
 cargo add hwpleaf
@@ -73,17 +73,14 @@ Rust 1.100 이상이 필요합니다. HWP 5.0인지 HWPX인지는 파일 앞부�
 
 ## 지원하는 것
 
-- **텍스트와 구조:** 제목과 문단, 굵게, 기울임, 밑줄(`<u>`), 취소선, 위첨자와 아래첨자.
-- **목록:** 한컴오피스가 계산한 `1.`, `가.`, `3.1.` 같은 번호를 그대로 쓰는 글머리 기호 목록과 번호 목록. 수준에 따라 중첩합니다.
-- **테이블:** GitHub 테이블로 변환합니다. 병합된 셀은 한 번만 나오고, 테이블 안의 테이블은 `colspan`, `rowspan`을 쓴 인라인 HTML로 바꿉니다.
-- **링크와 각주:** 하이퍼링크, 상호 참조, 책갈피 링크, 각주와 미주, 그리고 중첩 목록으로 바꾼 차례 항목.
-- **페이지:** 문서가 두 페이지 이상이면 페이지가 시작되는 곳마다 `<!-- page 2 -->` 표시를 넣고, 그 페이지의 헤더와 푸터를 `<!-- header -->`, `<!-- footer -->` 주석 사이에 적습니다.
-- **그 밖의 요소:** LaTeX로 바꾼 수식, 글상자, 루비 텍스트, 양식 컨트롤의 보이는 값, 대체 텍스트와 파일 안 경로로 표시한 그림.
-- **배포용 문서**도 다른 HWP 5.0 문서처럼 읽습니다.
+- **구조:** 제목, 문단, 강조, 한컴오피스가 계산한 번호(`1.`, `가.`, `3.1.`)를 그대로 쓰는 목록, GitHub 테이블. 테이블 안의 테이블은 인라인 HTML로 씁니다.
+- **링크와 각주:** 하이퍼링크, 상호 참조, 각주와 미주, 그리고 중첩 목록으로 바꾼 차례.
+- **페이지:** 페이지가 시작되는 곳마다 `<!-- page 2 -->` 표시와 그 페이지의 헤더, 푸터.
+- **수식**은 LaTeX로 바꾸고, **배포용 문서**도 다른 HWP 5.0 문서처럼 읽습니다.
 
 색, 폰트, 크기, 레이아웃은 일부러 뺍니다. 바탕쪽(마스터 페이지), 숨은 설명, 메모, 차트 텍스트, 글맵시도 넣지 않습니다. 변경 내용 추적은 읽지 않으므로, 추적을 켜고 삭제한 텍스트가 파일에 남아 있으면 Markdown에도 남습니다. 이미지 파일은 꺼내 주지 않고, Markdown에는 `BinData/image1.jpg`처럼 파일 안에서 그림이 놓인 경로만 적습니다. HWP 3.x 파일, 암호나 DRM으로 보호한 문서, 암호화한 HWPX 패키지는 오류로 처리합니다.
 
-## 출처를 알 수 없는 파일
+## 신뢰할 수 없는 파일
 
 HWP와 HWPX 파일은 신뢰할 수 없는 입력으로 다룹니다. hwpleaf는 어떤 파일에서도 패닉하지 않게 만들었고, `Limits` 안에서만 읽습니다. 기본값은 스트림 하나가 압축을 푼 뒤 256 MiB, 모든 스트림을 합쳐 512 MiB, 읽으면서 만드는 데이터가 1 GiB, 컨트롤 중첩이 64단계입니다. 직접 정한 한도는 `Options`에 담아 `to_markdown_with`에 넘기면 됩니다.
 

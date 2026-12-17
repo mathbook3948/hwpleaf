@@ -55,7 +55,7 @@ A test document from hwpxlib and the Markdown hwpleaf gives for it, unedited:
 </tr>
 </table>
 
-The document is [ParaHead.hwpx](https://github.com/neolord0/hwpxlib/blob/5c41a49b6af6/testFile/tool/textextractor/ParaHead.hwpx), a test file of hwpxlib under the [Apache License 2.0](https://github.com/neolord0/hwpxlib/blob/5c41a49b6af6/license.txt). The picture is the first-page preview that Hancom Office stored inside the file, so it is Hancom's own rendering. The file and the script that remakes this example are in [.github/assets](https://github.com/mathbook3948/hwpleaf/tree/main/.github/assets).
+The document is [ParaHead.hwpx](https://github.com/neolord0/hwpxlib/blob/5c41a49b6af6/testFile/tool/textextractor/ParaHead.hwpx), a test file of hwpxlib under the [Apache License 2.0](https://github.com/neolord0/hwpxlib/blob/5c41a49b6af6/license.txt). The picture is the first-page preview that Hancom Office stored inside the file, so it is Hancom's own rendering. The script that remakes this example is in [.github/assets](https://github.com/mathbook3948/hwpleaf/tree/main/.github/assets).
 
 ```sh
 cargo add hwpleaf
@@ -73,13 +73,10 @@ hwpleaf needs Rust 1.100 or newer. The file may be HWP 5.0 or HWPX, and hwpleaf 
 
 ## What it reads
 
-- **Text and structure:** headings and paragraphs, bold, italic, underline as `<u>`, strikethrough, superscript, and subscript.
-- **Lists:** bulleted and numbered lists with the labels Hancom Office computes, such as `1.`, `가.`, or `3.1.`, nested by level.
-- **Tables:** GitHub tables. A merged cell is shown once, and a nested table becomes inline HTML with `colspan` and `rowspan`.
-- **Links and notes:** hyperlinks, cross references, links to bookmarks, footnotes and endnotes, and table of contents entries as a nested list.
-- **Pages:** a `<!-- page 2 -->` marker where a page begins in a document of more than one page, with the page's header and footer between `<!-- header -->` and `<!-- footer -->` comments.
-- **Everything else:** equations as LaTeX, text boxes, ruby text, form controls with their visible value, and pictures by their alt text and their path inside the file.
-- **Distribution documents** (배포용 문서) read like any other HWP 5.0 file.
+- **Structure:** headings, paragraphs, emphasis, lists with the labels Hancom Office computes (`1.`, `가.`, `3.1.`), and GitHub tables, with a table inside a table as inline HTML.
+- **Links and notes:** hyperlinks, cross references, footnotes and endnotes, and the table of contents as a nested list.
+- **Pages:** a `<!-- page 2 -->` marker where each page begins, with that page's header and footer.
+- **Equations** as LaTeX, and **distribution documents** (배포용 문서) like any other HWP 5.0 file.
 
 Colors, fonts, sizes, and layout are left out on purpose, and so are master pages, hidden comments, memos, chart text, and text art. Change tracking is not read, so text that was deleted with tracking on and is still in the file stays in the Markdown. The image files are not extracted: the Markdown gives each picture's path inside the file, such as `BinData/image1.jpg`. HWP 3.x files, documents protected by a password or DRM, and encrypted HWPX packages fail with an error.
 

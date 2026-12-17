@@ -5,7 +5,7 @@ use std::path::Path;
 const ROOT_README: &str = "README.md";
 const CRATE_README: &str = "crates/hwpleaf/README.md";
 const KOREAN_README: &str = "README.ko.md";
-const EXAMPLE_HWPX: &str = ".github/assets/ParaHead.hwpx";
+const EXAMPLE_HWPX: &str = "crates/hwpleaf/tests/corpus/hwpxlib/tool/textextractor/ParaHead.hwpx";
 const CELL_START: &str = "<td width=\"420\" valign=\"top\">\n\n";
 const CELL_END: &str = "\n\n</td>";
 

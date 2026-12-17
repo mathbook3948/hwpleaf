@@ -24,7 +24,7 @@ import zipfile
 
 ASSETS = pathlib.Path(__file__).resolve().parent
 ROOT = ASSETS.parent.parent
-HWPX = ASSETS / "ParaHead.hwpx"
+HWPX = ROOT / "crates/hwpleaf/tests/corpus/hwpxlib/tool/textextractor/ParaHead.hwpx"
 PNG = ASSETS / "showcase.png"
 PREVIEW = "Preview/PrvImage.png"
 
