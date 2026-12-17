@@ -792,3 +792,70 @@ fn mail_and_bare_web_addresses_stay_links() {
         "see [web](http://www.example.org)\n"
     );
 }
+
+fn emphasised_outline() -> Shapes {
+    let mut shapes = outline_shapes();
+    shapes.char_shapes = vec![
+        char_shape(0),
+        char_shape(BOLD),
+        char_shape(BOLD | ITALIC | UNDERLINE),
+        char_shape(STRIKE | BOLD),
+    ];
+    shapes
+}
+
+#[test]
+fn emphasis_over_the_whole_heading_is_dropped() {
+    let paras = with_outline(vec![
+        Para::new().shape(1).run(1).text("Whole"),
+        Para::new().shape(1).run(2).text("All three"),
+    ]);
+    assert_eq!(
+        markdown(&emphasised_outline(), &paras),
+        "# 1. Whole\n\n# 2. All three\n"
+    );
+}
+
+#[test]
+fn emphasis_over_part_of_a_heading_stays() {
+    let paras = with_outline(vec![
+        Para::new().shape(1).run(0).text("One ").run(1).text("part"),
+        Para::new()
+            .shape(1)
+            .run(1)
+            .text("Bold ")
+            .run(2)
+            .text("and more"),
+    ]);
+    assert_eq!(
+        markdown(&emphasised_outline(), &paras),
+        "# 1. One **part**\n\n# 2. Bold *<u>and more</u>*\n"
+    );
+}
+
+#[test]
+fn a_struck_heading_stays_struck_but_loses_its_bold() {
+    let paras = with_outline(vec![Para::new().shape(1).run(3).text("Gone")]);
+    assert_eq!(markdown(&emphasised_outline(), &paras), "# 1. ~~Gone~~\n");
+}
+
+#[test]
+fn a_blank_run_does_not_keep_the_emphasis_of_a_heading() {
+    let paras = with_outline(vec![
+        Para::new()
+            .shape(1)
+            .run(1)
+            .text("Bold")
+            .run(0)
+            .text(" ")
+            .run(1)
+            .text("again"),
+    ]);
+    assert_eq!(markdown(&emphasised_outline(), &paras), "# 1. Bold again\n");
+}
+
+#[test]
+fn emphasis_over_the_body_text_stays() {
+    let paras = vec![Para::new().run(1).text("Whole")];
+    assert_eq!(markdown(&emphasised_outline(), &paras), "**Whole**\n");
+}
