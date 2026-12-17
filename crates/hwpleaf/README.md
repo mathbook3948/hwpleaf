@@ -104,7 +104,7 @@ fn convert(bytes: &[u8]) {
 
 A failure is an `Error` whose `ErrorKind` says what went wrong. `NotHwp` means the bytes are neither an HWP 5.0 file nor an HWPX package. `Unsupported` means a password, DRM, an encrypted HWPX package, or an HWP 3.x file. `Damaged` means something every document has is missing or broken. `LimitExceeded` means the document passes a limit. A damaged part of the body does not fail: the text read before it is returned.
 
-Every change is tested against the 80 test documents that the authors of hwplib, hwpxlib, and hwp-rs made with their expected Markdown or error, and CI reads every HWP and HWPX file of those projects for panics and timeouts on every change to the reader and once a week. See [tests/corpus](https://github.com/mathbook3948/hwpleaf/tree/main/crates/hwpleaf/tests/corpus).
+Every change is tested against the 53 test documents that the authors of hwplib, hwpxlib, and hwp-rs made with their expected Markdown or error, and CI reads every HWP and HWPX file of those projects for panics and timeouts on every change to the reader and once a week. See [tests/corpus](https://github.com/mathbook3948/hwpleaf/tree/main/crates/hwpleaf/tests/corpus).
 
 hwpleaf is in early development, and its API may change before 1.0.
 

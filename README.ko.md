@@ -104,7 +104,7 @@ fn convert(bytes: &[u8]) {
 
 실패하면 `Error`의 `ErrorKind`로 원인을 알 수 있습니다. `NotHwp`는 HWP 5.0 파일도 HWPX 패키지도 아닌 바이트이고, `Unsupported`는 암호, DRM, 암호화한 HWPX 패키지, HWP 3.x 파일입니다. `Damaged`는 모든 문서에 있어야 할 부분이 없거나 깨진 경우, `LimitExceeded`는 문서가 한도를 넘은 경우입니다. 본문 일부가 깨졌을 때는 실패하지 않고, 그 앞까지 읽은 텍스트를 돌려줍니다.
 
-모든 변경은 hwplib, hwpxlib, hwp-rs 개발자가 직접 만든 테스트 문서 80개를 기대 Markdown이나 기대 오류와 비교해 검사합니다. 리더 코드가 바뀔 때마다, 그리고 매주 한 번 CI가 이 프로젝트들의 HWP와 HWPX 파일을 모두 읽어 패닉이나 시간 초과가 없는지 확인합니다. 자세한 내용은 [tests/corpus](https://github.com/mathbook3948/hwpleaf/tree/main/crates/hwpleaf/tests/corpus)를 참고하세요.
+모든 변경은 hwplib, hwpxlib, hwp-rs 개발자가 직접 만든 테스트 문서 53개를 기대 Markdown이나 기대 오류와 비교해 검사합니다. 리더 코드가 바뀔 때마다, 그리고 매주 한 번 CI가 이 프로젝트들의 HWP와 HWPX 파일을 모두 읽어 패닉이나 시간 초과가 없는지 확인합니다. 자세한 내용은 [tests/corpus](https://github.com/mathbook3948/hwpleaf/tree/main/crates/hwpleaf/tests/corpus)를 참고하세요.
 
 아직 초기 개발 단계라 1.0 전까지는 API가 바뀔 수 있습니다.
 
