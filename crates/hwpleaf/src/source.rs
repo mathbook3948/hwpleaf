@@ -197,6 +197,8 @@ pub(crate) struct Paragraph {
     pub(crate) para_shape: usize,
     /// The index of its style.
     pub(crate) style: usize,
+    /// The instance id that links of the form `?#id` point at, or 0 when the file gives none.
+    pub(crate) id: u32,
     /// Whether the paragraph starts a page.
     pub(crate) page_break: bool,
     /// Whether the paragraph starts a column.
@@ -360,7 +362,8 @@ pub(crate) struct Field {
 /// What a field is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum FieldKind {
-    /// A link to a web address, a file, or a bookmark (the target starts with `#`).
+    /// A link to a web address, a file, a bookmark (the target starts with `#`), or a paragraph
+    /// by its instance id (the target starts with `?#`), which a cross reference also makes.
     Hyperlink {
         /// Where the link goes.
         target: String,

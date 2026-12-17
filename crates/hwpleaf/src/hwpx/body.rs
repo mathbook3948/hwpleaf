@@ -138,6 +138,7 @@ impl Reader<'_> {
                 .refs
                 .para_shape(number(element.attribute("paraPrIDRef"))),
             style: self.refs.style(number(element.attribute("styleIDRef"))),
+            id: number(element.attribute("id")).unwrap_or(0),
             page_break: element.attribute("pageBreak") == Some("1"),
             column_break: element.attribute("columnBreak") == Some("1"),
             ..Paragraph::default()
@@ -424,7 +425,7 @@ fn field(element: Element<'_>) -> Field {
         .map(Element::text)
         .unwrap_or_default();
     let kind = match element.attribute("type").unwrap_or_default() {
-        "HYPERLINK" => FieldKind::Hyperlink {
+        "HYPERLINK" | "CROSSREF" => FieldKind::Hyperlink {
             target: crate::source::hyperlink_target(&command),
         },
         "CLICK_HERE" => FieldKind::ClickHere,

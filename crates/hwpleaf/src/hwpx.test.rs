@@ -6,6 +6,7 @@ use crate::hwpx::fixture::markdown;
 use crate::hwpx::fixture::one;
 use crate::hwpx::fixture::p;
 use crate::hwpx::fixture::package;
+use crate::hwpx::fixture::pid;
 use crate::hwpx::fixture::pp;
 use crate::hwpx::fixture::run;
 use crate::hwpx::fixture::section;
@@ -554,4 +555,27 @@ fn a_dutmal_inside_a_control_wrapper_is_read_too() {
         "<hp:ctrl><hp:dutmal><hp:mainText>a</hp:mainText><hp:subText>b</hp:subText></hp:dutmal></hp:ctrl>",
     ));
     assert_eq!(markdown(&body), "<ruby>a<rt>b</rt></ruby>\n");
+}
+
+#[test]
+fn a_cross_reference_links_to_the_paragraph_with_the_id_in_its_command() {
+    let begin = "<hp:ctrl><hp:fieldBegin type=\"CROSSREF\"><hp:parameters><hp:stringParam name=\"Command\">?#31;0;1;1;0;</hp:stringParam></hp:parameters></hp:fieldBegin></hp:ctrl>";
+    let body = p(&run(
+        0,
+        &(begin.to_string() + &t("see") + "<hp:ctrl><hp:fieldEnd/></hp:ctrl>"),
+    )) + &pid(31, &run(0, &t("target")));
+    assert_eq!(
+        markdown(&body),
+        "[see](#para-31)\n\n<a id=\"para-31\"></a>target\n"
+    );
+}
+
+#[test]
+fn a_cross_reference_to_a_paragraph_that_is_not_there_keeps_only_its_text() {
+    let begin = "<hp:ctrl><hp:fieldBegin type=\"CROSSREF\"><hp:parameters><hp:stringParam name=\"Command\">?#31;0;1;1;0;</hp:stringParam></hp:parameters></hp:fieldBegin></hp:ctrl>";
+    let body = p(&run(
+        0,
+        &(begin.to_string() + &t("see") + "<hp:ctrl><hp:fieldEnd/></hp:ctrl>"),
+    )) + &pid(32, &run(0, &t("target")));
+    assert_eq!(markdown(&body), "see\n\ntarget\n");
 }

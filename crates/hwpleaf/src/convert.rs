@@ -1,9 +1,9 @@
+mod links;
 mod numbers;
 mod shapes;
 mod tables;
 
 use std::collections::HashMap;
-use std::collections::HashSet;
 
 use crate::budget::Budget;
 use crate::error::Error;
@@ -31,13 +31,13 @@ pub(crate) fn convert(
     document: &source::Document,
     budget: &mut Budget,
 ) -> Result<model::Document, Error> {
-    let anchors = link_targets(document, budget);
+    let links = links::Links::build(document, budget);
     let style_levels = style_levels(document, budget);
     let mut converter = Converter {
         source: document,
         budget,
         notes: Vec::new(),
-        anchors,
+        links,
         style_levels,
         counters: HashMap::new(),
         outline: None,
@@ -72,7 +72,7 @@ struct Converter<'s> {
     source: &'s source::Document,
     budget: &'s mut Budget,
     notes: Vec<model::Note>,
-    anchors: HashSet<String>,
+    links: links::Links,
     style_levels: Vec<Option<usize>>,
     counters: HashMap<CounterKey, Counter>,
     outline: Option<usize>,
@@ -176,6 +176,14 @@ impl Converter<'_> {
         let role = self.role(paragraph);
         let mut around = Around::default();
         let mut inlines = self.inlines(&paragraph.content, &mut around);
+        let anchor = links::paragraph_anchor(paragraph.id);
+        if paragraph.id != 0
+            && self.links.wants(&anchor)
+            && self.budget.node::<Inline>(anchor.capacity())
+            && self.links.place(&anchor, self.budget)
+        {
+            inlines.insert(0, Inline::Anchor(anchor));
+        }
         lone_equation_is_display(&mut inlines);
         out.append(&mut around.before);
         if !inlines.is_empty() {
@@ -326,12 +334,8 @@ impl Converter<'_> {
                 source::Inline::Control(control) => match &**control {
                     Control::FieldBegin(field) => {
                         let target = match &field.kind {
-                            FieldKind::Hyperlink { target } if !target.is_empty() => {
-                                Some(target.clone())
-                            }
-                            FieldKind::Hyperlink { .. }
-                            | FieldKind::ClickHere
-                            | FieldKind::Other(_) => None,
+                            FieldKind::Hyperlink { target } => self.links.resolve(target),
+                            FieldKind::ClickHere | FieldKind::Other(_) => None,
                         };
                         let heap = target.as_ref().map_or(0, String::capacity);
                         if self.budget.node::<Frame>(heap) {
@@ -408,7 +412,7 @@ impl Converter<'_> {
                 }
             }
             Control::Overlap(characters) => plain(characters.trim()),
-            Control::Bookmark(name) if self.anchors.contains(&format!("#{name}")) => {
+            Control::Bookmark(name) if self.links.place(name, self.budget) => {
                 vec![Inline::Anchor(name.clone())]
             }
             Control::AutoNumber { kind, number } => {
@@ -500,64 +504,6 @@ fn style_levels(document: &source::Document, budget: &mut Budget) -> Vec<Option<
             outline_level(&style.name).or_else(|| outline_level(&style.english_name))
         })
         .collect()
-}
-
-fn link_targets(document: &source::Document, budget: &mut Budget) -> HashSet<String> {
-    let mut targets = HashSet::new();
-    for section in &document.sections {
-        collect_targets(&section.paragraphs, &mut targets, budget);
-    }
-    targets
-}
-
-fn collect_targets(
-    paragraphs: &[source::Paragraph],
-    targets: &mut HashSet<String>,
-    budget: &mut Budget,
-) {
-    for paragraph in paragraphs {
-        for inline in &paragraph.content {
-            let source::Inline::Control(control) = inline else {
-                continue;
-            };
-            match &**control {
-                Control::FieldBegin(field) => {
-                    if let FieldKind::Hyperlink { target } = &field.kind
-                        && target.starts_with('#')
-                        && budget.node::<String>(target.capacity())
-                    {
-                        targets.insert(target.clone());
-                    }
-                }
-                Control::Table(table) => {
-                    for cell in &table.cells {
-                        collect_targets(&cell.paragraphs, targets, budget);
-                    }
-                    collect_targets(&table.caption.paragraphs, targets, budget);
-                }
-                Control::Shape(shape) => collect_shape_targets(shape, targets, budget),
-                Control::Note { paragraphs, .. } => collect_targets(paragraphs, targets, budget),
-                Control::Equation { caption, .. } => {
-                    collect_targets(&caption.paragraphs, targets, budget);
-                }
-                _ => {}
-            }
-        }
-    }
-}
-
-fn collect_shape_targets(
-    shape: &source::Shape,
-    targets: &mut HashSet<String>,
-    budget: &mut Budget,
-) {
-    collect_targets(&shape.paragraphs, targets, budget);
-    collect_targets(&shape.caption.paragraphs, targets, budget);
-    if let source::ShapeKind::Group(children) = &shape.kind {
-        for child in children {
-            collect_shape_targets(child, targets, budget);
-        }
-    }
 }
 
 #[cfg(test)]

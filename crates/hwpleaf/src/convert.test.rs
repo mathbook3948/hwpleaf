@@ -714,3 +714,81 @@ fn a_description_the_author_wrote_stays_alt_text() {
         format!("![{korean} a logo of the firm]()\n")
     );
 }
+
+fn reference(target: &str, text: &str) -> Para {
+    Para::new()
+        .control(3, b"%xrf", field(1, b"%xrf", target))
+        .text(text)
+        .field_end()
+}
+
+#[test]
+fn a_link_to_a_paragraph_by_its_id_lands_on_an_anchor_in_that_paragraph() {
+    let text = plain(&[
+        link("?#645989673;0;1;0;", "jump"),
+        Para::new().id(7).text("other"),
+        Para::new().id(645_989_673).text("target"),
+    ]);
+    assert_eq!(
+        text,
+        "see [jump](#para-645989673)\n\nother\n\n<a id=\"para-645989673\"></a>target\n"
+    );
+}
+
+#[test]
+fn a_link_to_a_paragraph_that_is_not_there_keeps_only_its_text() {
+    let text = plain(&[link("?#99;0;1;0;", "jump"), Para::new().id(7).text("other")]);
+    assert_eq!(text, "see jump\n\nother\n");
+}
+
+#[test]
+fn a_cross_reference_links_to_its_paragraph() {
+    let text = plain(&[
+        reference("?#12;0;1;1;0;", "see 3"),
+        Para::new().id(12).text("three"),
+    ]);
+    assert_eq!(text, "[see 3](#para-12)\n\n<a id=\"para-12\"></a>three\n");
+}
+
+#[test]
+fn only_the_first_paragraph_with_an_id_takes_the_anchor() {
+    let text = plain(&[
+        link("?#5;0;1;0;", "jump"),
+        Para::new().id(5).text("first"),
+        Para::new().id(5).text("second"),
+    ]);
+    assert_eq!(
+        text,
+        "see [jump](#para-5)\n\n<a id=\"para-5\"></a>first\n\nsecond\n"
+    );
+}
+
+#[test]
+fn a_link_to_a_bookmark_that_is_not_there_keeps_only_its_text() {
+    assert_eq!(plain(&[link("#nowhere;1;0;0;", "jump")]), "see jump\n");
+}
+
+#[test]
+fn a_link_target_that_is_no_web_or_mail_address_keeps_only_its_text() {
+    for target in [
+        "javascript\\:goMain()\\;;1;0;0;",
+        "2007;1;0;0;",
+        "?;0;0;0;",
+        "..\\file.hwp;1;0;0;",
+        "data\\:text/html,x;1;0;0;",
+    ] {
+        assert_eq!(plain(&[link(target, "here")]), "see here\n", "{target}");
+    }
+}
+
+#[test]
+fn mail_and_bare_web_addresses_stay_links() {
+    assert_eq!(
+        plain(&[link("mailto\\:a@b.org;1;0;0;", "mail")]),
+        "see [mail](mailto:a@b.org)\n"
+    );
+    assert_eq!(
+        plain(&[link("www.example.org;1;0;0;", "web")]),
+        "see [web](http://www.example.org)\n"
+    );
+}

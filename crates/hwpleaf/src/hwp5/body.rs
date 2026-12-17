@@ -50,6 +50,7 @@ const PICTURE: u32 = id(b"$pic");
 const CONTAINER: u32 = id(b"$con");
 const HYPERLINK: u32 = id(b"%hlk");
 const CLICK_HERE: u32 = id(b"%clk");
+const CROSS_REFERENCE: u32 = id(b"%xrf");
 
 const MAX_DEPTH: usize = 128;
 const PENDING_MAP_ENTRY: usize = 48;
@@ -157,9 +158,12 @@ impl<'a> Reader<'_, 'a> {
         let para_shape = usize::from(fields.u16());
         let style = usize::from(fields.u8());
         let divide = fields.u8();
+        fields.skip(6);
+        let id = fields.u32();
         let mut paragraph = Paragraph {
             para_shape,
             style,
+            id,
             page_break: divide & 0x04 != 0,
             column_break: divide & 0x08 != 0,
             ..Paragraph::default()
@@ -373,7 +377,7 @@ impl<'a> Reader<'_, 'a> {
                 fields.skip(5);
                 let command = fields.counted_utf16();
                 let kind = match other {
-                    HYPERLINK => FieldKind::Hyperlink {
+                    HYPERLINK | CROSS_REFERENCE => FieldKind::Hyperlink {
                         target: crate::source::hyperlink_target(&command),
                     },
                     CLICK_HERE => FieldKind::ClickHere,
