@@ -16,7 +16,7 @@ const HANCOM: &str = "http://www.hancom.co.kr/hwpml/";
 const MAX_DEPTH_PER_LEVEL: usize = 16;
 const DEPTH_SLACK: usize = 32;
 const POOL_SLACK: usize = 2;
-const NAMESPACE_ENTRY: usize = 96;
+const NAMESPACE_ENTRY: usize = 256;
 
 /// The family of an element's namespace. Hancom has written the same family under several
 /// years, so the year does not count.
@@ -505,7 +505,9 @@ impl Parsing<'_> {
         let declared_before = self.scopes.log.len();
         let first_attribute = index_of(tree.attributes.len())?;
         let mut attributes = 0usize;
-        for attribute in start.attributes() {
+        let mut attribute_list = start.attributes();
+        attribute_list.with_checks(false);
+        for attribute in attribute_list {
             let attribute = attribute.map_err(syntax)?;
             let key = Cow::Borrowed(attribute.key.0);
             let value = attribute_value(&attribute);

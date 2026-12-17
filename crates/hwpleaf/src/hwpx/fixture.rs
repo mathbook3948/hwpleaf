@@ -204,6 +204,16 @@ pub(crate) fn package(
     extra_items: &str,
     extra: &[(&str, &[u8])],
 ) -> Vec<u8> {
+    package_with(header, sections, extra_items, extra, true)
+}
+
+pub(crate) fn package_with(
+    header: &str,
+    sections: &[String],
+    extra_items: &str,
+    extra: &[(&str, &[u8])],
+    deflate: bool,
+) -> Vec<u8> {
     let hpf = content_hpf(sections.len(), extra_items);
     let names: Vec<String> = (0..sections.len())
         .map(|index| format!("Contents/section{index}.xml"))
@@ -218,7 +228,7 @@ pub(crate) fn package(
         entries.push((name, body.as_bytes()));
     }
     entries.extend_from_slice(extra);
-    zip(&entries, true)
+    zip(&entries, deflate)
 }
 
 pub(crate) fn hwpx(sections: &[String]) -> Vec<u8> {
