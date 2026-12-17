@@ -484,17 +484,29 @@ pub(crate) enum ShapeKind {
     Other,
 }
 
-/// The target of a hyperlink field from its command: the text up to the first semicolon that
-/// no backslash escapes, with the backslashes of escaped characters removed.
+/// The target of a hyperlink field from its command.
+///
+/// The command is `address`, optionally `|` and a qualifier, then `;` and numeric flags, such as
+/// `www.example.org|-;1;0;0` or `https\://x.org;1;0;0;`. A backslash escapes the character after
+/// it, so an escaped `|` or `;` belongs to the address. The qualifier is not part of the address
+/// and is not kept.
 pub(crate) fn hyperlink_target(command: &str) -> String {
-    let mut target = String::new();
+    let mut address = String::new();
+    let mut in_qualifier = false;
     let mut characters = command.chars();
     while let Some(character) = characters.next() {
         match character {
-            '\\' => target.extend(characters.next()),
+            '\\' => {
+                let escaped = characters.next();
+                if !in_qualifier {
+                    address.extend(escaped);
+                }
+            }
             ';' => break,
-            other => target.push(other),
+            '|' => in_qualifier = true,
+            other if !in_qualifier => address.push(other),
+            _ => {}
         }
     }
-    target.trim().to_string()
+    address.trim().to_string()
 }

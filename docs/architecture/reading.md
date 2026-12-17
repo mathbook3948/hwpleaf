@@ -46,7 +46,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A ruby control is written as `<ruby>` with its main text and its sub text in `<rt>`, and one with only one of the two is written as that text.
 - An overlapping-characters control is written as its characters in plain text with the blanks around them dropped.
 - Fields other than hyperlinks pass their text through unchanged.
-- A hyperlink takes the target of its field command up to the first unescaped semicolon.
+- A hyperlink field command is an address, optionally a bar and a qualifier, then a semicolon and numeric flags, and the target is the address alone, with a backslash escaping the character after it.
 - The first row of a table is its header, and a top-level table is always written as a GFM table with a merged cell shown once.
 - A nested table is written as inline HTML with its spans.
 - Cells are ordered by row and column, rows that hold no cell are dropped, and spans are clamped to the table.
@@ -59,7 +59,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A paragraph whose style is named like Hancom's table of contents styles is a table of contents entry, a bullet item nested by the one number from 1 to 9 that follows the prefix and optional spaces, such as `차례 1`, `차례1`, `차례 개요 2`, `TOC 2`, or `목차 1`, so a name with other words after the prefix is not an entry, and the `%toc` field is not read.
 - A table of contents entry drops the last tab and the page number after it, when the text after the tab is digits or a roman numeral, leaves the link of the entry on its title, and moves a link that held only the page number to the title.
 - A table of contents entry is always a list item, so it drops the emphasis that covers all of its text, in a table cell too.
-- A hyperlink field and a cross-reference field, `%hlk` and `%xrf` in HWP 5.0 and `HYPERLINK` and `CROSSREF` in HWPX, are links, and the target of a link is the command up to the first unescaped semicolon.
+- A hyperlink field and a cross-reference field, `%hlk` and `%xrf` in HWP 5.0 and `HYPERLINK` and `CROSSREF` in HWPX, are links, and the target of a link is the address of the command.
 - A target of the form `?#N` points at the paragraph whose instance id is N, which is the last field of the paragraph header in HWP 5.0 and the `id` attribute of `p` in HWPX, and the first paragraph in reading order with that id takes the anchor `<a id="para-N"></a>` when a link points at it.
 - A link is written only when it lands: a `#name` target needs a bookmark of that name, a `?#N` target needs a paragraph with that id, and any other target needs an `http`, `https`, `mailto`, `ftp`, or `tel` address, or one that starts with `www.`, which is written with `http://` before it, so `javascript:` targets, bare words, and file paths keep only their text.
 - A page marker is written when a paragraph starts a page by its line layout, its page-break flag, or its paragraph shape, or when a new section begins, and only when the document has more than one page.

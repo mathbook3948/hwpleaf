@@ -783,6 +783,26 @@ fn mail_and_bare_web_addresses_stay_links() {
     );
 }
 
+#[test]
+fn the_qualifier_after_a_bar_is_not_part_of_the_address() {
+    assert_eq!(
+        plain(&[link("www.daum.net|-;1;0;0", "web")]),
+        "see [web](http://www.daum.net)\n"
+    );
+    assert_eq!(
+        plain(&[link("http\\://x.org/a|frame;1;0;0;", "web")]),
+        "see [web](http://x.org/a)\n"
+    );
+}
+
+#[test]
+fn an_escaped_bar_stays_in_the_address() {
+    assert_eq!(
+        plain(&[link("http\\://x.org/a\\|b;1;0;0;", "web")]),
+        "see [web](http://x.org/a|b)\n"
+    );
+}
+
 fn emphasised_outline() -> Shapes {
     let mut shapes = outline_shapes();
     shapes.char_shapes = vec![
