@@ -14,6 +14,7 @@ use crate::fixture::cell;
 use crate::fixture::char_shape;
 use crate::fixture::equation;
 use crate::fixture::field;
+use crate::fixture::form;
 use crate::fixture::group;
 use crate::fixture::markdown;
 use crate::fixture::note;
@@ -1115,4 +1116,38 @@ fn a_bookmark_in_a_header_gives_no_anchor() {
     let text = plain(&paras);
     assert!(!text.contains("<a id"), "{text}");
     assert!(text.contains("see jump"), "{text}");
+}
+
+#[test]
+fn a_check_box_shows_whether_it_is_checked_and_its_caption() {
+    let on = "ButtonSet:set:77:Caption:wstring:3:yes Value:int:1 TriState:bool:0 ";
+    let off = "ButtonSet:set:77:Caption:wstring:2:no Value:int:0 TriState:bool:0 ";
+    let para = Para::new()
+        .control(11, b"form", form(1, b"+cbt", on))
+        .text(" and ")
+        .control(11, b"form", form(1, b"+rbt", off));
+    assert_eq!(plain(&[para]), "\u{2612} yes and \u{2610} no\n");
+}
+
+#[test]
+fn an_edit_box_a_combo_box_and_a_button_show_what_they_hold() {
+    let edit = "EditSet:set:172:Text:wstring:5:total MultiLine:bool:0 ";
+    let combo = "ComboBoxSet:set:72:ListBoxRows:int:10 Text:wstring:3:red ListBoxWidth:int:0 ";
+    let button = "ButtonSet:set:24:Caption:wstring:2:go ";
+    let para = Para::new()
+        .control(11, b"form", form(1, b"+edt", edit))
+        .text("|")
+        .control(11, b"form", form(1, b"+cob", combo))
+        .text("|")
+        .control(11, b"form", form(1, b"+pbt", button));
+    assert_eq!(plain(&[para]), "total|red|go\n");
+}
+
+#[test]
+fn an_empty_edit_box_leaves_nothing() {
+    let edit = "EditSet:set:172:Text:wstring:0: MultiLine:bool:0 ";
+    let para = Para::new()
+        .text("a")
+        .control(11, b"form", form(1, b"+edt", edit));
+    assert_eq!(plain(&[para]), "a\n");
 }

@@ -141,6 +141,7 @@ fn collect(paragraphs: &[source::Paragraph], index: &mut Index, budget: &mut Bud
                 Control::Equation { caption, .. } => collect(&caption.paragraphs, index, budget),
                 Control::HeaderFooter { .. }
                 | Control::HidePage { .. }
+                | Control::Form { .. }
                 | Control::FieldEnd
                 | Control::AutoNumber { .. }
                 | Control::Ruby { .. }

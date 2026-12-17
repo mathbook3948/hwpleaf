@@ -31,6 +31,7 @@ const LIST_HEADER: u16 = 0x48;
 const SHAPE_COMPONENT: u16 = 0x4C;
 const TABLE: u16 = 0x4D;
 const SHAPE_COMPONENT_PICTURE: u16 = 0x55;
+const FORM_OBJECT: u16 = 0x5B;
 const CTRL_DATA: u16 = 0x57;
 const EQEDIT: u16 = 0x58;
 
@@ -48,6 +49,7 @@ const RUBY: u32 = id(b"tdut");
 const OVERLAP: u32 = id(b"tcps");
 const HIDDEN_COMMENT: u32 = id(b"tcmt");
 const PAGE_HIDING: u32 = id(b"pghd");
+const FORM: u32 = id(b"form");
 const PICTURE: u32 = id(b"$pic");
 const CONTAINER: u32 = id(b"$con");
 const HYPERLINK: u32 = id(b"%hlk");
@@ -364,6 +366,7 @@ impl<'a> Reader<'_, 'a> {
             HIDDEN_COMMENT => Some(Control::Hidden {
                 paragraphs: self.first_list(record, depth),
             }),
+            FORM => self.form(record),
             BOOKMARK => Some(Control::Bookmark(self.bookmark_name(record))),
             RUBY => {
                 let base = fields.counted_utf16();
@@ -549,6 +552,21 @@ impl<'a> Reader<'_, 'a> {
             description,
             caption,
         }
+    }
+
+    fn form(&mut self, control: Record<'a>) -> Option<Control> {
+        let mut found = None;
+        while let Some(record) = self.child(control.level) {
+            if record.tag == FORM_OBJECT && found.is_none() {
+                let mut fields = Fields::new(record.data);
+                let kind = fields.u32();
+                fields.skip(8);
+                let properties = fields.counted_utf16();
+                found = Some(crate::hwp5::form::control(kind, &properties));
+            }
+            self.skip_below(record.level);
+        }
+        found.flatten()
     }
 
     fn bookmark_name(&mut self, control: Record<'a>) -> String {

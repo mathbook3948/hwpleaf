@@ -277,6 +277,26 @@ impl Reader<'_> {
                     .unwrap_or_default()
                     .to_string(),
             )),
+            "btn" => Some(Control::Form {
+                checked: None,
+                text: caption_of(element),
+            }),
+            "checkBtn" | "radioBtn" => Some(Control::Form {
+                checked: Some(element.attribute("value") == Some("CHECKED")),
+                text: caption_of(element),
+            }),
+            "edit" => Some(Control::Form {
+                checked: None,
+                text: part(element, "text").trim().to_string(),
+            }),
+            "comboBox" => Some(Control::Form {
+                checked: None,
+                text: element
+                    .attribute("selectedValue")
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string(),
+            }),
             "fieldBegin" => Some(Control::FieldBegin(field(element))),
             "fieldEnd" => Some(Control::FieldEnd),
             _ => None,
@@ -417,6 +437,14 @@ fn part(element: Element<'_>, name: &str) -> String {
         .child(Ns::Paragraph, name)
         .map(Element::text)
         .unwrap_or_default()
+}
+
+fn caption_of(element: Element<'_>) -> String {
+    element
+        .attribute("caption")
+        .unwrap_or_default()
+        .trim()
+        .to_string()
 }
 
 fn comment(element: Element<'_>) -> String {

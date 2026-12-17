@@ -294,6 +294,15 @@ pub(crate) enum Control {
         /// Its content.
         paragraphs: Vec<Paragraph>,
     },
+    /// A form control, such as a button, a check box, a radio button, an edit box, or a combo
+    /// box, by what it shows.
+    Form {
+        /// Whether a check box or radio button is checked, and `None` for any other control.
+        checked: Option<bool>,
+        /// The caption of a button, check box, or radio button, and the text of an edit box or a
+        /// combo box.
+        text: String,
+    },
 }
 
 impl Control {
@@ -308,6 +317,7 @@ impl Control {
                 ..
             } => script.capacity().saturating_add(description.capacity()),
             Self::Bookmark(name) | Self::Overlap(name) => name.capacity(),
+            Self::Form { text, .. } => text.capacity(),
             Self::Ruby { base, reading } => base.capacity().saturating_add(reading.capacity()),
             Self::FieldBegin(field) => match &field.kind {
                 FieldKind::Hyperlink { target } => target.capacity(),

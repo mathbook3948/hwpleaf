@@ -571,6 +571,15 @@ pub(crate) fn bookmark(level: u16, name: &str) -> Vec<u8> {
     out
 }
 
+pub(crate) fn form(level: u16, kind: &[u8; 4], properties: &str) -> Vec<u8> {
+    let mut out = control_header(level, b"form", &common(""));
+    let mut data = id(kind).to_vec();
+    data.extend([0u8; 8]);
+    data.extend(counted(properties));
+    out.extend(record(0x5B, level + 1, &data));
+    out
+}
+
 pub(crate) fn equation(level: u16, script: &str) -> Vec<u8> {
     let mut out = control_header(level, b"eqed", &common(""));
     let mut data = vec![0u8; 4];

@@ -634,3 +634,25 @@ fn a_cross_reference_to_a_paragraph_that_is_not_there_keeps_only_its_text() {
     )) + &pid(32, &run(0, &t("target")));
     assert_eq!(markdown(&body), "see\n\ntarget\n");
 }
+
+#[test]
+fn form_controls_show_their_caption_state_and_text() {
+    let body = p(&run(
+        0,
+        concat!(
+            "<hp:checkBtn caption=\"yes\" value=\"CHECKED\"/>",
+            "<hp:t> and </hp:t>",
+            "<hp:radioBtn caption=\"no\" value=\"UNCHECKED\"/>",
+            "<hp:t>|</hp:t>",
+            "<hp:edit><hp:text>total</hp:text></hp:edit>",
+            "<hp:t>|</hp:t>",
+            "<hp:comboBox selectedValue=\"red\"/>",
+            "<hp:t>|</hp:t>",
+            "<hp:btn caption=\"go\" value=\"UNCHECKED\"/>",
+        ),
+    ));
+    assert_eq!(
+        markdown(&body),
+        "\u{2612} yes and \u{2610} no|total|red|go\n"
+    );
+}

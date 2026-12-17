@@ -535,6 +535,14 @@ impl Converter<'_> {
                 }
                 Vec::new()
             }
+            Control::Form { checked, text } => {
+                let shown = match checked {
+                    Some(true) => format!("\u{2612} {text}"),
+                    Some(false) => format!("\u{2610} {text}"),
+                    None => text.clone(),
+                };
+                plain(shown.trim())
+            }
             Control::Bookmark(_)
             | Control::Hidden { .. }
             | Control::FieldBegin(_)
