@@ -520,7 +520,24 @@ pub(crate) fn table(
     cells: &[Cell],
     caption_bytes: &[u8],
 ) -> Vec<u8> {
-    let mut out = control_header(level, b"tbl ", &common(""));
+    table_placed(level, rows, cols, cells, caption_bytes, false)
+}
+
+pub(crate) fn in_line_table(level: u16, cells: &[Cell]) -> Vec<u8> {
+    table_placed(level, 1, 1, cells, &[], true)
+}
+
+fn table_placed(
+    level: u16,
+    rows: u16,
+    cols: u16,
+    cells: &[Cell],
+    caption_bytes: &[u8],
+    in_line: bool,
+) -> Vec<u8> {
+    let mut placement = common("");
+    placement[0] = u8::from(in_line);
+    let mut out = control_header(level, b"tbl ", &placement);
     out.extend(caption_bytes);
     let mut data = vec![0u8; 4];
     data.extend(rows.to_le_bytes());

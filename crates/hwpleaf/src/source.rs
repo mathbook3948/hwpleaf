@@ -526,6 +526,8 @@ pub(crate) struct Table {
     pub(crate) cells: Vec<Cell>,
     /// The caption, or empty.
     pub(crate) caption: Caption,
+    /// Whether the table sits in its line as a character does.
+    pub(crate) in_line: bool,
 }
 
 /// A cell of a table.

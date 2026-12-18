@@ -425,7 +425,12 @@ impl<'a> Reader<'_, 'a> {
     }
 
     fn table(&mut self, control: Record<'a>, depth: usize) -> Table {
-        let mut table = Table::default();
+        let mut attributes = Fields::new(control.data);
+        attributes.skip(4);
+        let mut table = Table {
+            in_line: attributes.u32() & 1 != 0,
+            ..Table::default()
+        };
         let mut seen_table = false;
         while let Some(record) = self.child(control.level) {
             match record.tag {
