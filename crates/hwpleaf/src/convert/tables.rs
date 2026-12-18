@@ -5,7 +5,8 @@ use crate::source::CaptionSide;
 use crate::source::Table;
 
 impl Converter<'_> {
-    /// Appends a table, with its caption before or after it, to `after`.
+    /// Appends a table, with its caption before or after it, to `after`. A table of one cell is
+    /// a frame around its content, as a text box is, so its content is appended as blocks.
     pub(super) fn table(&mut self, table: &Table, after: &mut Vec<Block>) {
         let mut caption = Vec::new();
         self.paragraphs(&table.caption.paragraphs, false, &mut caption);
@@ -13,7 +14,9 @@ impl Converter<'_> {
         if before_table {
             after.append(&mut caption);
         }
-        if let Some(converted) = self.grid(table) {
+        if let [cell] = table.cells.as_slice() {
+            self.paragraphs(&cell.paragraphs, false, after);
+        } else if let Some(converted) = self.grid(table) {
             self.block(after, Block::Table(converted));
         }
         after.append(&mut caption);

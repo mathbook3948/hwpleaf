@@ -57,7 +57,8 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - The digits are read whatever their order, since the control lays them over one another, and the number is written in the frame they draw or as its digits.
 - Fields other than hyperlinks pass their text through unchanged.
 - A hyperlink field command is an address, optionally a bar and a qualifier, then a semicolon and numeric flags, and the target is the address alone, with a backslash escaping the character after it.
-- The first row of a table is its header, and a top-level table is always written as a GFM table with a merged cell shown once.
+- A table of one cell is a frame around its content, as a text box is, so its paragraphs are written as blocks where the table stands, with its caption before or after them, and a table inside it is written as a table of the level it lands on.
+- The first row of a table of more than one cell is its header, and such a table at the top level is always written as a GFM table with a merged cell shown once.
 - A nested table is written as inline HTML with its spans.
 - Cells are ordered by row and column, rows that hold no cell are dropped, and spans are clamped to the table.
 - A caption is written before or after its table or shape by its side, and its automatic number is written as digits.

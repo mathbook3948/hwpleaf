@@ -4,6 +4,7 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+- Write a table of one cell, which Hancom documents use as a box around a notice, a title, or a whole form, as its content: paragraphs, lists, and the tables inside it as Markdown blocks instead of one table cell joined by `<br>`.
 - Write private use characters as the symbols Hancom Office draws for them: symbol-font codes from U+F020 to U+F0FF, which text pasted from Word keeps, as Wingdings or, in a run set in Symbol, Symbol glyphs, such as `▪` for U+F0A7, and Hancom's own code points whose glyph is known, such as squared digits, white corner brackets, and ballot boxes.
 - Write the line-drawing characters that documents first made in HWP 3 keep as Hancom private use code points as box-drawing characters, such as `─`, `│`, and `┐`, and Hancom's own circled digits as circled numbers.
 - Write overlapping characters in their frame: a number in a circle as a circled number, such as `⑫`, which HWP 5.0 often stores as Hancom private use code points for its digits, one character in a circle or a square with its enclosing mark, and without the frame symbol that HWP 5.0 stores before the characters, such as `◯` or `□`.
