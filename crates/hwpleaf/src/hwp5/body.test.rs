@@ -363,3 +363,16 @@ fn a_control_name_is_charged_once() {
     let grown = with_name(16_000) - with_name(8_000);
     assert_eq!(grown, 8_000);
 }
+
+#[test]
+fn controls_without_a_place_in_the_text_are_charged_their_names() {
+    let with_names = |length: usize| {
+        let name = "n".repeat(length);
+        let para = (0..50).fold(Para::new(), |para, _| {
+            para.control(22, b"xxxx", crate::fixture::bookmark(1, &name))
+        });
+        smallest_limit_that_reads(&para.bytes(0))
+    };
+    let grown = with_names(2_000) - with_names(1_000);
+    assert_eq!(grown, 50 * 1_000);
+}

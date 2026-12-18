@@ -275,8 +275,10 @@ impl<'a> Reader<'_, 'a> {
                 1..=3 | 11 | 12 | 14..=18 | 21..=23 => {
                     let wanted = embedded_id(&units, position);
                     let next = queues.get_mut(&wanted).and_then(VecDeque::pop_front);
-                    if let Some(control) = next.flatten() {
-                        self.push(&mut out, Inline::Control(Box::new(control)));
+                    if let Some(control) = next.flatten()
+                        && self.budget.node::<Inline>(size_of::<Control>())
+                    {
+                        out.push(Inline::Control(Box::new(control)));
                     }
                 }
                 _ => {}
@@ -308,7 +310,8 @@ impl<'a> Reader<'_, 'a> {
         if depth >= self.max_depth {
             return None;
         }
-        self.control_of(kind, record, fields, depth)
+        let control = self.control_of(kind, record, fields, depth)?;
+        self.budget.bytes(control.heap()).then_some(control)
     }
 
     fn control_of(
