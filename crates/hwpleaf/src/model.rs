@@ -67,6 +67,25 @@ pub(crate) enum Block {
     },
 }
 
+impl Block {
+    /// The heap bytes this block owns directly, not counting what it holds.
+    pub(crate) fn heap(&self) -> usize {
+        match self {
+            Self::Paragraph(paragraph) => match &paragraph.role {
+                Role::Heading {
+                    label: Some(label), ..
+                } => label.capacity(),
+                Role::ListItem {
+                    marker: Marker::Label(label),
+                    ..
+                } => label.capacity(),
+                Role::Body | Role::Heading { .. } | Role::ListItem { .. } => 0,
+            },
+            Self::Table(_) | Self::PageBreak | Self::Running { .. } | Self::Hide { .. } => 0,
+        }
+    }
+}
+
 /// A paragraph and the role its shape gives it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Paragraph {
@@ -180,6 +199,23 @@ pub(crate) enum Inline {
         /// Where its picture is, such as `BinData/BIN0001.png`, or `None` when the file has none.
         target: Option<String>,
     },
+}
+
+impl Inline {
+    /// The heap bytes this piece owns.
+    pub(crate) fn heap(&self) -> usize {
+        match self {
+            Self::Text { text, .. } => text.capacity(),
+            Self::Link { target, .. } => target.capacity(),
+            Self::Anchor(name) => name.capacity(),
+            Self::Math { latex, .. } => latex.capacity(),
+            Self::Ruby { base, reading } => base.capacity().saturating_add(reading.capacity()),
+            Self::Image { alt, target } => alt
+                .capacity()
+                .saturating_add(target.as_ref().map_or(0, String::capacity)),
+            Self::LineBreak | Self::NoteRef(_) | Self::PageNumber => 0,
+        }
+    }
 }
 
 /// The emphasis of a run of text.

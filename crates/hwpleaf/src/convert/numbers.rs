@@ -1,12 +1,17 @@
 use crate::source::NumberFormat;
 
 const MAX_LABEL_CHARS: usize = 64;
-const GANADA: [char; 14] = [
+pub(super) const GANADA: [char; 14] = [
     '가', '나', '다', '라', '마', '바', '사', '아', '자', '차', '카', '타', '파', '하',
 ];
-const CHOSUNG: [char; 14] = [
+pub(super) const CHOSUNG: [char; 14] = [
     'ㄱ', 'ㄴ', 'ㄷ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅅ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ',
 ];
+pub(super) const CIRCLED_DIGIT_BASE: u32 = 0x2460;
+pub(super) const CIRCLED_UPPER_BASE: u32 = 0x24B6;
+pub(super) const CIRCLED_LOWER_BASE: u32 = 0x24D0;
+pub(super) const CIRCLED_JAMO_BASE: u32 = 0x3260;
+pub(super) const CIRCLED_SYLLABLE_BASE: u32 = 0x326E;
 const HANGUL_DIGITS: &str = "영일이삼사오육칠팔구";
 const IDEOGRAPH_DIGITS: &str = "零一二三四五六七八九";
 const MAX_LETTER_REPEAT: u32 = 26;
@@ -16,17 +21,17 @@ const MAX_CIRCLED: u32 = 20;
 pub(super) fn format_number(format: NumberFormat, number: u32) -> String {
     let text = match format {
         NumberFormat::Digit => None,
-        NumberFormat::CircledDigit => circled(0x2460, number, MAX_CIRCLED),
+        NumberFormat::CircledDigit => circled(CIRCLED_DIGIT_BASE, number, MAX_CIRCLED),
         NumberFormat::UpperRoman => roman(number).map(|text| text.to_uppercase()),
         NumberFormat::LowerRoman => roman(number),
         NumberFormat::UpperLatin => letters(number).map(|text| text.to_uppercase()),
         NumberFormat::LowerLatin => letters(number),
-        NumberFormat::CircledUpperLatin => circled(0x24B6, number, 26),
-        NumberFormat::CircledLowerLatin => circled(0x24D0, number, 26),
+        NumberFormat::CircledUpperLatin => circled(CIRCLED_UPPER_BASE, number, 26),
+        NumberFormat::CircledLowerLatin => circled(CIRCLED_LOWER_BASE, number, 26),
         NumberFormat::HangulSyllable => cycle(&GANADA, number).map(String::from),
-        NumberFormat::CircledHangulSyllable => circled(0x326E, number, 14),
+        NumberFormat::CircledHangulSyllable => circled(CIRCLED_SYLLABLE_BASE, number, 14),
         NumberFormat::HangulJamo => cycle(&CHOSUNG, number).map(String::from),
-        NumberFormat::CircledHangulJamo => circled(0x3260, number, 14),
+        NumberFormat::CircledHangulJamo => circled(CIRCLED_JAMO_BASE, number, 14),
         NumberFormat::HangulNumeral => numeral(HANGUL_DIGITS, "십", number),
         NumberFormat::Ideograph => numeral(IDEOGRAPH_DIGITS, "十", number),
         NumberFormat::CircledIdeograph => circled(0x3280, number, 10),
