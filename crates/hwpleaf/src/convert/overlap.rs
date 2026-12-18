@@ -4,8 +4,12 @@ const CIRCLED_SYLLABLES: &str = "가나다라마바사아자차카타파하";
 const CIRCLED_JAMO: &str = "ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ";
 const ENCLOSING_CIRCLE: char = '\u{20DD}';
 const ENCLOSING_SQUARE: char = '\u{20DE}';
-const PRIVATE_USE: [std::ops::RangeInclusive<char>; 3] = [
+const DRAWS_ITS_OWN_FRAME: [std::ops::RangeInclusive<char>; 7] = [
+    '\u{2460}'..='\u{24FF}',
+    '\u{2776}'..='\u{2793}',
+    '\u{3200}'..='\u{32FF}',
     '\u{E000}'..='\u{F8FF}',
+    '\u{1F100}'..='\u{1F1FF}',
     '\u{F0000}'..='\u{FFFFD}',
     '\u{100000}'..='\u{10FFFD}',
 ];
@@ -109,7 +113,10 @@ fn framed_character(text: &str, frame: Frame) -> Option<String> {
     let (Some(character), None) = (characters.next(), characters.next()) else {
         return None;
     };
-    if PRIVATE_USE.iter().any(|range| range.contains(&character)) {
+    if DRAWS_ITS_OWN_FRAME
+        .iter()
+        .any(|range| range.contains(&character))
+    {
         return None;
     }
     match frame {

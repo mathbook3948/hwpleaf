@@ -50,6 +50,8 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A number from 0 to 50 in a circle is a circled number, from 0 to 20 in a reversed circle a negative circled number, and a digit in a square the digit and U+20DE.
 - One Hangul syllable from 가 to 하, Hangul consonant, or Latin letter in a circle is its circled letter, and another single character is the character and U+20DD in a circle or U+20DE in a square.
 - A reversed frame with no character of its own is written as the plain frame.
+- A character that already draws a frame, such as a circled number, an enclosed letter, or a private use character, is written as it is, without a second frame.
+- A number past those Unicode frames, such as 51 in a circle or 12 in a square, is written as its digits, since an enclosing mark covers one character only.
 - A framed number that Unicode has no single character for is stored as Hancom private use code points, one per digit, each drawing that digit at its place in the frame.
 - The digit code points run in a circle from U+F0289 for tens and U+F0292 for units, in a reversed circle from U+F029D and U+F02A6, in a square from U+F02B0 for a lone unit, U+F02BA, and U+F02C3, in a reversed square from U+F02CD, U+F02D7, and U+F02E0, and for three digits in a circle from U+F0491, U+F049A, and U+F04A4, where tens and hundreds start at 1 and units at 0.
 - The digits are read whatever their order, since the control lays them over one another, and the number is written in the frame they draw or as its digits.

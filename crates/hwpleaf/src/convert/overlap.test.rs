@@ -58,6 +58,14 @@ fn one_character_without_a_circled_form_takes_an_enclosing_mark() {
 }
 
 #[test]
+fn a_character_that_draws_its_own_frame_takes_no_other() {
+    assert_eq!(written("\u{2462}", Frame::Circle), "\u{2462}");
+    assert_eq!(written("\u{2778}", Frame::Square), "\u{2778}");
+    assert_eq!(written("\u{326E}", Frame::Circle), "\u{326E}");
+    assert_eq!(written("\u{1F150}", Frame::ReversedCircle), "\u{1F150}");
+}
+
+#[test]
 fn several_characters_or_other_frames_stay_as_they_are() {
     assert_eq!(
         written("\u{AC00}\u{B098}", Frame::Circle),
