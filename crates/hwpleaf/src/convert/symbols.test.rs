@@ -51,6 +51,32 @@ fn text_without_a_known_glyph_is_not_copied() {
 }
 
 #[test]
+fn hancom_line_drawing_code_points_become_box_drawing_characters() {
+    assert_eq!(
+        readable(
+            "\u{F0806}\u{F080F}\u{F0807}\u{F080F}\u{F0808}\n\u{F0810}a\u{F0810}\n\u{F080C}\u{F080F}\u{F080D}\u{F080F}\u{F080E}",
+            SymbolFont::Wingdings
+        ),
+        "\u{250C}\u{2500}\u{252C}\u{2500}\u{2510}\n\u{2502}a\u{2502}\n\u{2514}\u{2500}\u{2534}\u{2500}\u{2518}"
+    );
+    assert_eq!(
+        readable(
+            "\u{F0811}\u{F081A}\u{F0819} \u{F081C}",
+            SymbolFont::Wingdings
+        ),
+        "\u{250F}\u{2501}\u{251B} \u{2508}"
+    );
+}
+
+#[test]
+fn hancom_circled_digits_become_circled_numbers() {
+    assert_eq!(
+        readable("\u{F0288} \u{F0289} \u{F0291}", SymbolFont::Wingdings),
+        "\u{24EA} \u{2460} \u{2468}"
+    );
+}
+
+#[test]
 fn hancom_code_points_with_a_known_glyph_become_its_text_in_any_font() {
     for font in [SymbolFont::Wingdings, SymbolFont::Symbol, SymbolFont::Other] {
         assert_eq!(
