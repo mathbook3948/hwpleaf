@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 
 use crate::budget::Budget;
+use crate::budget::MAP_ENTRY;
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::limits::Limits;
@@ -16,7 +17,6 @@ const MANIFEST: &str = "META-INF/manifest.xml";
 const ENCRYPTION: &[u8] = b"encryption-data";
 const PACKAGE_TYPE: &str = "application/hwpml-package+xml";
 const MAX_SECTIONS: usize = 65536;
-const MAP_ENTRY: usize = 48;
 
 /// One file the package lists.
 #[derive(Clone, Debug, PartialEq, Eq)]

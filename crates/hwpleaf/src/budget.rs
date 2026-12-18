@@ -4,6 +4,9 @@ use crate::limits::Limits;
 
 const NODE_SLACK: usize = 4;
 
+/// What one entry of a map the reader builds costs, charged with [`Budget::bytes`].
+pub(crate) const MAP_ENTRY: usize = 48;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Failure {
     Records,

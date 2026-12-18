@@ -190,6 +190,45 @@ pub(crate) enum NumberFormat {
     CircledIdeograph,
 }
 
+const NUMBER_FORMATS: [(u32, &str, NumberFormat); 14] = [
+    (1, "CIRCLED_DIGIT", NumberFormat::CircledDigit),
+    (2, "ROMAN_CAPITAL", NumberFormat::UpperRoman),
+    (3, "ROMAN_SMALL", NumberFormat::LowerRoman),
+    (4, "LATIN_CAPITAL", NumberFormat::UpperLatin),
+    (5, "LATIN_SMALL", NumberFormat::LowerLatin),
+    (6, "CIRCLED_LATIN_CAPITAL", NumberFormat::CircledUpperLatin),
+    (7, "CIRCLED_LATIN_SMALL", NumberFormat::CircledLowerLatin),
+    (8, "HANGUL_SYLLABLE", NumberFormat::HangulSyllable),
+    (
+        9,
+        "CIRCLED_HANGUL_SYLLABLE",
+        NumberFormat::CircledHangulSyllable,
+    ),
+    (10, "HANGUL_JAMO", NumberFormat::HangulJamo),
+    (11, "CIRCLED_HANGUL_JAMO", NumberFormat::CircledHangulJamo),
+    (12, "HANGUL_PHONETIC", NumberFormat::HangulNumeral),
+    (13, "IDEOGRAPH", NumberFormat::Ideograph),
+    (14, "CIRCLED_IDEOGRAPH", NumberFormat::CircledIdeograph),
+];
+
+impl NumberFormat {
+    /// The format of a HWP numbering code, [`NumberFormat::Digit`] for any other.
+    pub(crate) fn from_code(code: u32) -> Self {
+        NUMBER_FORMATS
+            .iter()
+            .find(|(known, _, _)| *known == code)
+            .map_or(Self::Digit, |(_, _, format)| *format)
+    }
+
+    /// The format of a HWPX `numFormat` name, [`NumberFormat::Digit`] for any other.
+    pub(crate) fn from_name(name: &str) -> Self {
+        NUMBER_FORMATS
+            .iter()
+            .find(|(_, known, _)| *known == name)
+            .map_or(Self::Digit, |(_, _, format)| *format)
+    }
+}
+
 /// One level of a [`Numbering`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct NumberLevel {
@@ -582,17 +621,25 @@ pub(crate) fn hyperlink_target(command: &str) -> String {
     address.trim().to_string()
 }
 
+/// The flag of a line segment that starts a page.
+pub(crate) const FIRST_LINE_OF_PAGE: u32 = 1;
+
 /// Whether a character is a Unicode noncharacter, which carries no text by definition.
 pub(crate) fn is_noncharacter(character: char) -> bool {
     let code = u32::from(character);
     (0xFDD0..=0xFDEF).contains(&code) || code & 0xFFFE == 0xFFFE
 }
 
-/// The text without its noncharacters.
-pub(crate) fn without_noncharacters(text: &str) -> std::borrow::Cow<'_, str> {
-    if text.contains(is_noncharacter) {
-        std::borrow::Cow::Owned(text.chars().filter(|c| !is_noncharacter(*c)).collect())
+/// The text without the characters `unwanted` picks, borrowed when it holds none.
+pub(crate) fn without(text: &str, unwanted: impl Fn(char) -> bool) -> std::borrow::Cow<'_, str> {
+    if text.contains(&unwanted) {
+        std::borrow::Cow::Owned(text.chars().filter(|c| !unwanted(*c)).collect())
     } else {
         std::borrow::Cow::Borrowed(text)
     }
+}
+
+/// The text without its noncharacters.
+pub(crate) fn without_noncharacters(text: &str) -> std::borrow::Cow<'_, str> {
+    without(text, is_noncharacter)
 }

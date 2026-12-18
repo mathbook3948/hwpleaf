@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use crate::budget::Budget;
+use crate::budget::MAP_ENTRY;
 use crate::hwpx::switch::expanded;
 use crate::source::Baseline;
 use crate::source::Bullet;
@@ -27,7 +28,6 @@ pub(crate) struct Refs {
 }
 
 const NO_INDEX: usize = usize::MAX;
-const MAP_ENTRY: usize = 48;
 const FONT_SLOTS: [(&str, &str); 7] = [
     ("HANGUL", "hangul"),
     ("LATIN", "latin"),
@@ -60,10 +60,6 @@ fn lookup(map: &HashMap<u32, usize>, id: Option<u32>) -> usize {
     id.and_then(|id| map.get(&id).copied()).unwrap_or(NO_INDEX)
 }
 
-pub(crate) fn number(value: Option<&str>) -> Option<u32> {
-    value.and_then(|text| text.trim().parse().ok())
-}
-
 /// Reads the definitions of `Contents/header.xml` into `document`, charging each to `budget`,
 /// and returns the indices that its ids map to.
 pub(crate) fn read(tree: &Tree, document: &mut Document, budget: &mut Budget) -> Refs {
@@ -84,7 +80,7 @@ pub(crate) fn read(tree: &Tree, document: &mut Document, budget: &mut Budget) ->
             "charProperties" => {
                 for item in group.elements().filter(|e| e.is(Ns::Head, "charPr")) {
                     crate::work::add(1);
-                    let id = number(item.attribute("id"));
+                    let id = item.number("id");
                     let shape = char_shape(item, &faces, &symbol_fonts);
                     if !keep(budget, &mut document.char_shapes, shape, 0, |index| {
                         note(&mut refs.char_shapes, id, index);
@@ -96,7 +92,7 @@ pub(crate) fn read(tree: &Tree, document: &mut Document, budget: &mut Budget) ->
             "paraProperties" => {
                 for item in group.elements().filter(|e| e.is(Ns::Head, "paraPr")) {
                     crate::work::add(1);
-                    let id = number(item.attribute("id"));
+                    let id = item.number("id");
                     let shape = para_shape(item, &refs, &bullets);
                     if !keep(budget, &mut document.para_shapes, shape, 0, |index| {
                         note(&mut refs.para_shapes, id, index);
@@ -108,7 +104,7 @@ pub(crate) fn read(tree: &Tree, document: &mut Document, budget: &mut Budget) ->
             "numberings" => {
                 for item in group.elements().filter(|e| e.is(Ns::Head, "numbering")) {
                     crate::work::add(1);
-                    let id = number(item.attribute("id"));
+                    let id = item.number("id");
                     let value = numbering(item, budget);
                     if !keep(budget, &mut document.numberings, value, 0, |index| {
                         note(&mut refs.numberings, id, index);
@@ -120,7 +116,7 @@ pub(crate) fn read(tree: &Tree, document: &mut Document, budget: &mut Budget) ->
             "bullets" => {
                 for item in group.elements().filter(|e| e.is(Ns::Head, "bullet")) {
                     crate::work::add(1);
-                    let id = number(item.attribute("id"));
+                    let id = item.number("id");
                     if !keep(budget, &mut document.bullets, bullet(item), 0, |index| {
                         note(&mut bullets, id, index);
                     }) {
@@ -141,12 +137,12 @@ pub(crate) fn read(tree: &Tree, document: &mut Document, budget: &mut Budget) ->
         .filter(|e| e.is(Ns::Head, "style"))
     {
         crate::work::add(1);
-        let id = number(item.attribute("id"));
+        let id = item.number("id");
         let style = Style {
             name: item.attribute("name").unwrap_or_default().to_string(),
             english_name: item.attribute("engName").unwrap_or_default().to_string(),
-            para_shape: index_of(&refs.para_shapes, item.attribute("paraPrIDRef")),
-            char_shape: index_of(&refs.char_shapes, item.attribute("charPrIDRef")),
+            para_shape: index_of(&refs.para_shapes, item, "paraPrIDRef"),
+            char_shape: index_of(&refs.char_shapes, item, "charPrIDRef"),
         };
         let heap = style.name.len().saturating_add(style.english_name.len());
         if !keep(budget, &mut document.styles, style, heap, |index| {
@@ -179,8 +175,8 @@ fn note(map: &mut HashMap<u32, usize>, id: Option<u32>, index: usize) {
     }
 }
 
-fn index_of(map: &HashMap<u32, usize>, id: Option<&str>) -> Option<usize> {
-    number(id).and_then(|id| map.get(&id).copied())
+fn index_of(map: &HashMap<u32, usize>, element: Element<'_>, name: &str) -> Option<usize> {
+    element.number(name).and_then(|id| map.get(&id).copied())
 }
 
 fn hangul_faces(
@@ -199,7 +195,7 @@ fn hangul_faces(
         for font in face.elements().filter(|e| e.is(Ns::Head, "font")) {
             crate::work::add(1);
             let name = font.attribute("face").unwrap_or_default().to_string();
-            let id = number(font.attribute("id"));
+            let id = font.number("id");
             let heap = name.len();
             if !keep(budget, &mut document.faces, name, heap, |index| {
                 note(&mut faces, id, index);
@@ -227,7 +223,7 @@ fn symbol_fonts(list: Element<'_>, budget: &mut Budget) -> HashMap<(usize, u32),
         for font in face.elements().filter(|e| e.is(Ns::Head, "font")) {
             crate::work::add(1);
             let named = font.attribute("face").and_then(SymbolFont::named);
-            if let (Some(id), Some(named)) = (number(font.attribute("id")), named) {
+            if let (Some(id), Some(named)) = (font.number("id"), named) {
                 if !budget.bytes(MAP_ENTRY) {
                     return fonts;
                 }
@@ -243,7 +239,7 @@ fn symbol_font(font_ref: Element<'_>, fonts: &HashMap<(usize, u32), SymbolFont>)
         .iter()
         .enumerate()
         .find_map(|(slot, (_, attribute))| {
-            let id = number(font_ref.attribute(attribute))?;
+            let id = font_ref.number(attribute)?;
             fonts.get(&(slot, id)).copied()
         })
         .unwrap_or_default()
@@ -270,7 +266,7 @@ fn char_shape(
                 shape.vertical = Baseline::Subscript
             }
             "fontRef" => {
-                shape.face = index_of(faces, child.attribute("hangul"));
+                shape.face = index_of(faces, child, "hangul");
                 shape.symbol_font = symbol_font(child, symbol_fonts);
             }
             _ => {}
@@ -284,9 +280,8 @@ fn para_shape(item: Element<'_>, refs: &Refs, bullets: &HashMap<u32, usize>) -> 
     for child in expanded(item) {
         match child.name() {
             "heading" => {
-                let level =
-                    u8::try_from(number(child.attribute("level")).unwrap_or(0).min(9)).unwrap_or(0);
-                let id = number(child.attribute("idRef"));
+                let level = u8::try_from(child.number("level").unwrap_or(0).min(9)).unwrap_or(0);
+                let id = child.number("idRef");
                 shape.heading = match child.attribute("type") {
                     Some("OUTLINE") => Heading::Outline { level },
                     Some("NUMBER") => Heading::Number {
@@ -309,33 +304,13 @@ fn para_shape(item: Element<'_>, refs: &Refs, bullets: &HashMap<u32, usize>) -> 
     shape
 }
 
-fn number_format(name: &str) -> NumberFormat {
-    match name {
-        "CIRCLED_DIGIT" => NumberFormat::CircledDigit,
-        "ROMAN_CAPITAL" => NumberFormat::UpperRoman,
-        "ROMAN_SMALL" => NumberFormat::LowerRoman,
-        "LATIN_CAPITAL" => NumberFormat::UpperLatin,
-        "LATIN_SMALL" => NumberFormat::LowerLatin,
-        "CIRCLED_LATIN_CAPITAL" => NumberFormat::CircledUpperLatin,
-        "CIRCLED_LATIN_SMALL" => NumberFormat::CircledLowerLatin,
-        "HANGUL_SYLLABLE" => NumberFormat::HangulSyllable,
-        "CIRCLED_HANGUL_SYLLABLE" => NumberFormat::CircledHangulSyllable,
-        "HANGUL_JAMO" => NumberFormat::HangulJamo,
-        "CIRCLED_HANGUL_JAMO" => NumberFormat::CircledHangulJamo,
-        "HANGUL_PHONETIC" => NumberFormat::HangulNumeral,
-        "IDEOGRAPH" => NumberFormat::Ideograph,
-        "CIRCLED_IDEOGRAPH" => NumberFormat::CircledIdeograph,
-        _ => NumberFormat::Digit,
-    }
-}
-
 fn numbering(item: Element<'_>, budget: &mut Budget) -> Numbering {
-    let whole = number(item.attribute("start")).unwrap_or(0);
+    let whole = item.number("start").unwrap_or(0);
     let mut heads: Vec<(u32, NumberLevel)> = Vec::new();
     for head in item.elements().filter(|e| e.is(Ns::Head, "paraHead")) {
         crate::work::add(1);
-        let level = number(head.attribute("level")).unwrap_or(0);
-        let start = number(head.attribute("start")).unwrap_or(0);
+        let level = head.number("level").unwrap_or(0);
+        let start = head.number("start").unwrap_or(0);
         let format = head.text();
         if !budget.node::<(u32, NumberLevel)>(format.len()) {
             break;
@@ -344,7 +319,7 @@ fn numbering(item: Element<'_>, budget: &mut Budget) -> Numbering {
             level,
             NumberLevel {
                 format,
-                number: number_format(head.attribute("numFormat").unwrap_or_default()),
+                number: NumberFormat::from_name(head.attribute("numFormat").unwrap_or_default()),
                 start: if start == 0 { whole.max(1) } else { start },
             },
         ));

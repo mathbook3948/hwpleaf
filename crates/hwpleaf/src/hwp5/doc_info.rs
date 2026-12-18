@@ -205,26 +205,6 @@ fn para_shape(fields: &mut Fields<'_>) -> ParaShape {
     }
 }
 
-fn number_format(code: u32) -> NumberFormat {
-    match code {
-        1 => NumberFormat::CircledDigit,
-        2 => NumberFormat::UpperRoman,
-        3 => NumberFormat::LowerRoman,
-        4 => NumberFormat::UpperLatin,
-        5 => NumberFormat::LowerLatin,
-        6 => NumberFormat::CircledUpperLatin,
-        7 => NumberFormat::CircledLowerLatin,
-        8 => NumberFormat::HangulSyllable,
-        9 => NumberFormat::CircledHangulSyllable,
-        10 => NumberFormat::HangulJamo,
-        11 => NumberFormat::CircledHangulJamo,
-        12 => NumberFormat::HangulNumeral,
-        13 => NumberFormat::Ideograph,
-        14 => NumberFormat::CircledIdeograph,
-        _ => NumberFormat::Digit,
-    }
-}
-
 fn numbering(fields: &mut Fields<'_>) -> Numbering {
     let mut levels = Vec::new();
     for _ in 0..NUMBERING_LEVELS {
@@ -255,7 +235,7 @@ fn number_level(fields: &mut Fields<'_>) -> NumberLevel {
     fields.skip(HEAD_SIZE - 4);
     NumberLevel {
         format: fields.counted_utf16(),
-        number: number_format((attributes >> 5) & 0xF),
+        number: NumberFormat::from_code((attributes >> 5) & 0xF),
         start: 1,
     }
 }

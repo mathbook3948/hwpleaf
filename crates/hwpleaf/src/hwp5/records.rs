@@ -136,14 +136,19 @@ impl<'a> Fields<'a> {
     }
 }
 
-pub(crate) fn decode_utf16(bytes: &[u8]) -> String {
+/// Text from UTF-16 code units, with bad units replaced and noncharacters dropped.
+pub(crate) fn decode_units(units: &[u16]) -> String {
+    crate::source::without_noncharacters(&String::from_utf16_lossy(units)).into_owned()
+}
+
+fn decode_utf16(bytes: &[u8]) -> String {
     let units: Vec<u16> = bytes
         .as_chunks::<2>()
         .0
         .iter()
         .map(|pair| u16::from_le_bytes(*pair))
         .collect();
-    crate::source::without_noncharacters(&String::from_utf16_lossy(&units)).into_owned()
+    decode_units(&units)
 }
 
 #[cfg(test)]

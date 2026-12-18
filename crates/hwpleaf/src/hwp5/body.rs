@@ -2,14 +2,18 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 
 use crate::budget::Budget;
+use crate::budget::MAP_ENTRY;
 use crate::hwp5::records::Cursor;
 use crate::hwp5::records::Fields;
 use crate::hwp5::records::Record;
+use crate::hwp5::records::decode_units;
+use crate::limits::MAX_DEPTH;
 use crate::source::AutoNumberKind;
 use crate::source::Caption;
 use crate::source::CaptionSide;
 use crate::source::Cell;
 use crate::source::Control;
+use crate::source::FIRST_LINE_OF_PAGE;
 use crate::source::Field;
 use crate::source::FieldKind;
 use crate::source::Frame;
@@ -74,9 +78,6 @@ const HYPERLINK: u32 = id(b"%hlk");
 const CLICK_HERE: u32 = id(b"%clk");
 const CROSS_REFERENCE: u32 = id(b"%xrf");
 
-const MAX_DEPTH: usize = 128;
-const PENDING_MAP_ENTRY: usize = 48;
-const FIRST_LINE_OF_PAGE: u32 = 1;
 const PICTURE_BIN_ITEM_AT: usize = 71;
 const COMMON_DESCRIPTION_AT: usize = 44;
 const CELL_COLUMN_AT: usize = 8;
@@ -212,7 +213,7 @@ impl<'a> Reader<'_, 'a> {
                 CTRL_HEADER => {
                     let id = Fields::new(record.data).u32();
                     let control = self.control(record, depth);
-                    if self.budget.node::<Option<Control>>(PENDING_MAP_ENTRY) {
+                    if self.budget.node::<Option<Control>>(MAP_ENTRY) {
                         pending.entry(id).or_default().push_back(control);
                     }
                 }
@@ -300,8 +301,7 @@ impl<'a> Reader<'_, 'a> {
         if buffer.is_empty() {
             return;
         }
-        let text =
-            crate::source::without_noncharacters(&String::from_utf16_lossy(buffer)).into_owned();
+        let text = decode_units(buffer);
         buffer.clear();
         self.push(out, Inline::Text { text, char_shape });
     }

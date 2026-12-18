@@ -1,3 +1,6 @@
+/// The deepest controls nest that [`Limits::max_depth`] allows, whatever it is set to.
+pub(crate) const MAX_DEPTH: usize = 128;
+
 /// Bounds on the resources that reading one document may take.
 ///
 /// A file that passes a bound fails with [`ErrorKind::LimitExceeded`](crate::ErrorKind::LimitExceeded)
