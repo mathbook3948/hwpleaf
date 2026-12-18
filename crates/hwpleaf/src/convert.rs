@@ -1,6 +1,7 @@
 mod links;
 mod numbers;
 mod shapes;
+mod symbols;
 mod tables;
 mod toc;
 
@@ -325,7 +326,7 @@ impl Converter<'_> {
             &counter.numbers,
             level,
         );
-        Some(text)
+        Some(symbols::readable(&text).into_owned())
     }
 
     fn style_of(&self, char_shape: usize, in_link: bool) -> TextStyle {
@@ -360,7 +361,7 @@ impl Converter<'_> {
                     self.put(
                         &mut frames,
                         Inline::Text {
-                            text: text.clone(),
+                            text: symbols::readable(text).into_owned(),
                             style,
                         },
                     );
@@ -482,8 +483,8 @@ impl Converter<'_> {
                     plain(reading)
                 } else {
                     vec![Inline::Ruby {
-                        base: base.clone(),
-                        reading: reading.clone(),
+                        base: symbols::readable(base).into_owned(),
+                        reading: symbols::readable(reading).into_owned(),
                     }]
                 }
             }
@@ -567,7 +568,7 @@ fn plain(text: &str) -> Vec<Inline> {
         return Vec::new();
     }
     vec![Inline::Text {
-        text: text.to_string(),
+        text: symbols::readable(text).into_owned(),
         style: TextStyle::default(),
     }]
 }

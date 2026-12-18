@@ -4,6 +4,8 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+- Write Wingdings code points (U+F020 to U+F0FF), which text pasted from Word keeps and Hancom Office draws with Wingdings, as the symbols they show, such as `▪` for U+F0A7, instead of private use characters.
+
 ## 0.1.0
 
 - Read HWP 5.0 documents into Markdown: paragraphs, headings, lists, emphasis, tables with merged cells, footnotes and endnotes, links, bookmarks, pictures, text boxes, equations as LaTeX, ruby text, and overlapping characters.

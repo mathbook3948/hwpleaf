@@ -696,3 +696,8 @@ fn form_controls_show_their_caption_state_and_text() {
         "\u{2612} yes and \u{2610} no|total|red|go\n"
     );
 }
+
+#[test]
+fn a_wingdings_code_point_is_written_as_the_symbol_hancom_draws() {
+    assert_eq!(markdown(&text("\u{F0E8} next")), "\u{1F87A} next\n");
+}
