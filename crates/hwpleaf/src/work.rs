@@ -26,3 +26,24 @@ pub(crate) fn measure<T>(run: impl FnOnce() -> T) -> (T, u64) {
     let value = run();
     (value, counted().saturating_sub(before))
 }
+
+#[cfg(test)]
+pub(crate) fn measure_file(file: &[u8]) -> (u64, usize) {
+    let (text, work) = measure(|| crate::to_markdown_with(file, &crate::Options::default()));
+    (work, text.map_or(0, |text| text.len()))
+}
+
+#[cfg(test)]
+pub(crate) fn assert_files_linear(file_of: impl Fn(usize) -> Vec<u8>) {
+    let (small_work, small_len) = measure_file(&file_of(50));
+    let (large_work, large_len) = measure_file(&file_of(200));
+    assert!(small_work > 0);
+    assert!(
+        large_work <= 5 * small_work + 4096,
+        "work {small_work} then {large_work}"
+    );
+    assert!(
+        large_len <= 5 * small_len + 4096,
+        "output {small_len} then {large_len}"
+    );
+}

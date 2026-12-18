@@ -12,26 +12,10 @@ use crate::hwpx::fixture::t;
 use crate::hwpx::fixture::table;
 use crate::hwpx::fixture::text;
 use crate::hwpx::fixture::zip;
-
-fn measure(file: &[u8]) -> (u64, usize) {
-    let (text, work) = crate::work::measure(|| crate::to_markdown_with(file, &Options::default()));
-    (work, text.map_or(0, |text| text.len()))
-}
+use crate::work::measure_file;
 
 fn assert_linear(build: impl Fn(usize) -> String) {
-    let small = hwpx(&[section(&build(50))]);
-    let large = hwpx(&[section(&build(200))]);
-    let (small_work, small_len) = measure(&small);
-    let (large_work, large_len) = measure(&large);
-    assert!(small_work > 0);
-    assert!(
-        large_work <= 5 * small_work + 4096,
-        "work {small_work} then {large_work}"
-    );
-    assert!(
-        large_len <= 5 * small_len + 4096,
-        "output {small_len} then {large_len}"
-    );
+    crate::work::assert_files_linear(|n| hwpx(&[section(&build(n))]));
 }
 
 #[test]
@@ -215,8 +199,8 @@ fn a_package_that_lists_the_same_part_many_times_costs_work_in_proportion() {
             .collect();
         package(&header(), &[section(&text("x"))], &items, &[])
     };
-    let (small, _) = measure(&build(500));
-    let (large, _) = measure(&build(2000));
+    let (small, _) = measure_file(&build(500));
+    let (large, _) = measure_file(&build(2000));
     assert!(large <= 5 * small + 4096, "work {small} then {large}");
 }
 
