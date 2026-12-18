@@ -387,6 +387,35 @@ fn a_nested_table_is_html_with_spans_and_a_textless_one_vanishes() {
 }
 
 #[test]
+fn columns_and_rows_that_hold_no_text_are_left_out() {
+    let table = Table {
+        rows: vec![
+            Row {
+                cells: vec![simple(""), simple(""), simple("")],
+            },
+            Row {
+                cells: vec![simple("a"), simple(""), simple("b")],
+            },
+            Row {
+                cells: vec![simple(""), simple(""), simple("")],
+            },
+            Row {
+                cells: vec![simple("c"), simple(""), simple("")],
+            },
+        ],
+    };
+    let blank = Table {
+        rows: vec![Row {
+            cells: vec![simple(""), simple("")],
+        }],
+    };
+    assert_eq!(
+        render_blocks(vec![Block::Table(table), Block::Table(blank)]),
+        "| a | b |\n| --- | --- |\n| c |\n"
+    );
+}
+
+#[test]
 fn a_table_with_no_cells_renders_nothing() {
     let table = Table {
         rows: vec![Row::default()],

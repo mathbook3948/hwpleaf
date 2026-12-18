@@ -120,7 +120,12 @@ impl Grid {
         let (placements, mut contents) = placements(table, budget);
         let mut starts: Vec<usize> = placements
             .iter()
-            .filter(|placement| placement.origin)
+            .filter(|placement| {
+                placement.origin
+                    && contents
+                        .get(placement.content)
+                        .is_some_and(|content| !content.text.is_empty())
+            })
             .map(|placement| placement.column)
             .collect();
         starts.sort_unstable();
@@ -164,6 +169,7 @@ impl Grid {
                 }
             }
         }
+        rows.retain(|row| !row.is_empty());
         Self {
             rows,
             columns: starts.len().min(MAX_COLUMNS),
