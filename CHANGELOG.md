@@ -4,6 +4,7 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+- Write a table that pads one filled cell with empty rows, as title boxes and boxes around a whole document often do, as that cell's content, like a table of one cell.
 - Write a box set as a character in a sentence, such as a boxed word or a label like `신규`, in its sentence instead of after the paragraph.
 - Write a table of one cell, which Hancom documents use as a box around a notice, a title, or a whole form, as its content: paragraphs, lists, and the tables inside it as Markdown blocks instead of one table cell joined by `<br>`.
 - Write private use characters as the symbols Hancom Office draws for them: symbol-font codes from U+F020 to U+F0FF, which text pasted from Word keeps, as Wingdings or, in a run set in Symbol, Symbol glyphs, such as `▪` for U+F0A7, and Hancom's own code points whose glyph is known, such as squared digits, white corner brackets, and ballot boxes.
