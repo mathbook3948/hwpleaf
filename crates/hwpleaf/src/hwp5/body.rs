@@ -308,13 +308,7 @@ impl<'a> Reader<'_, 'a> {
         if depth >= self.max_depth {
             return None;
         }
-        let control = self.control_of(kind, record, fields, depth)?;
-        let heap = control.heap();
-        if self.budget.bytes(heap) {
-            Some(control)
-        } else {
-            None
-        }
+        self.control_of(kind, record, fields, depth)
     }
 
     fn control_of(
@@ -516,7 +510,7 @@ impl<'a> Reader<'_, 'a> {
                 }
                 SHAPE_COMPONENT if kind == CONTAINER && depth < self.max_depth => {
                     let child = self.shape_component(record, depth.saturating_add(1));
-                    if self.budget.node::<Shape>(0) {
+                    if self.budget.node::<Shape>(child.description.capacity()) {
                         children.push(child);
                     }
                 }
