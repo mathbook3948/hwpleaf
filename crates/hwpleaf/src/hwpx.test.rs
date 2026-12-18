@@ -701,3 +701,27 @@ fn form_controls_show_their_caption_state_and_text() {
 fn a_wingdings_code_point_is_written_as_the_symbol_hancom_draws() {
     assert_eq!(markdown(&text("\u{F0E8} next")), "\u{1F87A} next\n");
 }
+
+#[test]
+fn a_run_whose_shape_names_the_symbol_font_writes_its_codes_as_symbol_glyphs() {
+    let head = header()
+        .replace(
+            "</hh:fontface></hh:fontfaces>",
+            "</hh:fontface><hh:fontface lang=\"LATIN\"><hh:font id=\"0\" face=\"Arial\"/>\
+<hh:font id=\"1\" face=\"Symbol\"/></hh:fontface></hh:fontfaces>",
+        )
+        .replace(
+            "<hh:charPr id=\"1\"><hh:fontRef hangul=\"0\"/>",
+            "<hh:charPr id=\"1\"><hh:fontRef hangul=\"0\" latin=\"1\"/>",
+        );
+    let body = p(&format!(
+        "{}{}",
+        run(1, &t("\u{F061}")),
+        run(0, &t(" \u{F0A7}"))
+    ));
+    let bytes = package(&head, &[section(&body)], "", &[]);
+    assert_eq!(
+        crate::to_markdown(&bytes).unwrap(),
+        "**\u{3B1}** \u{25AA}\n"
+    );
+}

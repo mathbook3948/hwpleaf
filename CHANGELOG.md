@@ -4,7 +4,7 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
-- Write Wingdings code points (U+F020 to U+F0FF), which text pasted from Word keeps and Hancom Office draws with Wingdings, as the symbols they show, such as `▪` for U+F0A7, instead of private use characters.
+- Write private use characters as the symbols Hancom Office draws for them: symbol-font codes from U+F020 to U+F0FF, which text pasted from Word keeps, as Wingdings or, in a run set in Symbol, Symbol glyphs, such as `▪` for U+F0A7, and Hancom's own code points whose glyph is known, such as squared digits, white corner brackets, and ballot boxes.
 
 ## 0.1.0
 

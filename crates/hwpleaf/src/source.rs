@@ -37,6 +37,42 @@ pub(crate) struct CharShape {
     pub(crate) vertical: Baseline,
     /// The index of the font for Hangul text in [`Document::faces`], if the file names one.
     pub(crate) face: Option<usize>,
+    /// The symbol font whose byte codes the run's code points from U+F020 to U+F0FF hold.
+    pub(crate) symbol_font: SymbolFont,
+}
+
+/// The symbol font whose byte codes a run's code points from U+F020 to U+F0FF hold, from the
+/// first font of its character shape, in the order of the shape's language slots, that is a
+/// symbol font.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SymbolFont {
+    /// Wingdings, which Hancom Office draws these code points with when no font of the shape is a
+    /// symbol font.
+    #[default]
+    Wingdings,
+    /// The Symbol font.
+    Symbol,
+    /// Another symbol font, such as Wingdings 2, Wingdings 3, or Webdings.
+    Other,
+}
+
+impl SymbolFont {
+    /// The symbol font that the font name `name` names, if it names one.
+    pub(crate) fn named(name: &str) -> Option<Self> {
+        let name = name.trim();
+        if name.eq_ignore_ascii_case("Wingdings") {
+            Some(Self::Wingdings)
+        } else if name.eq_ignore_ascii_case("Symbol") {
+            Some(Self::Symbol)
+        } else if ["Wingdings 2", "Wingdings 3", "Webdings"]
+            .iter()
+            .any(|other| name.eq_ignore_ascii_case(other))
+        {
+            Some(Self::Other)
+        } else {
+            None
+        }
+    }
 }
 
 /// Where text sits relative to its baseline.
