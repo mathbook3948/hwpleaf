@@ -145,7 +145,7 @@ fn collect(paragraphs: &[source::Paragraph], index: &mut Index, budget: &mut Bud
                 | Control::FieldEnd
                 | Control::AutoNumber { .. }
                 | Control::Ruby { .. }
-                | Control::Overlap(_)
+                | Control::Overlap { .. }
                 | Control::Hidden { .. } => {}
             }
         }

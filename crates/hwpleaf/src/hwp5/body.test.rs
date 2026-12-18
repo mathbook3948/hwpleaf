@@ -3,6 +3,7 @@ use crate::fixture::Cell as FixtureCell;
 use crate::fixture::Para;
 use crate::fixture::record;
 use crate::source::Control;
+use crate::source::Frame;
 use crate::source::Inline;
 
 fn read(bytes: &[u8]) -> Section {
@@ -305,7 +306,7 @@ fn nesting_past_the_depth_limit_is_dropped_without_recursing() {
 fn ruby_and_overlap_controls_give_their_texts() {
     let para = Para::new()
         .control(23, b"tdut", crate::fixture::ruby(1, "main", "sub"))
-        .control(23, b"tcps", crate::fixture::overlap(1, "ab"));
+        .control(23, b"tcps", crate::fixture::overlap(1, "\u{25EF}ab", 1));
     let section = read(&para.bytes(0));
     let controls: Vec<&Control> = section.paragraphs[0]
         .content
@@ -322,7 +323,10 @@ fn ruby_and_overlap_controls_give_their_texts() {
                 base: "main".into(),
                 reading: "sub".into()
             },
-            &Control::Overlap("ab".into())
+            &Control::Overlap {
+                text: "ab".into(),
+                frame: Frame::Circle
+            }
         ]
     );
 }

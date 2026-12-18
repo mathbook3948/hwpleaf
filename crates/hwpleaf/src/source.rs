@@ -75,6 +75,24 @@ impl SymbolFont {
     }
 }
 
+/// The frame drawn around characters laid over one another.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Frame {
+    /// No frame.
+    #[default]
+    None,
+    /// A circle.
+    Circle,
+    /// A filled circle with the characters cut out of it.
+    ReversedCircle,
+    /// A square.
+    Square,
+    /// A filled square with the characters cut out of it.
+    ReversedSquare,
+    /// Another shape, such as a triangle or a rhombus.
+    Other,
+}
+
 /// Where text sits relative to its baseline.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Baseline {
@@ -316,8 +334,13 @@ pub(crate) enum Control {
         /// The guide.
         reading: String,
     },
-    /// Characters laid over one another in a single cell, as the text of the characters.
-    Overlap(String),
+    /// Characters laid over one another in a single cell.
+    Overlap {
+        /// The characters, without the frame symbol a reader may store before them.
+        text: String,
+        /// The frame drawn around them.
+        frame: Frame,
+    },
     /// A hiding of the header or the footer on the page that holds it.
     HidePage {
         /// Whether the header is hidden.
@@ -364,7 +387,7 @@ impl Control {
                 description,
                 ..
             } => script.capacity().saturating_add(description.capacity()),
-            Self::Bookmark(name) | Self::Overlap(name) => name.capacity(),
+            Self::Bookmark(name) | Self::Overlap { text: name, .. } => name.capacity(),
             Self::Form { text, .. } => text.capacity(),
             Self::Ruby { base, reading } => base.capacity().saturating_add(reading.capacity()),
             Self::FieldBegin(field) => match &field.kind {

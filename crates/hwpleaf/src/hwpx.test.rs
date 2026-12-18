@@ -17,6 +17,7 @@ use crate::hwpx::fixture::table;
 use crate::hwpx::fixture::text;
 use crate::hwpx::fixture::zip;
 use crate::source::Control;
+use crate::source::Frame;
 use crate::source::Inline;
 
 fn read_document(bytes: &[u8]) -> Document {
@@ -633,7 +634,30 @@ fn a_compose_is_its_characters_in_plain_text() {
     let Inline::Control(control) = &document.sections[0].paragraphs[0].content[1] else {
         panic!("no control");
     };
-    assert_eq!(**control, Control::Overlap("AB".to_string()));
+    assert_eq!(
+        **control,
+        Control::Overlap {
+            text: "AB".to_string(),
+            frame: Frame::None
+        }
+    );
+}
+
+#[test]
+fn a_compose_in_a_shape_is_written_in_that_shape() {
+    let compose = |shape: &str, text: &str| {
+        format!(
+            "<hp:compose circleType=\"{shape}\" composeType=\"SPREAD\" composeText=\"{text}\"/>"
+        )
+    };
+    let body = p(&run(
+        0,
+        &(compose("SHAPE_CIRCLE", "12")
+            + &compose("SHAPE_REVERSAL_CIRCLE", "3")
+            + &compose("SHAPE_RECTANGLE", "4")
+            + &compose("SHAPE_TRIANGLE", "5")),
+    ));
+    assert_eq!(markdown(&body), "\u{246B}\u{2778}4\u{20DE}5\n");
 }
 
 #[test]

@@ -11,6 +11,7 @@ use crate::source::Cell;
 use crate::source::Control;
 use crate::source::Field;
 use crate::source::FieldKind;
+use crate::source::Frame;
 use crate::source::HeaderFooterKind;
 use crate::source::Inline;
 use crate::source::NoteKind;
@@ -266,12 +267,20 @@ impl Reader<'_> {
                 base: part(element, "mainText"),
                 reading: part(element, "subText"),
             }),
-            "compose" => Some(Control::Overlap(
-                element
+            "compose" => Some(Control::Overlap {
+                text: element
                     .attribute("composeText")
                     .unwrap_or_default()
                     .to_string(),
-            )),
+                frame: match element.attribute("circleType") {
+                    Some("CHAR") | None => Frame::None,
+                    Some("SHAPE_CIRCLE") => Frame::Circle,
+                    Some("SHAPE_REVERSAL_CIRCLE") => Frame::ReversedCircle,
+                    Some("SHAPE_RECTANGLE") => Frame::Square,
+                    Some("SHAPE_REVERSAL_RECTANGLE") => Frame::ReversedSquare,
+                    Some(_) => Frame::Other,
+                },
+            }),
             "btn" => Some(Control::Form {
                 checked: None,
                 text: caption_of(element),
