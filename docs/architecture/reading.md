@@ -58,7 +58,8 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - Fields other than hyperlinks pass their text through unchanged.
 - A hyperlink field command is an address, optionally a bar and a qualifier, then a semicolon and numeric flags, and the target is the address alone, with a backslash escaping the character after it.
 - A table of one cell is a frame around its content, as a text box is, so its paragraphs are written as blocks where the table stands, with its caption before or after them, and a table inside it is written as a table of the level it lands on.
-- A table of one cell that sits in its line as a character, with text on both sides of it in its paragraph, and frames one paragraph of body text without a caption, such as a boxed word in a sentence, is written as that text in its line, with a space between it and text it would touch.
+- A table of one cell that sits in its line as a character, with text on both sides of it in its paragraph, and frames one paragraph of body text without a caption, such as a boxed word in a sentence, is written as that text in its line, with a space only where a Latin letter or digit of the box would touch one beside it, so Korean text around a box stays joined as it reads.
+- A box inside a link stays a block, since its text may hold a link of its own.
 - A table placed as a character at the start or the end of its paragraph stays a block, since such a box is most often as wide as the line, such as a title box before a line of text.
 - The first row of a table of more than one cell is its header, and such a table at the top level is always written as a GFM table with a merged cell shown once.
 - A nested table is written as inline HTML with its spans.

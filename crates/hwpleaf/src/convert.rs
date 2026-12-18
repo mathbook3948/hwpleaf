@@ -334,14 +334,17 @@ impl Converter<'_> {
             target: None,
             inlines: Vec::new(),
         }];
-        let mut box_ended = false;
+        let mut box_end = None;
         let first_text = content.iter().position(is_text);
         let last_text = content.iter().rposition(is_text);
         for (at, inline) in content.iter().enumerate() {
             let in_link = links > 0;
-            if std::mem::take(&mut box_ended) && starts_with_text(inline) {
+            if let source::Inline::Text { text, .. } = inline
+                && joins(box_end.take(), text.chars().next())
+            {
                 self.put(&mut frames, space());
             }
+            box_end = None;
             match inline {
                 source::Inline::Text { text, char_shape } => {
                     let style = self.style_of(*char_shape, in_link);
@@ -386,34 +389,21 @@ impl Converter<'_> {
                     }
                     Control::FieldEnd => self.close(&mut frames, &mut links),
                     Control::Table(table) => {
-                        let in_text = first_text.is_some_and(|first| first < at)
+                        let in_text = !in_link
+                            && first_text.is_some_and(|first| first < at)
                             && last_text.is_some_and(|last| at < last);
                         let produced = self.table(table, in_text, &mut around.after);
-                        if !produced.is_empty() {
-                            if frames
-                                .last()
-                                .is_some_and(|frame| ends_with_text(&frame.inlines))
-                            {
-                                self.put(&mut frames, space());
-                            }
-                            box_ended = true;
+                        let before = frames.last().and_then(|frame| last_char(&frame.inlines));
+                        if joins(before, first_char(&produced)) {
+                            self.put(&mut frames, space());
                         }
+                        box_end = last_char(&produced);
                         for inline in produced {
                             self.put(&mut frames, inline);
                         }
                     }
                     other => {
-                        let produced = self.control(other, around);
-                        if matches!(other, Control::Table(_)) && !produced.is_empty() {
-                            if frames
-                                .last()
-                                .is_some_and(|frame| ends_with_text(&frame.inlines))
-                            {
-                                self.put(&mut frames, space());
-                            }
-                            box_ended = true;
-                        }
-                        for inline in produced {
+                        for inline in self.control(other, around) {
                             self.put(&mut frames, inline);
                         }
                     }
@@ -593,21 +583,27 @@ fn space() -> Inline {
     }
 }
 
-fn ends_with_text(inlines: &[Inline]) -> bool {
-    matches!(inlines.last(), Some(Inline::Text { text, .. }) if text.chars().last().is_some_and(|c| !c.is_whitespace()))
+fn first_char(inlines: &[Inline]) -> Option<char> {
+    match inlines.first() {
+        Some(Inline::Text { text, .. }) => text.chars().next(),
+        _ => None,
+    }
+}
+
+fn last_char(inlines: &[Inline]) -> Option<char> {
+    match inlines.last() {
+        Some(Inline::Text { text, .. }) => text.chars().next_back(),
+        _ => None,
+    }
+}
+
+fn joins(before: Option<char>, after: Option<char>) -> bool {
+    before.is_some_and(|c| c.is_ascii_alphanumeric())
+        && after.is_some_and(|c| c.is_ascii_alphanumeric())
 }
 
 fn is_text(inline: &source::Inline) -> bool {
     matches!(inline, source::Inline::Text { text, .. } if !text.trim().is_empty())
-}
-
-fn starts_with_text(inline: &source::Inline) -> bool {
-    match inline {
-        source::Inline::Text { text, .. } => {
-            text.chars().next().is_some_and(|c| !c.is_whitespace())
-        }
-        source::Inline::Control(_) | source::Inline::LineBreak | source::Inline::Tab => false,
-    }
 }
 
 fn plain(text: &str) -> Vec<Inline> {

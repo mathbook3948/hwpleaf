@@ -355,6 +355,39 @@ fn a_box_set_in_a_line_of_text_is_written_in_that_line() {
 }
 
 #[test]
+fn a_box_takes_a_space_only_between_latin_letters_or_digits() {
+    let boxed = |text: &str| in_line_table(1, &[cell(0, 0, text)]);
+    let para = Para::new()
+        .text("\u{C81C}")
+        .control(11, b"tbl ", boxed("3"))
+        .text("\u{C870}(")
+        .control(11, b"tbl ", boxed("12"))
+        .control(11, b"tbl ", boxed("18"))
+        .text(")");
+    assert_eq!(plain(&[para]), "\u{C81C}3\u{C870}(12 18)\n");
+}
+
+#[test]
+fn a_box_in_a_link_stays_a_block() {
+    let para = Para::new()
+        .text("see ")
+        .control(
+            3,
+            b"%hlk",
+            field(1, b"%hlk", "http\\://example.com/;1;0;0;"),
+        )
+        .text("a ")
+        .control(11, b"tbl ", in_line_table(1, &[cell(0, 0, "box")]))
+        .text(" b")
+        .field_end()
+        .text(" end");
+    assert_eq!(
+        plain(&[para]),
+        "see [a  b](http://example.com/) end\n\nbox\n"
+    );
+}
+
+#[test]
 fn a_box_at_the_edge_of_its_line_or_out_of_line_stays_a_block() {
     let one = vec![cell(0, 0, "box")];
     let text = plain(&[
