@@ -316,6 +316,13 @@ impl<'t> Element<'t> {
             .map(|attribute| text_of(&tree.pool, attribute.value))
     }
 
+    /// The attribute with that name read as an unsigned integer, or `None` when it is missing or
+    /// not one.
+    pub(crate) fn number(self, name: &str) -> Option<u32> {
+        self.attribute(name)
+            .and_then(|text| text.trim().parse().ok())
+    }
+
     /// The children in document order.
     pub(crate) fn children(self) -> Children<'t> {
         Children {
@@ -616,15 +623,10 @@ fn attribute_value<'a>(
 }
 
 fn without_unreadable_characters(text: &str) -> Cow<'_, str> {
-    let forbidden = |character: char| {
+    crate::source::without(text, |character| {
         (character < ' ' && !matches!(character, '\t' | '\n' | '\r'))
             || crate::source::is_noncharacter(character)
-    };
-    if text.contains(forbidden) {
-        Cow::Owned(text.chars().filter(|c| !forbidden(*c)).collect())
-    } else {
-        Cow::Borrowed(text)
-    }
+    })
 }
 
 fn decode(bytes: &[u8]) -> Cow<'_, str> {

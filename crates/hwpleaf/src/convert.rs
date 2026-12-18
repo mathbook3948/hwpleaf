@@ -1,3 +1,4 @@
+mod circled;
 mod links;
 mod numbers;
 mod overlap;
@@ -106,49 +107,27 @@ struct Around {
     after: Vec<Block>,
 }
 
-struct Frame {
+struct NestingLevel {
     target: Option<String>,
     inlines: Vec<Inline>,
 }
 
 impl Converter<'_> {
     fn block(&mut self, out: &mut Vec<Block>, block: Block) {
-        let heap = match &block {
-            Block::Paragraph(paragraph) => match &paragraph.role {
-                Role::Heading {
-                    label: Some(label), ..
-                } => label.capacity(),
-                Role::ListItem {
-                    marker: Marker::Label(label),
-                    ..
-                } => label.capacity(),
-                Role::Body | Role::Heading { .. } | Role::ListItem { .. } => 0,
-            },
-            Block::Table(_) | Block::PageBreak | Block::Running { .. } | Block::Hide { .. } => 0,
-        };
+        let heap = block.heap();
         if self.budget.node::<Block>(heap) {
             out.push(block);
         }
     }
 
-    fn put(&mut self, frames: &mut [Frame], inline: Inline) {
-        let heap = match &inline {
-            Inline::Text { text, .. } => text.capacity(),
-            Inline::Link { target, .. } => target.capacity(),
-            Inline::Anchor(name) => name.capacity(),
-            Inline::Math { latex, .. } => latex.capacity(),
-            Inline::Ruby { base, reading } => base.capacity().saturating_add(reading.capacity()),
-            Inline::Image { alt, target } => alt
-                .capacity()
-                .saturating_add(target.as_ref().map_or(0, String::capacity)),
-            Inline::LineBreak | Inline::NoteRef(_) | Inline::PageNumber => 0,
-        };
+    fn put(&mut self, frames: &mut [NestingLevel], inline: Inline) {
+        let heap = inline.heap();
         if self.budget.node::<Inline>(heap) {
             push(frames, inline);
         }
     }
 
-    fn close(&mut self, frames: &mut Vec<Frame>, links: &mut usize) {
+    fn close(&mut self, frames: &mut Vec<NestingLevel>, links: &mut usize) {
         if frames.len() < 2 {
             return;
         }
@@ -328,7 +307,7 @@ impl Converter<'_> {
             &counter.numbers,
             level,
         );
-        Some(symbols::readable(&text, SymbolFont::default()).into_owned())
+        Some(readable(&text))
     }
 
     fn style_of(&self, char_shape: usize, in_link: bool) -> TextStyle {
@@ -351,7 +330,7 @@ impl Converter<'_> {
 
     fn inlines(&mut self, content: &[source::Inline], around: &mut Around) -> Vec<Inline> {
         let mut links = 0usize;
-        let mut frames = vec![Frame {
+        let mut frames = vec![NestingLevel {
             target: None,
             inlines: Vec::new(),
         }];
@@ -389,11 +368,11 @@ impl Converter<'_> {
                             FieldKind::ClickHere | FieldKind::Other(_) => None,
                         };
                         let heap = target.as_ref().map_or(0, String::capacity);
-                        if self.budget.node::<Frame>(heap) {
+                        if self.budget.node::<NestingLevel>(heap) {
                             if target.is_some() {
                                 links = links.saturating_add(1);
                             }
-                            frames.push(Frame {
+                            frames.push(NestingLevel {
                                 target,
                                 inlines: Vec::new(),
                             });
@@ -491,8 +470,8 @@ impl Converter<'_> {
                     plain(reading)
                 } else {
                     vec![Inline::Ruby {
-                        base: symbols::readable(base, SymbolFont::default()).into_owned(),
-                        reading: symbols::readable(reading, SymbolFont::default()).into_owned(),
+                        base: readable(base),
+                        reading: readable(reading),
                     }]
                 }
             }
@@ -571,17 +550,21 @@ fn lone_equation_is_display(inlines: &mut [Inline]) {
     }
 }
 
+fn readable(text: &str) -> String {
+    symbols::readable(text, SymbolFont::default()).into_owned()
+}
+
 fn plain(text: &str) -> Vec<Inline> {
     if text.is_empty() {
         return Vec::new();
     }
     vec![Inline::Text {
-        text: symbols::readable(text, SymbolFont::default()).into_owned(),
+        text: readable(text),
         style: TextStyle::default(),
     }]
 }
 
-fn push(frames: &mut [Frame], inline: Inline) {
+fn push(frames: &mut [NestingLevel], inline: Inline) {
     if let Some(frame) = frames.last_mut() {
         frame.inlines.push(inline);
     }

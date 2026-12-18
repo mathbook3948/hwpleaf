@@ -1,7 +1,12 @@
+use super::circled::CHOSUNG;
+use super::circled::CIRCLED_JAMO_BASE;
+use super::circled::CIRCLED_LOWER_BASE;
+use super::circled::CIRCLED_SYLLABLE_BASE;
+use super::circled::CIRCLED_UPPER_BASE;
+use super::circled::GANADA;
+use super::circled::circled_number;
 use crate::source::Frame;
 
-const CIRCLED_SYLLABLES: &str = "가나다라마바사아자차카타파하";
-const CIRCLED_JAMO: &str = "ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ";
 const ENCLOSING_CIRCLE: char = '\u{20DD}';
 const ENCLOSING_SQUARE: char = '\u{20DE}';
 const DRAWS_ITS_OWN_FRAME: [std::ops::RangeInclusive<char>; 7] = [
@@ -98,16 +103,6 @@ fn framed_number(number: u32, frame: Frame) -> Option<String> {
     char::from_u32(code).map(String::from)
 }
 
-fn circled_number(number: u32) -> Option<u32> {
-    match number {
-        0 => Some(0x24EA),
-        1..=20 => Some(0x2460 + number - 1),
-        21..=35 => Some(0x3251 + number - 21),
-        36..=50 => Some(0x32B1 + number - 36),
-        _ => None,
-    }
-}
-
 fn framed_character(text: &str, frame: Frame) -> Option<String> {
     let mut characters = text.chars();
     let (Some(character), None) = (characters.next(), characters.next()) else {
@@ -130,18 +125,23 @@ fn framed_character(text: &str, frame: Frame) -> Option<String> {
 }
 
 fn circled(character: char) -> Option<char> {
-    let code = if let Some(index) = CIRCLED_SYLLABLES.chars().position(|each| each == character) {
-        0x326E + index
-    } else if let Some(index) = CIRCLED_JAMO.chars().position(|each| each == character) {
-        0x3260 + index
+    let code = if let Some(index) = position(&GANADA, character) {
+        CIRCLED_SYLLABLE_BASE + index
+    } else if let Some(index) = position(&CHOSUNG, character) {
+        CIRCLED_JAMO_BASE + index
     } else if character.is_ascii_lowercase() {
-        0x24D0 + usize::from(character as u8 - b'a')
+        CIRCLED_LOWER_BASE + u32::from(character as u8 - b'a')
     } else if character.is_ascii_uppercase() {
-        0x24B6 + usize::from(character as u8 - b'A')
+        CIRCLED_UPPER_BASE + u32::from(character as u8 - b'A')
     } else {
         return None;
     };
-    u32::try_from(code).ok().and_then(char::from_u32)
+    char::from_u32(code)
+}
+
+fn position(table: &[char], character: char) -> Option<u32> {
+    let index = table.iter().position(|each| *each == character)?;
+    u32::try_from(index).ok()
 }
 
 #[cfg(test)]

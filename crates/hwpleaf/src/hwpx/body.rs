@@ -2,13 +2,14 @@ use std::collections::HashMap;
 
 use crate::budget::Budget;
 use crate::hwpx::head::Refs;
-use crate::hwpx::head::number;
 use crate::hwpx::switch::expanded;
+use crate::limits::MAX_DEPTH;
 use crate::source::AutoNumberKind;
 use crate::source::Caption;
 use crate::source::CaptionSide;
 use crate::source::Cell;
 use crate::source::Control;
+use crate::source::FIRST_LINE_OF_PAGE;
 use crate::source::Field;
 use crate::source::FieldKind;
 use crate::source::Frame;
@@ -25,9 +26,6 @@ use crate::xml::Child;
 use crate::xml::Element;
 use crate::xml::Ns;
 use crate::xml::Tree;
-
-const MAX_DEPTH: usize = 128;
-const FIRST_LINE_OF_PAGE: u32 = 1;
 
 const SHAPES: [&str; 11] = [
     "rect",
@@ -131,11 +129,9 @@ impl Reader<'_> {
     fn paragraph(&mut self, element: Element<'_>, depth: usize) -> Paragraph {
         crate::work::add(1);
         let mut paragraph = Paragraph {
-            para_shape: self
-                .refs
-                .para_shape(number(element.attribute("paraPrIDRef"))),
-            style: self.refs.style(number(element.attribute("styleIDRef"))),
-            id: number(element.attribute("id")).unwrap_or(0),
+            para_shape: self.refs.para_shape(element.number("paraPrIDRef")),
+            style: self.refs.style(element.number("styleIDRef")),
+            id: element.number("id").unwrap_or(0),
             page_break: element.attribute("pageBreak") == Some("1"),
             column_break: element.attribute("columnBreak") == Some("1"),
             ..Paragraph::default()
@@ -153,7 +149,7 @@ impl Reader<'_> {
             } else if child.is(Ns::Paragraph, "linesegarray") {
                 paragraph.starts_page = child
                     .child(Ns::Paragraph, "lineseg")
-                    .and_then(|segment| number(segment.attribute("flags")))
+                    .and_then(|segment| segment.number("flags"))
                     .is_some_and(|flags| flags & FIRST_LINE_OF_PAGE != 0);
             }
         }
@@ -163,7 +159,7 @@ impl Reader<'_> {
     }
 
     fn run(&mut self, run: Element<'_>, depth: usize, content: &mut Content) {
-        let shape = self.refs.char_shape(number(run.attribute("charPrIDRef")));
+        let shape = self.refs.char_shape(run.number("charPrIDRef"));
         for child in expanded(run) {
             if !self.budget.alive() {
                 break;
@@ -261,7 +257,7 @@ impl Reader<'_> {
                     Some("EQUATION") => AutoNumberKind::Equation,
                     _ => AutoNumberKind::Other,
                 },
-                number: number(element.attribute("num")).unwrap_or(0),
+                number: element.number("num").unwrap_or(0),
             }),
             "dutmal" => Some(Control::Ruby {
                 base: part(element, "mainText"),
@@ -308,11 +304,9 @@ impl Reader<'_> {
     }
 
     fn section_properties(&mut self, element: Element<'_>) {
-        self.outline = self
-            .refs
-            .numbering(number(element.attribute("outlineShapeIDRef")));
+        self.outline = self.refs.numbering(element.number("outlineShapeIDRef"));
         if let Some(start) = element.child(Ns::Paragraph, "startNum") {
-            self.page_start = number(start.attribute("page")).filter(|page| *page > 0);
+            self.page_start = start.number("page").filter(|page| *page > 0);
         }
     }
 
@@ -350,8 +344,8 @@ impl Reader<'_> {
 
     fn table(&mut self, element: Element<'_>, depth: usize) -> Table {
         let mut table = Table {
-            rows: number(element.attribute("rowCnt")).unwrap_or(0),
-            cols: number(element.attribute("colCnt")).unwrap_or(0),
+            rows: element.number("rowCnt").unwrap_or(0),
+            cols: element.number("colCnt").unwrap_or(0),
             caption: self.caption(element, depth),
             ..Table::default()
         };
@@ -363,9 +357,8 @@ impl Reader<'_> {
                 }
                 let address = cell.child(Ns::Paragraph, "cellAddr");
                 let span = cell.child(Ns::Paragraph, "cellSpan");
-                let at = |element: Option<Element<'_>>, name: &str| {
-                    element.and_then(|e| number(e.attribute(name)))
-                };
+                let at =
+                    |element: Option<Element<'_>>, name: &str| element.and_then(|e| e.number(name));
                 table.cells.push(Cell {
                     row: at(address, "rowAddr").unwrap_or(0),
                     col: at(address, "colAddr").unwrap_or(0),

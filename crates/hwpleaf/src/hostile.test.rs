@@ -8,28 +8,14 @@ use crate::fixture::list_header;
 use crate::fixture::paragraphs;
 use crate::fixture::record;
 use crate::fixture::table;
-
-fn measure(file: &[u8]) -> (u64, usize) {
-    let (text, work) = crate::work::measure(|| crate::to_markdown_with(file, &Options::default()));
-    (work, text.map_or(0, |text| text.len()))
-}
+use crate::work::measure_file;
 
 fn file_of(section: Vec<u8>) -> Vec<u8> {
     hwp(&Shapes::plain(), &[section])
 }
 
 fn assert_linear(build: impl Fn(usize) -> Vec<u8>) {
-    let (small_work, small_len) = measure(&file_of(build(50)));
-    let (large_work, large_len) = measure(&file_of(build(200)));
-    assert!(small_work > 0);
-    assert!(
-        large_work <= 5 * small_work + 4096,
-        "work {small_work} then {large_work}"
-    );
-    assert!(
-        large_len <= 5 * small_len + 4096,
-        "output {small_len} then {large_len}"
-    );
+    crate::work::assert_files_linear(|n| file_of(build(n)));
 }
 
 fn distribution_file_of(section: Vec<u8>) -> Vec<u8> {
@@ -168,8 +154,8 @@ fn nested_notes(depth: usize) -> Vec<u8> {
 
 #[test]
 fn deeply_nested_lists_are_cut_at_the_depth_limit_and_cost_work_in_proportion() {
-    let (small_work, _) = measure(&file_of(nested_notes(60)));
-    let (large_work, _) = measure(&file_of(nested_notes(240)));
+    let (small_work, _) = measure_file(&file_of(nested_notes(60)));
+    let (large_work, _) = measure_file(&file_of(nested_notes(240)));
     assert!(
         large_work <= 5 * small_work + 4096,
         "{small_work} {large_work}"
@@ -200,8 +186,8 @@ fn nested_tables_cost_work_in_proportion_and_stop_at_the_limit() {
         }
         paragraphs(0, &[inner])
     }
-    let (small_work, _) = measure(&file_of(build(30)));
-    let (large_work, _) = measure(&file_of(build(120)));
+    let (small_work, _) = measure_file(&file_of(build(30)));
+    let (large_work, _) = measure_file(&file_of(build(120)));
     assert!(
         large_work <= 5 * small_work + 4096,
         "{small_work} {large_work}"
@@ -224,8 +210,8 @@ fn a_long_style_name_costs_work_once_whatever_the_paragraphs_that_use_it() {
         }
         hwp(&shapes, &[section])
     }
-    let (small_work, _) = measure(&build(50));
-    let (large_work, _) = measure(&build(200));
+    let (small_work, _) = measure_file(&build(50));
+    let (large_work, _) = measure_file(&build(200));
     assert!(
         large_work <= 5 * small_work + 4096,
         "{small_work} {large_work}"
@@ -259,8 +245,8 @@ fn a_distribution_document_costs_work_in_proportion() {
             .collect();
         distribution_file_of(paragraphs(0, &many))
     };
-    let (small_work, small_len) = measure(&build(50));
-    let (large_work, large_len) = measure(&build(200));
+    let (small_work, small_len) = measure_file(&build(50));
+    let (large_work, large_len) = measure_file(&build(200));
     assert!(small_work > 0 && small_len > 0);
     assert!(
         large_work <= 5 * small_work + 4096,

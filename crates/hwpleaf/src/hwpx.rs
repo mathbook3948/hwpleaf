@@ -8,6 +8,7 @@ mod switch;
 use std::collections::HashMap;
 
 use crate::budget::Budget;
+use crate::budget::MAP_ENTRY;
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::limits::Limits;
@@ -17,7 +18,6 @@ use crate::xml::Tree;
 use crate::zip::Archive;
 
 const BIN_DATA: &str = "bindata/";
-const MAP_ENTRY: usize = 48;
 const KEEP_BLANK: [&str; 4] = ["t", "script", "stringParam", "text"];
 
 /// Reads an HWPX package into the source model, charging what it builds to `budget`.
