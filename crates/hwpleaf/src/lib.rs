@@ -35,6 +35,7 @@ mod error;
 mod fixture;
 mod hwp5;
 mod hwpx;
+mod le;
 mod limits;
 mod markdown;
 mod model;

@@ -6,6 +6,7 @@ use miniz_oxide::inflate::decompress_to_vec_with_limit;
 use crate::budget::Budget;
 use crate::error::Error;
 use crate::error::ErrorKind;
+use crate::le;
 use crate::limits::Limits;
 
 const END_OF_CENTRAL_DIRECTORY: u32 = 0x0605_4b50;
@@ -168,15 +169,15 @@ fn find_end_record(bytes: &[u8]) -> Result<usize, Error> {
     let first = last.saturating_sub(MAX_COMMENT_LENGTH);
     (first..=last)
         .rev()
-        .find(|&at| read_u32(bytes, at) == Some(END_OF_CENTRAL_DIRECTORY))
+        .find(|&at| le::u32_at(bytes, at) == Some(END_OF_CENTRAL_DIRECTORY))
         .ok_or_else(not_zip)
 }
 
 fn read_directory_location(bytes: &[u8], end: usize) -> Result<Directory, Error> {
     let truncated = || bad_zip("the end of central directory record is cut short");
-    let entries = read_u16(bytes, end.saturating_add(10)).ok_or_else(truncated)?;
-    let size = read_u32(bytes, end.saturating_add(12)).ok_or_else(truncated)?;
-    let offset = read_u32(bytes, end.saturating_add(16)).ok_or_else(truncated)?;
+    let entries = le::u16_at(bytes, end.saturating_add(10)).ok_or_else(truncated)?;
+    let size = le::u32_at(bytes, end.saturating_add(12)).ok_or_else(truncated)?;
+    let offset = le::u32_at(bytes, end.saturating_add(16)).ok_or_else(truncated)?;
     let saturated = entries == SATURATED_16 || size == SATURATED_32 || offset == SATURATED_32;
     if saturated && let Some(directory) = read_zip64_location(bytes, end)? {
         return Ok(directory);
@@ -191,17 +192,17 @@ fn read_zip64_location(bytes: &[u8], end: usize) -> Result<Option<Directory>, Er
     let Some(locator) = end.checked_sub(LOCATOR_LENGTH) else {
         return Ok(None);
     };
-    if read_u32(bytes, locator) != Some(ZIP64_LOCATOR) {
+    if le::u32_at(bytes, locator) != Some(ZIP64_LOCATOR) {
         return Ok(None);
     }
     let truncated = || bad_zip("the ZIP64 end of central directory record is cut short");
-    let record = read_u64(bytes, locator.saturating_add(8)).ok_or_else(truncated)?;
+    let record = le::u64_at(bytes, locator.saturating_add(8)).ok_or_else(truncated)?;
     let record = usize::try_from(record).map_err(|_| truncated())?;
-    if read_u32(bytes, record) != Some(ZIP64_END_OF_CENTRAL_DIRECTORY) {
+    if le::u32_at(bytes, record) != Some(ZIP64_END_OF_CENTRAL_DIRECTORY) {
         return Err(bad_zip("the ZIP64 locator points at no ZIP64 end record"));
     }
-    let entries = read_u64(bytes, record.saturating_add(32)).ok_or_else(truncated)?;
-    let offset = read_u64(bytes, record.saturating_add(48)).ok_or_else(truncated)?;
+    let entries = le::u64_at(bytes, record.saturating_add(32)).ok_or_else(truncated)?;
+    let offset = le::u64_at(bytes, record.saturating_add(48)).ok_or_else(truncated)?;
     Ok(Some(Directory { entries, offset }))
 }
 
@@ -214,21 +215,21 @@ fn read_entries(
     let mut at = usize::try_from(directory.offset).map_err(|_| truncated())?;
     let mut entries = Vec::new();
     for _ in 0..directory.entries {
-        if read_u32(bytes, at) != Some(CENTRAL_HEADER) {
+        if le::u32_at(bytes, at) != Some(CENTRAL_HEADER) {
             return Err(bad_zip("a central directory header is missing or damaged"));
         }
-        let flags = read_u16(bytes, at.saturating_add(8)).ok_or_else(truncated)?;
-        let method = read_u16(bytes, at.saturating_add(10)).ok_or_else(truncated)?;
-        let crc = read_u32(bytes, at.saturating_add(16)).ok_or_else(truncated)?;
-        let compressed = read_u32(bytes, at.saturating_add(20)).ok_or_else(truncated)?;
-        let uncompressed = read_u32(bytes, at.saturating_add(24)).ok_or_else(truncated)?;
+        let flags = le::u16_at(bytes, at.saturating_add(8)).ok_or_else(truncated)?;
+        let method = le::u16_at(bytes, at.saturating_add(10)).ok_or_else(truncated)?;
+        let crc = le::u32_at(bytes, at.saturating_add(16)).ok_or_else(truncated)?;
+        let compressed = le::u32_at(bytes, at.saturating_add(20)).ok_or_else(truncated)?;
+        let uncompressed = le::u32_at(bytes, at.saturating_add(24)).ok_or_else(truncated)?;
         let name_length =
-            usize::from(read_u16(bytes, at.saturating_add(28)).ok_or_else(truncated)?);
+            usize::from(le::u16_at(bytes, at.saturating_add(28)).ok_or_else(truncated)?);
         let extra_length =
-            usize::from(read_u16(bytes, at.saturating_add(30)).ok_or_else(truncated)?);
+            usize::from(le::u16_at(bytes, at.saturating_add(30)).ok_or_else(truncated)?);
         let comment_length =
-            usize::from(read_u16(bytes, at.saturating_add(32)).ok_or_else(truncated)?);
-        let local_offset = read_u32(bytes, at.saturating_add(42)).ok_or_else(truncated)?;
+            usize::from(le::u16_at(bytes, at.saturating_add(32)).ok_or_else(truncated)?);
+        let local_offset = le::u32_at(bytes, at.saturating_add(42)).ok_or_else(truncated)?;
         let name_start = at
             .checked_add(CENTRAL_HEADER_LENGTH)
             .ok_or_else(truncated)?;
@@ -273,11 +274,11 @@ fn compressed_data<'b>(bytes: &'b [u8], entry: &Entry) -> Result<&'b [u8], Error
     let name = &entry.name;
     let truncated = || bad_zip(format!("the entry {name} runs past the end of the archive"));
     let offset = usize::try_from(entry.local_offset).map_err(|_| truncated())?;
-    if read_u32(bytes, offset) != Some(LOCAL_HEADER) {
+    if le::u32_at(bytes, offset) != Some(LOCAL_HEADER) {
         return Err(bad_zip(format!("the entry {name} has no local header")));
     }
-    let name_length = read_u16(bytes, offset.saturating_add(26)).ok_or_else(truncated)?;
-    let extra_length = read_u16(bytes, offset.saturating_add(28)).ok_or_else(truncated)?;
+    let name_length = le::u16_at(bytes, offset.saturating_add(26)).ok_or_else(truncated)?;
+    let extra_length = le::u16_at(bytes, offset.saturating_add(28)).ok_or_else(truncated)?;
     let start = offset
         .checked_add(LOCAL_HEADER_LENGTH)
         .and_then(|at| at.checked_add(usize::from(name_length)))
@@ -310,9 +311,10 @@ struct Zip64Fields<'a> {
 impl<'a> Zip64Fields<'a> {
     fn new(extra: &'a [u8]) -> Self {
         let mut at = 0;
-        while let (Some(id), Some(size)) =
-            (read_u16(extra, at), read_u16(extra, at.saturating_add(2)))
-        {
+        while let (Some(id), Some(size)) = (
+            le::u16_at(extra, at),
+            le::u16_at(extra, at.saturating_add(2)),
+        ) {
             let start = at.saturating_add(4);
             let end = start.saturating_add(usize::from(size));
             if id == ZIP64_EXTRA_ID {
@@ -328,7 +330,7 @@ impl<'a> Zip64Fields<'a> {
         if value != SATURATED_32 {
             return Ok(u64::from(value));
         }
-        let wide = read_u64(self.data, self.at).ok_or_else(|| {
+        let wide = le::u64_at(self.data, self.at).ok_or_else(|| {
             bad_zip(format!(
                 "the entry {name} lacks the ZIP64 field its header calls for"
             ))
@@ -341,24 +343,6 @@ impl<'a> Zip64Fields<'a> {
 fn normalize_name(raw: &[u8]) -> String {
     let name = String::from_utf8_lossy(raw).replace('\\', "/");
     name.trim_start_matches('/').to_string()
-}
-
-fn read_u16(bytes: &[u8], at: usize) -> Option<u16> {
-    let end = at.checked_add(2)?;
-    let field: [u8; 2] = bytes.get(at..end)?.try_into().ok()?;
-    Some(u16::from_le_bytes(field))
-}
-
-fn read_u32(bytes: &[u8], at: usize) -> Option<u32> {
-    let end = at.checked_add(4)?;
-    let field: [u8; 4] = bytes.get(at..end)?.try_into().ok()?;
-    Some(u32::from_le_bytes(field))
-}
-
-fn read_u64(bytes: &[u8], at: usize) -> Option<u64> {
-    let end = at.checked_add(8)?;
-    let field: [u8; 8] = bytes.get(at..end)?.try_into().ok()?;
-    Some(u64::from_le_bytes(field))
 }
 
 const CRC_TABLE: [u32; 256] = crc_table();
