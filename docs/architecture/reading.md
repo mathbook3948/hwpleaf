@@ -61,6 +61,10 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A table whose cells are all empty but one is a frame padded with empty cells and is written as that cell, since a GFM table leaves out the empty columns and rows and would keep only that cell.
 - A table of one cell that sits in its line as a character, with text on both sides of it in its paragraph, and frames one paragraph of body text without a caption, such as a boxed word in a sentence, is written as that text in its line, with a space only where a Latin letter or digit of the box would touch one beside it, so Korean text around a box stays joined as it reads.
 - A box inside a link stays a block, since its text may hold a link of its own.
+- A table of one row whose filled cells each hold one paragraph of body text is a line of boxes side by side, such as a numbered title box or the date line of a press release, and is written as one paragraph of those texts with a space between cells.
+- A table of one row with a cell of several paragraphs, a heading, a list, or a table stays a table, since its cells read as columns.
+- A table with empty rows under its one filled row stays a table, since it is the header of a form waiting to be filled in.
+- An equation in a box that is written into a line of text is inline math, as the line holds more than the equation.
 - A table placed as a character at the start or the end of its paragraph stays a block, since such a box is most often as wide as the line, such as a title box before a line of text.
 - The first row of a table of more than one cell is its header, and such a table at the top level is always written as a GFM table with a merged cell shown once.
 - A nested table is written as inline HTML with its spans.

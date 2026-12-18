@@ -312,7 +312,18 @@ fn a_table_in_a_cell_is_html() {
     let inner = Para::new().control(
         11,
         b"tbl ",
-        table(1, 1, 2, &[cell(0, 0, "p"), cell(0, 1, "q")], &[]),
+        table(
+            1,
+            2,
+            2,
+            &[
+                cell(0, 0, "p"),
+                cell(0, 1, "q"),
+                cell(1, 0, "r"),
+                cell(1, 1, "s"),
+            ],
+            &[],
+        ),
     );
     let outer = vec![
         cell(0, 0, "head"),
@@ -321,23 +332,30 @@ fn a_table_in_a_cell_is_html() {
     let para = Para::new().control(11, b"tbl ", table(1, 2, 1, &outer, &[]));
     let text = plain(&[para]);
     assert!(
-        text.contains("t<br><table><tr><th>p</th><th>q</th></tr></table>"),
+        text.contains(
+            "t<br><table><tr><th>p</th><th>q</th></tr><tr><td>r</td><td>s</td></tr></table>"
+        ),
         "{text}"
     );
 }
 
 #[test]
 fn a_caption_goes_before_or_after_the_table_by_its_side() {
-    let cells = vec![cell(0, 0, "a"), cell(0, 1, "b")];
+    let cells = vec![
+        cell(0, 0, "a"),
+        cell(0, 1, "b"),
+        cell(1, 0, "c"),
+        cell(1, 1, "d"),
+    ];
     let below = caption(2, 3, &[Para::new().text("below")]);
     let above = caption(2, 2, &[Para::new().text("above")]);
     let text = plain(&[
-        Para::new().control(11, b"tbl ", table(1, 1, 2, &cells, &below)),
-        Para::new().control(11, b"tbl ", table(1, 1, 2, &cells, &above)),
+        Para::new().control(11, b"tbl ", table(1, 2, 2, &cells, &below)),
+        Para::new().control(11, b"tbl ", table(1, 2, 2, &cells, &above)),
     ]);
     assert_eq!(
         text,
-        "| a | b |\n| --- | --- |\n\nbelow\n\nabove\n\n| a | b |\n| --- | --- |\n"
+        "| a | b |\n| --- | --- |\n| c | d |\n\nbelow\n\nabove\n\n| a | b |\n| --- | --- |\n| c | d |\n"
     );
 }
 
@@ -415,8 +433,13 @@ fn a_table_of_empty_cells_around_one_cell_is_written_as_that_cell() {
 
 #[test]
 fn a_table_of_one_cell_is_written_as_its_content() {
-    let nested = vec![cell(0, 0, "p"), cell(0, 1, "q")];
-    let inner = Para::new().control(11, b"tbl ", table(1, 1, 2, &nested, &[]));
+    let nested = vec![
+        cell(0, 0, "p"),
+        cell(0, 1, "q"),
+        cell(1, 0, "r"),
+        cell(1, 1, "s"),
+    ];
+    let inner = Para::new().control(11, b"tbl ", table(1, 2, 2, &nested, &[]));
     let boxed = vec![cell(0, 0, "").paras(vec![
         Para::new().text("first"),
         Para::new().text("second"),
@@ -430,8 +453,50 @@ fn a_table_of_one_cell_is_written_as_its_content() {
     ]);
     assert_eq!(
         text,
-        "before\n\ntitle\n\nfirst\n\nsecond\n\n| p | q |\n| --- | --- |\n\nafter\n"
+        "before\n\ntitle\n\nfirst\n\nsecond\n\n| p | q |\n| --- | --- |\n| r | s |\n\nafter\n"
     );
+}
+
+#[test]
+fn a_table_of_one_row_of_lines_is_written_as_a_line_and_a_form_header_is_not() {
+    let titled = vec![cell(0, 0, "2"), cell(0, 1, ""), cell(0, 2, "Plan")];
+    let form = vec![
+        cell(0, 0, "name"),
+        cell(0, 1, "age"),
+        cell(1, 0, ""),
+        cell(1, 1, ""),
+    ];
+    let columns = vec![
+        cell(0, 0, "").paras(vec![Para::new().text("left"), Para::new().text("more")]),
+        cell(0, 1, "right"),
+    ];
+    let text = plain(&[
+        Para::new().control(11, b"tbl ", table(1, 1, 3, &titled, &[])),
+        Para::new().control(11, b"tbl ", table(1, 1, 2, &columns, &[])),
+        Para::new().control(11, b"tbl ", table(1, 2, 2, &form, &[])),
+    ]);
+    assert_eq!(
+        text,
+        "2 Plan\n\n| left<br>more | right |\n| --- | --- |\n\n| name | age |\n| --- | --- |\n"
+    );
+}
+
+#[test]
+fn an_equation_in_a_line_of_boxes_or_a_box_in_a_sentence_is_inline_math() {
+    let choices = vec![
+        cell(0, 0, "1"),
+        cell(0, 1, "").paras(vec![Para::new().control(11, b"eqed", equation(1, "a+b"))]),
+    ];
+    let boxed =
+        vec![cell(0, 0, "").paras(vec![Para::new().control(11, b"eqed", equation(1, "c"))])];
+    let text = plain(&[
+        Para::new().control(11, b"tbl ", table(1, 1, 2, &choices, &[])),
+        Para::new()
+            .text("see ")
+            .control(11, b"tbl ", in_line_table(1, &boxed))
+            .text(" end"),
+    ]);
+    assert_eq!(text, "1 $a+b$\n\nsee $c$ end\n");
 }
 
 #[test]
@@ -485,8 +550,13 @@ fn a_note_in_a_cell_is_numbered_in_reading_order() {
         b"fn  ",
         note(1, b"fn  ", &[Para::new().text("cell note")]),
     );
-    let cells = vec![cell(0, 0, "").paras(vec![in_cell]), cell(0, 1, "d")];
-    let table = Para::new().control(11, b"tbl ", table(1, 1, 2, &cells, &[]));
+    let cells = vec![
+        cell(0, 0, "").paras(vec![in_cell]),
+        cell(0, 1, "d"),
+        cell(1, 0, "e"),
+        cell(1, 1, "f"),
+    ];
+    let table = Para::new().control(11, b"tbl ", table(1, 2, 2, &cells, &[]));
     let after = Para::new().text("after").control(
         17,
         b"fn  ",
@@ -970,15 +1040,17 @@ fn a_heading_in_a_table_cell_keeps_its_emphasis_since_no_heading_mark_is_written
     let cells = [
         crate::fixture::cell(0, 0, "x").paras(vec![Para::new().shape(1).run(1).text("Whole")]),
         crate::fixture::cell(0, 1, "y"),
+        crate::fixture::cell(1, 0, "z"),
+        crate::fixture::cell(1, 1, "w"),
     ];
     let paras = with_outline(vec![Para::new().control(
         11,
         b"tbl ",
-        table(1, 1, 2, &cells, &[]),
+        table(1, 2, 2, &cells, &[]),
     )]);
     assert_eq!(
         markdown(&emphasised_outline(), &paras),
-        "| 1. **Whole** | y |\n| --- | --- |\n"
+        "| 1. **Whole** | y |\n| --- | --- |\n| z | w |\n"
     );
 }
 
