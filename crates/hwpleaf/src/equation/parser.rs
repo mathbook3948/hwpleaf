@@ -461,22 +461,13 @@ impl<'t, 's> Parser<'t, 's> {
                     None => Node::Group(body),
                 }
             }
-            Cmd::Rel => {
+            Cmd::Rel | Cmd::BuildRel => {
                 let arrow = self.operand(depth, false);
                 let over = self.operand(depth, false);
-                let under = self.operand(depth, false);
+                let under = matches!(cmd, Cmd::Rel).then(|| self.operand(depth, false));
                 Node::Stack {
                     over,
-                    under: Some(under),
-                    body: arrow,
-                }
-            }
-            Cmd::BuildRel => {
-                let arrow = self.operand(depth, false);
-                let over = self.operand(depth, false);
-                Node::Stack {
-                    over,
-                    under: None,
+                    under,
                     body: arrow,
                 }
             }

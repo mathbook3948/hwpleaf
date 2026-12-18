@@ -226,7 +226,6 @@ fn cell_text(cell: &Cell) -> String {
     };
     let mut out = String::new();
     let mut list = CellList::default();
-    let mut after_list = false;
     for block in &cell.blocks {
         let part = match block {
             Block::Paragraph(paragraph) => match &paragraph.role {
@@ -257,6 +256,7 @@ fn cell_text(cell: &Cell) -> String {
         if part.is_empty() {
             continue;
         }
+        let mut after_list = false;
         if !list.is_empty() {
             out.push_str(&mem::take(&mut list).finish());
             after_list = true;
@@ -269,7 +269,6 @@ fn cell_text(cell: &Cell) -> String {
             }
             out.push_str(&part);
         }
-        after_list = false;
     }
     if !list.is_empty() {
         out.push_str(&list.finish());
