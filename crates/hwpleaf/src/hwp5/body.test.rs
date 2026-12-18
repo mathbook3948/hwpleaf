@@ -330,3 +330,49 @@ fn ruby_and_overlap_controls_give_their_texts() {
         ]
     );
 }
+
+fn smallest_limit_that_reads(bytes: &[u8]) -> u64 {
+    let reads = |limit: u64| {
+        let mut budget = Budget::new(&crate::limits::Limits {
+            max_records: u64::MAX,
+            max_memory_bytes: limit,
+            ..crate::limits::Limits::default()
+        });
+        read_section(bytes, 64, &mut budget);
+        budget.alive()
+    };
+    let (mut low, mut high) = (0u64, 1u64 << 24);
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if reads(middle) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    low
+}
+
+#[test]
+fn a_control_name_is_charged_once() {
+    let with_name = |length: usize| {
+        let name = "n".repeat(length);
+        let para = Para::new().control(22, b"bokm", crate::fixture::bookmark(1, &name));
+        smallest_limit_that_reads(&para.bytes(0))
+    };
+    let grown = with_name(16_000) - with_name(8_000);
+    assert_eq!(grown, 8_000);
+}
+
+#[test]
+fn controls_without_a_place_in_the_text_are_charged_their_names() {
+    let with_names = |length: usize| {
+        let name = "n".repeat(length);
+        let para = (0..50).fold(Para::new(), |para, _| {
+            para.control(22, b"xxxx", crate::fixture::bookmark(1, &name))
+        });
+        smallest_limit_that_reads(&para.bytes(0))
+    };
+    let grown = with_names(2_000) - with_names(1_000);
+    assert_eq!(grown, 50 * 1_000);
+}
