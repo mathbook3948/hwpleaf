@@ -416,6 +416,30 @@ fn columns_and_rows_that_hold_no_text_are_left_out() {
 }
 
 #[test]
+fn a_row_that_only_repeats_a_merged_label_is_left_out() {
+    let table = Table {
+        rows: vec![
+            Row {
+                cells: vec![simple("head"), simple("value")],
+            },
+            Row {
+                cells: vec![cell(vec![body(vec![text("kind")])], 1, 3), simple("x")],
+            },
+            Row {
+                cells: vec![simple("")],
+            },
+            Row {
+                cells: vec![simple("")],
+            },
+        ],
+    };
+    assert_eq!(
+        render_blocks(vec![Block::Table(table)]),
+        "| head | value |\n| --- | --- |\n| kind | x |\n"
+    );
+}
+
+#[test]
 fn a_table_with_no_cells_renders_nothing() {
     let table = Table {
         rows: vec![Row::default()],

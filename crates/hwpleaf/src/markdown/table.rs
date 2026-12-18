@@ -118,16 +118,20 @@ struct Grid {
 impl Grid {
     fn of(table: &Table, budget: &mut Budget) -> Self {
         let (placements, mut contents) = placements(table, budget);
-        let mut starts: Vec<usize> = placements
-            .iter()
-            .filter(|placement| {
-                placement.origin
-                    && contents
-                        .get(placement.content)
-                        .is_some_and(|content| !content.text.is_empty())
-            })
-            .map(|placement| placement.column)
-            .collect();
+        let has_text = |placement: &Placement| {
+            placement.origin
+                && contents
+                    .get(placement.content)
+                    .is_some_and(|content| !content.text.is_empty())
+        };
+        let mut own = vec![false; table.rows.len()];
+        let mut starts = Vec::new();
+        for placement in placements.iter().filter(|placement| has_text(placement)) {
+            starts.push(placement.column);
+            if let Some(row) = own.get_mut(placement.row) {
+                *row = true;
+            }
+        }
         starts.sort_unstable();
         starts.dedup();
         let compact = |column: usize| {
@@ -141,7 +145,10 @@ impl Grid {
             let Some(content) = contents.get_mut(placement.content) else {
                 continue;
             };
-            if content.text.is_empty() || !(placement.origin || content.label) {
+            if content.text.is_empty()
+                || !(placement.origin || content.label)
+                || !own.get(placement.row).copied().unwrap_or(false)
+            {
                 continue;
             }
             let Some(slots) = rows.get_mut(placement.row) else {
@@ -169,7 +176,11 @@ impl Grid {
                 }
             }
         }
-        rows.retain(|row| !row.is_empty());
+        let rows = rows
+            .into_iter()
+            .zip(own)
+            .filter_map(|(row, own)| own.then_some(row))
+            .collect();
         Self {
             rows,
             columns: starts.len().min(MAX_COLUMNS),
