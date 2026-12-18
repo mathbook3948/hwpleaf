@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
 
+use crate::le;
+
 const SIGNATURE: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 const HEADER_DIFAT: usize = 109;
 const END_OF_CHAIN: u32 = 0xFFFF_FFFE;
@@ -35,7 +37,7 @@ impl<'b> Compound<'b> {
         let mut storages = vec![0usize];
         seen[0] = true;
         while let Some(parent) = storages.pop() {
-            let mut pending: Vec<u32> = u32_at(&entries[parent], 0x4C).into_iter().collect();
+            let mut pending: Vec<u32> = le::u32_at(&entries[parent], 0x4C).into_iter().collect();
             while let Some(index) = pending.pop() {
                 let Some(index) = usize::try_from(index)
                     .ok()
@@ -54,7 +56,7 @@ impl<'b> Compound<'b> {
                     storages.push(index);
                 }
                 pending.extend(
-                    [u32_at(entry, 0x44), u32_at(entry, 0x48)]
+                    [le::u32_at(entry, 0x44), le::u32_at(entry, 0x48)]
                         .into_iter()
                         .flatten(),
                 );
@@ -90,16 +92,23 @@ impl<'b> Compound<'b> {
     }
 
     pub(crate) fn size(&self, index: usize) -> Option<u64> {
+        Some(self.stream(index)?.size)
+    }
+
+    fn stream(&self, index: usize) -> Option<Entry> {
         let entry = self.directory.as_chunks::<ENTRY>().0.get(index)?;
-        (entry.get(0x42) == Some(&STREAM)).then_some(Entry::of(entry)?.size)
+        if entry.get(0x42) != Some(&STREAM) {
+            return None;
+        }
+        Entry::of(entry)
     }
 
     pub(crate) fn read(&self, index: usize, max_bytes: usize) -> Option<Vec<u8>> {
-        let size = usize::try_from(self.size(index)?).ok()?;
+        let found = self.stream(index)?;
+        let size = usize::try_from(found.size).ok()?;
         if size > max_bytes {
             return None;
         }
-        let found = Entry::of(self.directory.as_chunks::<ENTRY>().0.get(index)?)?;
         let (table, sector, source, skip): (&[u32], usize, &[u8], usize) =
             if size < self.file.mini_cutoff {
                 (&self.mini_fat, MINI_SECTOR, &self.mini_stream, 0)
@@ -138,26 +147,16 @@ struct Entry {
 impl Entry {
     fn of(entry: &[u8]) -> Option<Self> {
         Some(Self {
-            start: u32_at(entry, 0x74)?,
-            size: u64::from(u32_at(entry, 0x78)?),
+            start: le::u32_at(entry, 0x74)?,
+            size: u64::from(le::u32_at(entry, 0x78)?),
         })
     }
 }
 
 fn entry_name(entry: &[u8]) -> String {
-    let length = entry
-        .get(0x40..0x42)
-        .map_or(0, |bytes| {
-            usize::from(u16::from_le_bytes([bytes[0], bytes[1]]))
-        })
-        .min(64);
-    let units: Vec<u16> = entry
-        .get(..length)
-        .unwrap_or_default()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u16::from_le_bytes(*pair))
+    let length = le::u16_at(entry, 0x40).map_or(0, usize::from).min(64);
+    let units: Vec<u16> = le::units(entry.get(..length).unwrap_or_default())
+        .into_iter()
         .take_while(|unit| *unit != 0)
         .collect();
     String::from_utf16_lossy(&units)
@@ -177,7 +176,7 @@ impl<'b> File<'b> {
         if !is_compound(bytes) {
             return None;
         }
-        let shift = u16::from_le_bytes([*bytes.get(0x1E)?, *bytes.get(0x1F)?]);
+        let shift = le::u16_at(bytes, 0x1E)?;
         if !matches!(shift, 9 | 12) {
             return None;
         }
@@ -185,25 +184,25 @@ impl<'b> File<'b> {
         let sectors = bytes.len() / sector;
         let mut fat_sectors: Vec<u32> = Vec::new();
         for index in 0..HEADER_DIFAT {
-            let value = u32_at(bytes, 0x4C + index * 4)?;
+            let value = le::u32_at(bytes, 0x4C + index * 4)?;
             if value >= END_OF_CHAIN {
                 break;
             }
             fat_sectors.push(value);
         }
-        let mut next = u32_at(bytes, 0x44)?;
+        let mut next = le::u32_at(bytes, 0x44)?;
         let mut steps = 0usize;
         while next < END_OF_CHAIN && steps <= sectors {
             steps += 1;
             let block = sector_bytes(bytes, sector, next)?;
             let words = sector / 4;
             for index in 0..words - 1 {
-                let value = u32_at(block, index * 4)?;
+                let value = le::u32_at(block, index * 4)?;
                 if value < END_OF_CHAIN {
                     fat_sectors.push(value);
                 }
             }
-            next = u32_at(block, (words - 1) * 4)?;
+            next = le::u32_at(block, (words - 1) * 4)?;
         }
         fat_sectors.truncate(sectors);
         let mut fat = Vec::with_capacity(fat_sectors.len() * sector / 4);
@@ -221,9 +220,9 @@ impl<'b> File<'b> {
             bytes,
             sector,
             fat,
-            first_directory: u32_at(bytes, 0x30)?,
-            first_mini_fat: u32_at(bytes, 0x3C)?,
-            mini_cutoff: usize::try_from(u32_at(bytes, 0x38)?).ok()?,
+            first_directory: le::u32_at(bytes, 0x30)?,
+            first_mini_fat: le::u32_at(bytes, 0x3C)?,
+            mini_cutoff: usize::try_from(le::u32_at(bytes, 0x38)?).ok()?,
         })
     }
 
@@ -263,11 +262,6 @@ fn sector_bytes(bytes: &[u8], sector: usize, index: u32) -> Option<&[u8]> {
         .checked_add(1)?
         .checked_mul(sector)?;
     bytes.get(start..start.checked_add(sector)?)
-}
-
-fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
-    let word = bytes.get(at..at.checked_add(4)?)?;
-    Some(u32::from_le_bytes([word[0], word[1], word[2], word[3]]))
 }
 
 #[cfg(test)]

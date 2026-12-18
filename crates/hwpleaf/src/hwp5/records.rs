@@ -1,4 +1,5 @@
 use crate::budget::Budget;
+use crate::le;
 
 const SIZE_ESCAPE: u32 = 0xFFF;
 
@@ -30,11 +31,11 @@ impl<'a> Cursor<'a> {
     }
 
     fn header(&self) -> Option<(Record<'a>, usize)> {
-        let header = word(self.bytes, self.at)?;
+        let header = le::u32_at(self.bytes, self.at)?;
         let mut start = self.at.saturating_add(4);
         let mut size = usize::try_from(header >> 20).unwrap_or(usize::MAX);
         if header >> 20 == SIZE_ESCAPE {
-            size = usize::try_from(word(self.bytes, start)?).unwrap_or(usize::MAX);
+            size = usize::try_from(le::u32_at(self.bytes, start)?).unwrap_or(usize::MAX);
             start = start.saturating_add(4);
         }
         let end = start.checked_add(size)?;
@@ -68,11 +69,6 @@ impl<'a> Cursor<'a> {
         self.at = next;
         Some(record)
     }
-}
-
-fn word(bytes: &[u8], at: usize) -> Option<u32> {
-    let slice = bytes.get(at..at.checked_add(4)?)?;
-    Some(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]))
 }
 
 /// A reader of the fields of one record, which reads zero past its end so that a record from an
@@ -142,13 +138,7 @@ pub(crate) fn decode_units(units: &[u16]) -> String {
 }
 
 fn decode_utf16(bytes: &[u8]) -> String {
-    let units: Vec<u16> = bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u16::from_le_bytes(*pair))
-        .collect();
-    decode_units(&units)
+    decode_units(&le::units(bytes))
 }
 
 #[cfg(test)]

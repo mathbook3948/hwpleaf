@@ -164,10 +164,6 @@ fn index_of(length: usize) -> Result<u32, Error> {
         })
 }
 
-fn paid(budget: &Budget) -> Result<(), Error> {
-    budget.check()
-}
-
 impl Tree {
     /// Parses `bytes` as one XML part.
     ///
@@ -245,7 +241,7 @@ impl Tree {
     ) -> Result<(), Error> {
         let end = self.pool.len();
         budget.bytes(chunk.len().saturating_mul(POOL_SLACK));
-        paid(budget)?;
+        budget.check()?;
         if let Some(NodeData::Text(last)) = self.nodes.get_mut(chain.last as usize)
             && last.span.0 as usize + last.span.1 as usize == end
         {
@@ -257,16 +253,11 @@ impl Tree {
         }
         budget.record();
         budget.node::<NodeData>(0);
-        paid(budget)?;
-        let start = index_of(end)?;
-        let len = index_of(chunk.len())?;
-        index_of(end.saturating_add(chunk.len()))?;
-        self.pool.push_str(chunk);
+        budget.check()?;
+        let span = self.pool_span(chunk)?;
         let index = index_of(self.nodes.len())?;
-        self.nodes.push(NodeData::Text(TextData {
-            span: (start, len),
-            next: NONE,
-        }));
+        self.nodes
+            .push(NodeData::Text(TextData { span, next: NONE }));
         self.link(chain, index);
         Ok(())
     }
@@ -508,7 +499,7 @@ impl Parsing<'_> {
         }
         budget.record();
         budget.node::<NodeData>(0);
-        paid(budget)?;
+        budget.check()?;
         let declared_before = self.scopes.log.len();
         let first_attribute = index_of(tree.attributes.len())?;
         let mut attributes = 0usize;
@@ -521,17 +512,17 @@ impl Parsing<'_> {
             budget.record();
             if key == XMLNS {
                 budget.bytes(NAMESPACE_ENTRY);
-                paid(budget)?;
+                budget.check()?;
                 self.scopes.declare("", Ns::of(&value));
             } else if let Some(prefix) = key.strip_prefix("xmlns:") {
                 budget.bytes(NAMESPACE_ENTRY.saturating_add(prefix.len().saturating_mul(2)));
-                paid(budget)?;
+                budget.check()?;
                 self.scopes.declare(prefix, Ns::of(&value));
             } else {
                 let local_key = key.rsplit(':').next().unwrap_or(&key);
                 let pooled = local_key.len().saturating_add(value.len());
                 budget.node::<AttributeData>(pooled.saturating_mul(POOL_SLACK));
-                paid(budget)?;
+                budget.check()?;
                 let name = tree.pool_span(local_key)?;
                 let value = tree.pool_span(&value)?;
                 tree.attributes.push(AttributeData { name, value });
@@ -547,7 +538,7 @@ impl Parsing<'_> {
         let ns = self.scopes.resolve(prefix);
         let local = name.local_name().into_inner();
         budget.bytes(local.len().saturating_mul(POOL_SLACK));
-        paid(budget)?;
+        budget.check()?;
         let name = tree.pool_span(local)?;
         let node = index_of(tree.nodes.len())?;
         tree.nodes.push(NodeData::Element(ElementData {
@@ -578,17 +569,13 @@ impl Parsing<'_> {
         if let Some(NodeData::Element(element)) = tree.nodes.get_mut(closed.node as usize) {
             element.first_child = closed.children.first;
         }
-        let mut chain = match self.open.last_mut() {
-            Some(parent) => std::mem::replace(&mut parent.children, Chain::EMPTY),
-            None => std::mem::replace(&mut self.top, Chain::EMPTY),
+        let chain = match self.open.last_mut() {
+            Some(parent) => &mut parent.children,
+            None => &mut self.top,
         };
-        tree.link(&mut chain, closed.node);
-        match self.open.last_mut() {
-            Some(parent) => parent.children = chain,
-            None => {
-                self.top = chain;
-                self.root = usize::try_from(closed.node).ok();
-            }
+        tree.link(chain, closed.node);
+        if self.open.is_empty() {
+            self.root = usize::try_from(closed.node).ok();
         }
     }
 

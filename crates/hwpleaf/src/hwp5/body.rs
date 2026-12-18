@@ -7,6 +7,7 @@ use crate::hwp5::records::Cursor;
 use crate::hwp5::records::Fields;
 use crate::hwp5::records::Record;
 use crate::hwp5::records::decode_units;
+use crate::le;
 use crate::limits::MAX_DEPTH;
 use crate::source::AutoNumberKind;
 use crate::source::Caption;
@@ -230,12 +231,7 @@ impl<'a> Reader<'_, 'a> {
         if !self.budget.bytes(text.len().saturating_mul(2)) {
             return out;
         }
-        let units: Vec<u16> = text
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|pair| u16::from_le_bytes(*pair))
-            .collect();
+        let units = le::units(text);
         let mut buffer: Vec<u16> = Vec::new();
         let mut buffer_shape = 0usize;
         let mut run = 0usize;

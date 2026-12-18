@@ -50,9 +50,8 @@ fn definition(label: &str, mut rendered: Vec<(String, Kind)>) -> (String, bool) 
     for (text, kind) in &rendered {
         rest.push(text, *kind);
     }
-    let rest_empty = rest.is_empty();
     let rest = rest.take();
-    let text = match (first, rest_empty) {
+    let text = match (first, rest.is_empty()) {
         (Some(first), true) => format!("{label} {}", indent_lines(&first, true)),
         (Some(first), false) => format!(
             "{label} {}\n\n{}",

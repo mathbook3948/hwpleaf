@@ -246,14 +246,12 @@ impl Out {
     }
 
     fn flush_letters(&mut self, run: &mut String, in_text: bool) {
-        if in_text && !run.is_empty() {
-            self.push("\\text{");
-            self.push(run);
-            self.push("}");
+        if in_text {
+            self.flush_text(run);
         } else {
             self.push(run);
+            run.clear();
         }
-        run.clear();
     }
 
     fn flush_text(&mut self, run: &mut String) {

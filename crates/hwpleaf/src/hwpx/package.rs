@@ -52,48 +52,13 @@ pub(crate) fn read(
         ));
     }
     let located = package_path(archive, limits, budget)?;
-    let mut package = Package::default();
-    let mut spine: Vec<String> = Vec::new();
     let path = located.unwrap_or_else(|| DEFAULT_PACKAGE.to_string());
-    if let Some(bytes) = archive.read(&path)? {
-        let tree = Tree::parse(&bytes, limits.max_depth, budget, &[])?;
-        let base = path.rsplit_once('/').map_or("", |(dir, _)| dir).to_string();
-        if let Some(root) = tree.root() {
-            for part in root.elements() {
-                crate::work::add(1);
-                match part.name() {
-                    "manifest" if part.ns() == Ns::Opf => {
-                        for item in part.elements().filter(|e| e.is(Ns::Opf, "item")) {
-                            crate::work::add(1);
-                            let id = item.attribute("id").unwrap_or_default().to_string();
-                            let href =
-                                resolve(archive, &base, item.attribute("href").unwrap_or_default());
-                            if !budget.node::<Item>(id.len() + href.len()) {
-                                break;
-                            }
-                            package.items.push(Item {
-                                id,
-                                href,
-                                embedded: item.attribute("isEmbeded") != Some("0"),
-                            });
-                        }
-                    }
-                    "spine" if part.ns() == Ns::Opf => {
-                        for item in part.elements().filter(|e| e.is(Ns::Opf, "itemref")) {
-                            crate::work::add(1);
-                            let idref = item.attribute("idref").unwrap_or_default().to_string();
-                            if !budget.node::<String>(idref.len()) {
-                                break;
-                            }
-                            spine.push(idref);
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-    }
+    let (items, spine) = read_opf(archive, limits, budget, &path)?;
     budget.check()?;
+    let mut package = Package {
+        items,
+        ..Package::default()
+    };
     package.header = package
         .items
         .iter()
@@ -103,13 +68,76 @@ pub(crate) fn read(
         .map_or_else(|| DEFAULT_HEADER.to_string(), |item| item.href.clone());
     budget.bytes(package.items.len().saturating_mul(2 * MAP_ENTRY));
     budget.check()?;
+    package.sections = section_order(&package.items, &spine);
+    for section in &package.sections {
+        budget.node::<String>(section.len());
+    }
+    budget.check()?;
+    if package.sections.is_empty() {
+        package.sections = fallback_sections(archive, budget);
+    }
+    budget.check()?;
+    Ok(package)
+}
+
+fn read_opf(
+    archive: &mut Archive<'_>,
+    limits: &Limits,
+    budget: &mut Budget,
+    path: &str,
+) -> Result<(Vec<Item>, Vec<String>), Error> {
+    let mut items: Vec<Item> = Vec::new();
+    let mut spine: Vec<String> = Vec::new();
+    let Some(bytes) = archive.read(path)? else {
+        return Ok((items, spine));
+    };
+    let tree = Tree::parse(&bytes, limits.max_depth, budget, &[])?;
+    let base = path.rsplit_once('/').map_or("", |(dir, _)| dir);
+    let Some(root) = tree.root() else {
+        return Ok((items, spine));
+    };
+    for part in root.elements() {
+        crate::work::add(1);
+        match part.name() {
+            "manifest" if part.ns() == Ns::Opf => {
+                for item in part.elements().filter(|e| e.is(Ns::Opf, "item")) {
+                    crate::work::add(1);
+                    let id = item.attribute("id").unwrap_or_default().to_string();
+                    let href = resolve(archive, base, item.attribute("href").unwrap_or_default());
+                    if !budget.node::<Item>(id.len() + href.len()) {
+                        break;
+                    }
+                    items.push(Item {
+                        id,
+                        href,
+                        embedded: item.attribute("isEmbeded") != Some("0"),
+                    });
+                }
+            }
+            "spine" if part.ns() == Ns::Opf => {
+                for item in part.elements().filter(|e| e.is(Ns::Opf, "itemref")) {
+                    crate::work::add(1);
+                    let idref = item.attribute("idref").unwrap_or_default().to_string();
+                    if !budget.node::<String>(idref.len()) {
+                        break;
+                    }
+                    spine.push(idref);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok((items, spine))
+}
+
+fn section_order(items: &[Item], spine: &[String]) -> Vec<String> {
     let mut by_id: HashMap<&str, &Item> = HashMap::new();
-    for item in &package.items {
+    for item in items {
         by_id.entry(item.id.as_str()).or_insert(item);
     }
     let mut seen: HashSet<String> = HashSet::new();
     let mut sections: Vec<String> = Vec::new();
-    for id in &spine {
+    for id in spine {
         if let Some(item) = by_id.get(id.as_str())
             && is_section(&item.href)
             && sections.len() < MAX_SECTIONS
@@ -119,7 +147,7 @@ pub(crate) fn read(
         }
     }
     if sections.is_empty() {
-        for item in &package.items {
+        for item in items {
             if is_section(&item.href) && seen.insert(crate::zip::key(&item.href)) {
                 sections.push(item.href.clone());
             }
@@ -127,27 +155,24 @@ pub(crate) fn read(
         sections.sort_by_key(|href| section_number(href));
         sections.truncate(MAX_SECTIONS);
     }
-    for section in &sections {
-        budget.node::<String>(section.len());
-    }
-    budget.check()?;
-    package.sections = sections;
-    if package.sections.is_empty() {
-        let mut index = 0usize;
-        loop {
-            let name = format!("Contents/section{index}.xml");
-            if !archive.contains(&name) || index >= MAX_SECTIONS {
-                break;
-            }
-            if !budget.node::<String>(name.len()) {
-                break;
-            }
-            package.sections.push(name);
-            index = index.saturating_add(1);
+    sections
+}
+
+fn fallback_sections(archive: &Archive<'_>, budget: &mut Budget) -> Vec<String> {
+    let mut sections = Vec::new();
+    let mut index = 0usize;
+    loop {
+        let name = format!("Contents/section{index}.xml");
+        if !archive.contains(&name) || index >= MAX_SECTIONS {
+            break;
         }
+        if !budget.node::<String>(name.len()) {
+            break;
+        }
+        sections.push(name);
+        index = index.saturating_add(1);
     }
-    budget.check()?;
-    Ok(package)
+    sections
 }
 
 fn package_path(

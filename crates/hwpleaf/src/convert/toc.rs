@@ -136,10 +136,7 @@ fn cut(inlines: &mut Vec<Inline>, index: usize, inner: Option<usize>, offset: us
     };
     match (inline, inner) {
         (Inline::Text { text, .. }, None) => {
-            text.truncate(offset);
-            let kept = text.trim_end().len();
-            text.truncate(kept);
-            if text.is_empty() {
+            if cut_text(text, offset) {
                 inlines.remove(index);
             }
         }
@@ -150,13 +147,10 @@ fn cut(inlines: &mut Vec<Inline>, index: usize, inner: Option<usize>, offset: us
             Some(at),
         ) => {
             leaves.truncate(at.saturating_add(1));
-            if let Some(Inline::Text { text, .. }) = leaves.get_mut(at) {
-                text.truncate(offset);
-                let kept = text.trim_end().len();
-                text.truncate(kept);
-                if text.is_empty() {
-                    leaves.remove(at);
-                }
+            if let Some(Inline::Text { text, .. }) = leaves.get_mut(at)
+                && cut_text(text, offset)
+            {
+                leaves.remove(at);
             }
             if leaves.is_empty() {
                 inlines.remove(index);
@@ -164,6 +158,13 @@ fn cut(inlines: &mut Vec<Inline>, index: usize, inner: Option<usize>, offset: us
         }
         _ => {}
     }
+}
+
+fn cut_text(text: &mut String, offset: usize) -> bool {
+    text.truncate(offset);
+    let kept = text.trim_end().len();
+    text.truncate(kept);
+    text.is_empty()
 }
 
 fn is_page_number(text: &str) -> bool {

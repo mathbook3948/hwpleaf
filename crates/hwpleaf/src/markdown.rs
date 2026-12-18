@@ -85,10 +85,6 @@ impl Blocks {
         self.last = None;
         mem::take(&mut self.text)
     }
-
-    fn is_empty(&self) -> bool {
-        self.text.is_empty()
-    }
 }
 
 pub(crate) fn render(document: &Document, budget: &mut Budget) -> Result<String, Error> {
@@ -142,7 +138,7 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String
             let text = inline_text(&paragraph.inlines, context, true);
             (!text.is_empty()).then_some((text, Kind::Body))
         }
-        Role::Heading { .. } => {
+        Role::Heading { level, .. } => {
             let context = Context {
                 mode: Mode::Heading,
                 indent: 0,
@@ -157,11 +153,7 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String
             if text.is_empty() {
                 return None;
             }
-            let level = match paragraph.role {
-                Role::Heading { level, .. } => level,
-                _ => 1,
-            };
-            let hashes = "#".repeat(usize::from(level.clamp(1, 6)));
+            let hashes = "#".repeat(usize::from((*level).clamp(1, 6)));
             Some((
                 format!("{hashes} {}", guard_closing_hashes(text)),
                 Kind::Other,
