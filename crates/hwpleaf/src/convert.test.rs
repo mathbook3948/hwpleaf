@@ -327,14 +327,38 @@ fn a_table_in_a_cell_is_html() {
 
 #[test]
 fn a_caption_goes_before_or_after_the_table_by_its_side() {
-    let cells = vec![cell(0, 0, "a")];
+    let cells = vec![cell(0, 0, "a"), cell(0, 1, "b")];
     let below = caption(2, 3, &[Para::new().text("below")]);
     let above = caption(2, 2, &[Para::new().text("above")]);
     let text = plain(&[
-        Para::new().control(11, b"tbl ", table(1, 1, 1, &cells, &below)),
-        Para::new().control(11, b"tbl ", table(1, 1, 1, &cells, &above)),
+        Para::new().control(11, b"tbl ", table(1, 1, 2, &cells, &below)),
+        Para::new().control(11, b"tbl ", table(1, 1, 2, &cells, &above)),
     ]);
-    assert_eq!(text, "| a |\n| --- |\n\nbelow\n\nabove\n\n| a |\n| --- |\n");
+    assert_eq!(
+        text,
+        "| a | b |\n| --- | --- |\n\nbelow\n\nabove\n\n| a | b |\n| --- | --- |\n"
+    );
+}
+
+#[test]
+fn a_table_of_one_cell_is_written_as_its_content() {
+    let nested = vec![cell(0, 0, "p"), cell(0, 1, "q")];
+    let inner = Para::new().control(11, b"tbl ", table(1, 1, 2, &nested, &[]));
+    let boxed = vec![cell(0, 0, "").paras(vec![
+        Para::new().text("first"),
+        Para::new().text("second"),
+        inner,
+    ])];
+    let above = caption(2, 2, &[Para::new().text("title")]);
+    let text = plain(&[
+        Para::new().text("before"),
+        Para::new().control(11, b"tbl ", table(1, 1, 1, &boxed, &above)),
+        Para::new().text("after"),
+    ]);
+    assert_eq!(
+        text,
+        "before\n\ntitle\n\nfirst\n\nsecond\n\n| p | q |\n| --- | --- |\n\nafter\n"
+    );
 }
 
 #[test]
@@ -388,15 +412,15 @@ fn a_note_in_a_cell_is_numbered_in_reading_order() {
         b"fn  ",
         note(1, b"fn  ", &[Para::new().text("cell note")]),
     );
-    let cells = vec![cell(0, 0, "").paras(vec![in_cell])];
-    let table = Para::new().control(11, b"tbl ", table(1, 1, 1, &cells, &[]));
+    let cells = vec![cell(0, 0, "").paras(vec![in_cell]), cell(0, 1, "d")];
+    let table = Para::new().control(11, b"tbl ", table(1, 1, 2, &cells, &[]));
     let after = Para::new().text("after").control(
         17,
         b"fn  ",
         note(1, b"fn  ", &[Para::new().text("later")]),
     );
     let text = plain(&[table, after]);
-    assert!(text.contains("| c[^1] |"), "{text}");
+    assert!(text.contains("| c[^1] | d |"), "{text}");
     assert!(text.contains("after[^2]"), "{text}");
 }
 
