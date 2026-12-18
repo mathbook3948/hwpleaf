@@ -9,8 +9,9 @@ use super::bare_url::github_links;
 use super::emphasis::Emphasis;
 use super::emphasis::MARK_COUNT;
 use super::emphasis::marks_of;
-use super::pages::SLOT;
-use super::pages::SLOT_TEXT;
+
+pub(super) const SLOT: char = '\u{FDD0}';
+const SLOT_TEXT: &str = "\u{FDD0}";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Piece<'t> {
@@ -483,6 +484,10 @@ fn is_digit(character: char) -> bool {
     character.is_ascii_digit() || character == SLOT
 }
 
+pub(super) fn in_entity_name(character: char) -> bool {
+    character.is_ascii_alphanumeric() || character == SLOT
+}
+
 fn starts_entity(rest: &str) -> bool {
     let body = match rest.strip_prefix('#') {
         Some(numeric) => numeric.strip_prefix(['x', 'X']).unwrap_or(numeric),
@@ -494,7 +499,7 @@ fn starts_entity(rest: &str) -> bool {
         }
     };
     let name_length = body
-        .find(|c: char| !c.is_ascii_alphanumeric() && c != SLOT)
+        .find(|c: char| !in_entity_name(c))
         .unwrap_or(body.len());
     name_length > 0
         && body

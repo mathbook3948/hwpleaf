@@ -8,6 +8,7 @@ use super::Blocks;
 use super::COPIES;
 use super::Kind;
 use super::Layout;
+use super::inline::SLOT;
 use super::render_block;
 
 const RUNNING_ALLOWANCE: usize = 64 * 1024;
@@ -66,10 +67,6 @@ struct Showings {
     templates: Vec<Option<Template>>,
     repeated: usize,
 }
-
-pub(super) const SLOT: char = '\u{FDD0}';
-
-pub(super) const SLOT_TEXT: &str = "\u{FDD0}";
 
 struct Template {
     text: String,

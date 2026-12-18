@@ -1,7 +1,3 @@
-fn worked(steps: usize) {
-    crate::work::add(steps);
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct BareUrl {
     pub(super) start: usize,
@@ -45,7 +41,7 @@ impl Host {
             }
             host.end = at.saturating_add(character.len_utf8());
         }
-        worked(host.end.saturating_sub(start));
+        crate::work::add(host.end.saturating_sub(start));
         host
     }
 
@@ -68,7 +64,7 @@ pub(super) fn github_links(markdown: &str) -> Vec<BareUrl> {
     let mut stop = 0;
     let mut index = 0;
     while index < bytes.len() {
-        worked(1);
+        crate::work::add(1);
         let Some((host_start, needs_scheme)) = link_start(bytes, index) else {
             index = index.saturating_add(1);
             continue;
@@ -88,7 +84,7 @@ pub(super) fn github_links(markdown: &str) -> Vec<BareUrl> {
                 .get(index..)
                 .and_then(|tail| tail.find(|c: char| c.is_whitespace() || c == '<'))
                 .map_or(markdown.len(), |at| index.saturating_add(at));
-            worked(stop.saturating_sub(index));
+            crate::work::add(stop.saturating_sub(index));
         }
         let end = trim_trailing(markdown, host_start, stop);
         found.push(BareUrl {
@@ -128,7 +124,7 @@ fn starts_with_ignoring_case(bytes: &[u8], prefix: &str) -> bool {
 
 fn trim_trailing(text: &str, start: usize, mut end: usize) -> usize {
     let url = text.get(start..end).unwrap_or_default();
-    worked(url.len());
+    crate::work::add(url.len());
     let opening = url.matches('(').count();
     let mut closing = url.matches(')').count();
     while end > start {
@@ -156,7 +152,7 @@ fn trim_trailing(text: &str, start: usize, mut end: usize) -> usize {
 fn entity_start(url: &str) -> Option<usize> {
     let body = url.strip_suffix(';')?;
     let name_start = body
-        .rfind(|c: char| !c.is_ascii_alphanumeric() && c != super::pages::SLOT)
+        .rfind(|c: char| !super::inline::in_entity_name(c))
         .map_or(0, |at| at.saturating_add(1));
     let ampersand = name_start.checked_sub(1)?;
     (name_start < body.len() && body.get(ampersand..name_start) == Some("&")).then_some(ampersand)
