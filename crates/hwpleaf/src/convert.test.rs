@@ -651,21 +651,25 @@ fn ruby_text_is_escaped() {
 }
 
 #[test]
-fn overlapping_characters_are_plain_text() {
+fn overlapping_characters_are_written_in_their_frame() {
     let para = Para::new()
         .text("no. ")
-        .control(23, b"tcps", overlap(1, "12"))
+        .control(23, b"tcps", overlap(1, "\u{25EF}12", 1))
+        .text(", ")
+        .control(23, b"tcps", overlap(1, "\u{F0289}\u{F0294}", 1))
+        .text(", ")
+        .control(23, b"tcps", overlap(1, "\u{25B3}12", 5))
         .text(".");
-    assert_eq!(plain(&[para]), "no. 12.\n");
+    assert_eq!(plain(&[para]), "no. \u{246B}, \u{246B}, 12.\n");
 }
 
 #[test]
 fn blanks_around_overlapping_characters_are_dropped() {
     let para = Para::new()
         .text("a")
-        .control(23, b"tcps", overlap(1, "\u{3000}12"))
+        .control(23, b"tcps", overlap(1, "\u{3000}12", 0))
         .text("b")
-        .control(23, b"tcps", overlap(1, "\u{3000}"))
+        .control(23, b"tcps", overlap(1, "\u{3000}", 0))
         .text("c");
     assert_eq!(plain(&[para]), "a12bc\n");
 }

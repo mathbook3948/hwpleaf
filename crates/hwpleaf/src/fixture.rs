@@ -596,9 +596,9 @@ pub(crate) fn ruby(level: u16, main: &str, sub: &str) -> Vec<u8> {
     control_header(level, b"tdut", &tail)
 }
 
-pub(crate) fn overlap(level: u16, characters: &str) -> Vec<u8> {
+pub(crate) fn overlap(level: u16, characters: &str, border: u8) -> Vec<u8> {
     let mut tail = counted(characters);
-    tail.extend([1, 0xFD, 0, 0]);
+    tail.extend([border, 0xFD, 0, 0]);
     control_header(level, b"tcps", &tail)
 }
 

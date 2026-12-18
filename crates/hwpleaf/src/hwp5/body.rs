@@ -12,6 +12,7 @@ use crate::source::Cell;
 use crate::source::Control;
 use crate::source::Field;
 use crate::source::FieldKind;
+use crate::source::Frame;
 use crate::source::HeaderFooterKind;
 use crate::source::Inline;
 use crate::source::NoteKind;
@@ -21,6 +22,23 @@ use crate::source::Section;
 use crate::source::Shape;
 use crate::source::ShapeKind;
 use crate::source::Table;
+
+const OVERLAP_FRAMES: [(char, Frame); 14] = [
+    ('\u{3000}', Frame::None),
+    ('\u{25EF}', Frame::Circle),
+    ('\u{25CF}', Frame::ReversedCircle),
+    ('\u{25A1}', Frame::Square),
+    ('\u{25A0}', Frame::ReversedSquare),
+    ('\u{25B3}', Frame::Other),
+    ('\u{25B2}', Frame::Other),
+    ('\u{263C}', Frame::Other),
+    ('\u{25C7}', Frame::Other),
+    ('\u{25C6}', Frame::Other),
+    ('\u{25A2}', Frame::Other),
+    ('\u{2672}', Frame::Other),
+    ('\u{267A}', Frame::Other),
+    ('\u{267B}', Frame::Other),
+];
 
 const PARA_HEADER: u16 = 0x42;
 const PARA_TEXT: u16 = 0x43;
@@ -369,7 +387,7 @@ impl<'a> Reader<'_, 'a> {
                 let reading = fields.counted_utf16();
                 Some(Control::Ruby { base, reading })
             }
-            OVERLAP => Some(Control::Overlap(fields.counted_utf16())),
+            OVERLAP => Some(overlap(&mut fields)),
             AUTO_NUMBER => {
                 let attributes = fields.u32();
                 let number = u32::from(fields.u16());
@@ -622,6 +640,19 @@ fn parameter_string(data: &[u8]) -> Option<String> {
         }
     }
     None
+}
+
+fn overlap(fields: &mut Fields) -> Control {
+    let stored = fields.counted_utf16();
+    let (symbol, frame) = OVERLAP_FRAMES
+        .get(usize::from(fields.u8()))
+        .copied()
+        .unwrap_or(('\u{3000}', Frame::Other));
+    let text = match stored.strip_prefix(symbol) {
+        Some(characters) => characters.to_string(),
+        None => stored,
+    };
+    Control::Overlap { text, frame }
 }
 
 #[cfg(test)]

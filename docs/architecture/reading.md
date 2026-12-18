@@ -25,7 +25,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A binary item carries the path of its data in the file, so the target of a picture is chosen by each format reader and not by the conversion.
 - A strikethrough with the three-dimensional line shape is no strikethrough in either format, and a character shape that marks both superscript and subscript is a superscript.
 - An outline or numbered paragraph at level 8 to 10 takes its level from the explicit level in HWPX and from the extended level field of its paragraph shape in HWP 5.0.
-- A `dutmal` element is a ruby control of its main text and sub text, and a `compose` element is an overlapping-characters control of its compose text, the same controls that the ruby and overlap controls of HWP 5.0 give.
+- A `dutmal` element is a ruby control of its main text and sub text, and a `compose` element is an overlapping-characters control of its compose text and the frame its `circleType` names, the same controls that the ruby and overlap controls of HWP 5.0 give.
 - Change tracking marks and text art are not read, so deleted text that the file keeps stays in the text.
 - An HWP 5.0 file's streams are read through a compound file reader, and its records through one cursor over the stream bytes that bounds every size by the bytes left.
 - A record's children are the records after it with a greater level, and the cursor reads them in one pass with no index of the records.
@@ -44,7 +44,17 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - Bold, italic, underline, strikethrough, superscript, and subscript come from the character shape, and links carry no underline.
 - A heading drops each of bold, italic, and underline that covers all of its text where the renderer writes the heading mark, since every format in HWP is direct and the heading role already shows it, while strikethrough and baseline shifts stay and so does emphasis over only part of the heading, and a heading in a table cell, where no mark is written, keeps all its emphasis.
 - A ruby control is written as `<ruby>` with its main text and its sub text in `<rt>`, and one with only one of the two is written as that text.
-- An overlapping-characters control is written as its characters in plain text with the blanks around them dropped.
+- An overlapping-characters control keeps its frame, which is none, a circle, a square, either of those reversed, or another shape.
+- HWP 5.0 stores the frame's symbol before the overlapping characters, such as U+25EF for a circle or U+3000 for none, and the reader drops it.
+- Overlapping characters are written as the framed character Unicode has for them, with the blanks around them dropped, and as plain text when Unicode has none.
+- A number from 0 to 50 in a circle is a circled number, from 0 to 20 in a reversed circle a negative circled number, and a digit in a square the digit and U+20DE.
+- One Hangul syllable from 가 to 하, Hangul consonant, or Latin letter in a circle is its circled letter, and another single character is the character and U+20DD in a circle or U+20DE in a square.
+- A reversed frame with no character of its own is written as the plain frame.
+- A character that already draws a frame, such as a circled number, an enclosed letter, or a private use character, is written as it is, without a second frame.
+- A number past those Unicode frames, such as 51 in a circle or 12 in a square, is written as its digits, since an enclosing mark covers one character only.
+- A framed number that Unicode has no single character for is stored as Hancom private use code points, one per digit, each drawing that digit at its place in the frame.
+- The digit code points run in a circle from U+F0289 for tens and U+F0292 for units, in a reversed circle from U+F029D and U+F02A6, in a square from U+F02B0 for a lone unit, U+F02BA, and U+F02C3, in a reversed square from U+F02CD, U+F02D7, and U+F02E0, and for three digits in a circle from U+F0491, U+F049A, and U+F04A4, where tens and hundreds start at 1 and units at 0.
+- The digits are read whatever their order, since the control lays them over one another, and the number is written in the frame they draw or as its digits.
 - Fields other than hyperlinks pass their text through unchanged.
 - A hyperlink field command is an address, optionally a bar and a qualifier, then a semicolon and numeric flags, and the target is the address alone, with a backslash escaping the character after it.
 - The first row of a table is its header, and a top-level table is always written as a GFM table with a merged cell shown once.
@@ -94,3 +104,4 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 ## Open
 
 - Hancom's own private use code points whose glyph no print has shown yet stay as they are.
+- The documents seen so far hold framed numbers from 10 to 19 and 123 only, so the other digit code points follow the layout those show, one code point per digit in order, which no print has confirmed yet.

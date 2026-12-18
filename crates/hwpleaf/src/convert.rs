@@ -1,5 +1,6 @@
 mod links;
 mod numbers;
+mod overlap;
 mod shapes;
 mod symbols;
 mod tables;
@@ -495,7 +496,7 @@ impl Converter<'_> {
                     }]
                 }
             }
-            Control::Overlap(characters) => plain(characters.trim()),
+            Control::Overlap { text, frame } => plain(&overlap::written(text, *frame)),
             Control::Bookmark(name) if !self.in_running && self.links.place(name, self.budget) => {
                 vec![Inline::Anchor(name.clone())]
             }
