@@ -1,6 +1,7 @@
 mod links;
 mod numbers;
 mod shapes;
+mod symbols;
 mod tables;
 mod toc;
 
@@ -24,6 +25,7 @@ use crate::source::FieldKind;
 use crate::source::Heading;
 use crate::source::NumberFormat;
 use crate::source::Numbering;
+use crate::source::SymbolFont;
 
 const MAX_HEADING_LEVEL: u8 = 6;
 
@@ -325,7 +327,7 @@ impl Converter<'_> {
             &counter.numbers,
             level,
         );
-        Some(text)
+        Some(symbols::readable(&text, SymbolFont::default()).into_owned())
     }
 
     fn style_of(&self, char_shape: usize, in_link: bool) -> TextStyle {
@@ -357,10 +359,16 @@ impl Converter<'_> {
             match inline {
                 source::Inline::Text { text, char_shape } => {
                     let style = self.style_of(*char_shape, in_link);
+                    let font = self
+                        .source
+                        .char_shapes
+                        .get(*char_shape)
+                        .map(|shape| shape.symbol_font)
+                        .unwrap_or_default();
                     self.put(
                         &mut frames,
                         Inline::Text {
-                            text: text.clone(),
+                            text: symbols::readable(text, font).into_owned(),
                             style,
                         },
                     );
@@ -482,8 +490,8 @@ impl Converter<'_> {
                     plain(reading)
                 } else {
                     vec![Inline::Ruby {
-                        base: base.clone(),
-                        reading: reading.clone(),
+                        base: symbols::readable(base, SymbolFont::default()).into_owned(),
+                        reading: symbols::readable(reading, SymbolFont::default()).into_owned(),
                     }]
                 }
             }
@@ -567,7 +575,7 @@ fn plain(text: &str) -> Vec<Inline> {
         return Vec::new();
     }
     vec![Inline::Text {
-        text: text.to_string(),
+        text: symbols::readable(text, SymbolFont::default()).into_owned(),
         style: TextStyle::default(),
     }]
 }

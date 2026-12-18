@@ -1240,3 +1240,14 @@ fn an_empty_edit_box_leaves_nothing() {
         .control(11, b"form", form(1, b"+edt", edit));
     assert_eq!(plain(&[para]), "a\n");
 }
+
+#[test]
+fn a_wingdings_code_point_is_written_as_the_symbol_hancom_draws() {
+    let para = Para::new()
+        .text("\u{F0A7} item ")
+        .control(23, b"tdut", ruby(1, "\u{F0FC}", "done"));
+    assert_eq!(
+        plain(&[para]),
+        "\u{25AA} item <ruby>\u{2713}<rt>done</rt></ruby>\n"
+    );
+}

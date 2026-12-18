@@ -4,6 +4,8 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+- Write private use characters as the symbols Hancom Office draws for them: symbol-font codes from U+F020 to U+F0FF, which text pasted from Word keeps, as Wingdings or, in a run set in Symbol, Symbol glyphs, such as `▪` for U+F0A7, and Hancom's own code points whose glyph is known, such as squared digits, white corner brackets, and ballot boxes.
+
 ## 0.1.0
 
 - Read HWP 5.0 documents into Markdown: paragraphs, headings, lists, emphasis, tables with merged cells, footnotes and endnotes, links, bookmarks, pictures, text boxes, equations as LaTeX, ruby text, and overlapping characters.

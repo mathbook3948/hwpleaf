@@ -73,6 +73,10 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A page hiding control hides the header, the footer, or both on the page that holds it, and nothing else it can hide is written.
 - An automatic page number in a header or footer shows the number of the page marker it is under, and an automatic page number in the body, and the page number position control, write nothing since the page marker holds the number.
 - A header or footer is converted and rendered once, with its page number left as a slot that each page fills by splicing its digits into the rendered text, so a page costs the size of its output.
+- A code point from U+F020 to U+F0FF is the byte code of a symbol font, and its run's character shape names that font as the first font, in the order of its language slots, that is Wingdings, Symbol, Wingdings 2, Wingdings 3, or Webdings, with Wingdings when it names none, since Hancom Office draws such code points with Wingdings whatever other font the run names.
+- A Wingdings or Symbol code is written as the Unicode character of its glyph, Wingdings by Unicode's source references for it, and a code of another symbol font, or one with no glyph, stays as it is.
+- One of Hancom's own private use code points from U+F0000 is written as the Unicode text of its glyph when Hancom Office's prints show that glyph, a squared digit as the digit and U+20DE, and stays as it is otherwise.
+- Ruby text, form captions, and number labels, which have no character shape of their own, read their symbol codes as Wingdings.
 - Unicode noncharacters, which are U+FDD0 to U+FDEF and every code point whose low 16 bits are FFFE or FFFF, carry no text and are dropped where each reader decodes text, so the slot character never occurs in document text.
 - A showing after its first is written only while all repeated showings together stay within the body written so far plus 64 KiB, so repetition at most doubles the output beyond that allowance.
 - A bookmark or paragraph in a header or footer gives no anchor.
@@ -89,4 +93,4 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 
 ## Open
 
-None
+- Hancom's own private use code points whose glyph no print has shown yet stay as they are.

@@ -244,3 +244,38 @@ fn a_paragraph_shape_past_level_7_takes_its_level_from_the_extended_field() {
         ]
     );
 }
+
+#[test]
+fn the_first_symbol_font_among_the_language_slots_of_a_character_shape_is_kept() {
+    let mut info = Vec::new();
+    let mut mappings = vec![0u8; 32];
+    for (slot, count) in [(1, 1u32), (2, 2), (6, 1)] {
+        mappings[slot * 4..slot * 4 + 4].copy_from_slice(&count.to_le_bytes());
+    }
+    info.extend(record(0x11, 0, &mappings));
+    for name in ["Batang", "Arial", "Symbol", "Wingdings 2"] {
+        let mut face = vec![0u8];
+        face.extend((name.len() as u16).to_le_bytes());
+        face.extend(crate::fixture::utf16(name));
+        info.extend(record(0x13, 1, &face));
+    }
+    let with_slots = |latin: u8, symbol: u8| {
+        let mut shape = char_shape(0);
+        shape[2] = latin;
+        shape[10] = symbol;
+        shape
+    };
+    info.extend(record(0x15, 1, &with_slots(0, 0)));
+    info.extend(record(0x15, 1, &with_slots(1, 0)));
+    info.extend(record(0x15, 1, &with_slots(0, 5)));
+    let document = read(&info, &mut Budget::unlimited());
+    let fonts: Vec<SymbolFont> = document
+        .char_shapes
+        .iter()
+        .map(|shape| shape.symbol_font)
+        .collect();
+    assert_eq!(
+        fonts,
+        [SymbolFont::Other, SymbolFont::Symbol, SymbolFont::Wingdings]
+    );
+}

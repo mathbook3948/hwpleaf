@@ -12,6 +12,7 @@ use crate::source::NumberLevel;
 use crate::source::Numbering;
 use crate::source::ParaShape;
 use crate::source::Style;
+use crate::source::SymbolFont;
 
 const ID_MAPPINGS: u16 = 0x11;
 const BIN_DATA: u16 = 0x12;
@@ -22,7 +23,7 @@ const BULLET: u16 = 0x18;
 const PARA_SHAPE: u16 = 0x19;
 const STYLE: u16 = 0x1A;
 
-const HANGUL_FONT_COUNT: usize = 1;
+const FONT_SLOTS: usize = 7;
 const NUMBERING_LEVELS: usize = 7;
 const EXTENDED_LEVELS: usize = 3;
 const HEAD_SIZE: usize = 12;
@@ -37,13 +38,15 @@ const LAST_EXTENDED_LEVEL: u8 = 9;
 pub(crate) fn read(bytes: &[u8], budget: &mut Budget) -> Document {
     let mut document = Document::default();
     let mut cursor = Cursor::new(bytes);
-    let mut hangul_fonts = 0usize;
+    let mut font_counts = [0usize; FONT_SLOTS];
     while let Some(record) = cursor.take(budget) {
         let mut fields = Fields::new(record.data);
         match record.tag {
             ID_MAPPINGS => {
-                fields.skip(4 * HANGUL_FONT_COUNT);
-                hangul_fonts = usize::try_from(fields.u32()).unwrap_or(0);
+                fields.skip(4);
+                for count in &mut font_counts {
+                    *count = usize::try_from(fields.u32()).unwrap_or(0);
+                }
             }
             BIN_DATA => {
                 let item = bin_item(&mut fields);
@@ -64,9 +67,8 @@ pub(crate) fn read(bytes: &[u8], budget: &mut Budget) -> Document {
             }
             CHAR_SHAPE => {
                 if budget.node::<CharShape>(0) {
-                    document
-                        .char_shapes
-                        .push(char_shape(&mut fields, hangul_fonts));
+                    let shape = char_shape(&mut fields, &font_counts, &document.faces);
+                    document.char_shapes.push(shape);
                 }
             }
             NUMBERING => {
@@ -99,7 +101,7 @@ pub(crate) fn read(bytes: &[u8], budget: &mut Budget) -> Document {
             _ => {}
         }
     }
-    document.faces.truncate(hangul_fonts);
+    document.faces.truncate(font_counts[0]);
     document
 }
 
@@ -124,8 +126,15 @@ fn bin_item(fields: &mut Fields<'_>) -> BinItem {
     }
 }
 
-fn char_shape(fields: &mut Fields<'_>, hangul_fonts: usize) -> CharShape {
-    let face = usize::from(fields.u16());
+fn char_shape(
+    fields: &mut Fields<'_>,
+    font_counts: &[usize; FONT_SLOTS],
+    faces: &[String],
+) -> CharShape {
+    let ids: [usize; FONT_SLOTS] = std::array::from_fn(|_| usize::from(fields.u16()));
+    let face = ids[0];
+    let hangul_fonts = font_counts[0];
+    let symbol_font = symbol_font(&ids, font_counts, faces);
     fields.seek(46);
     let attributes = fields.u32();
     let vertical = if attributes & (1 << 15) != 0 {
@@ -142,7 +151,26 @@ fn char_shape(fields: &mut Fields<'_>, hangul_fonts: usize) -> CharShape {
         strike: (attributes >> 18) & 7 != 0 && (attributes >> 26) & 0xF != STRIKE_NOT_A_LINE,
         vertical,
         face: (face < hangul_fonts).then_some(face),
+        symbol_font,
     }
+}
+
+fn symbol_font(
+    ids: &[usize; FONT_SLOTS],
+    font_counts: &[usize; FONT_SLOTS],
+    faces: &[String],
+) -> SymbolFont {
+    let mut first = 0usize;
+    ids.iter()
+        .zip(font_counts)
+        .find_map(|(id, count)| {
+            let name = (id < count)
+                .then(|| faces.get(first.saturating_add(*id)))
+                .flatten();
+            first = first.saturating_add(*count);
+            name.and_then(|name| SymbolFont::named(name))
+        })
+        .unwrap_or_default()
 }
 
 fn para_shape(fields: &mut Fields<'_>) -> ParaShape {

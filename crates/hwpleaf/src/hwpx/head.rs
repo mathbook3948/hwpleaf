@@ -12,6 +12,7 @@ use crate::source::NumberLevel;
 use crate::source::Numbering;
 use crate::source::ParaShape;
 use crate::source::Style;
+use crate::source::SymbolFont;
 use crate::xml::Element;
 use crate::xml::Ns;
 use crate::xml::Tree;
@@ -27,6 +28,15 @@ pub(crate) struct Refs {
 
 const NO_INDEX: usize = usize::MAX;
 const MAP_ENTRY: usize = 48;
+const FONT_SLOTS: [(&str, &str); 7] = [
+    ("HANGUL", "hangul"),
+    ("LATIN", "latin"),
+    ("HANJA", "hanja"),
+    ("JAPANESE", "japanese"),
+    ("OTHER", "other"),
+    ("SYMBOL", "symbol"),
+    ("USER", "user"),
+];
 
 impl Refs {
     pub(crate) fn char_shape(&self, id: Option<u32>) -> usize {
@@ -65,6 +75,7 @@ pub(crate) fn read(tree: &Tree, document: &mut Document, budget: &mut Budget) ->
         return refs;
     };
     let faces = hangul_faces(list, document, budget);
+    let symbol_fonts = symbol_fonts(list, budget);
     let mut bullets: HashMap<u32, usize> = HashMap::new();
     let mut groups: Vec<Element<'_>> = list.elements().collect();
     groups.sort_by_key(|group| !matches!(group.name(), "numberings" | "bullets"));
@@ -74,7 +85,7 @@ pub(crate) fn read(tree: &Tree, document: &mut Document, budget: &mut Budget) ->
                 for item in group.elements().filter(|e| e.is(Ns::Head, "charPr")) {
                     crate::work::add(1);
                     let id = number(item.attribute("id"));
-                    let shape = char_shape(item, &faces);
+                    let shape = char_shape(item, &faces, &symbol_fonts);
                     if !keep(budget, &mut document.char_shapes, shape, 0, |index| {
                         note(&mut refs.char_shapes, id, index);
                     }) {
@@ -201,7 +212,48 @@ fn hangul_faces(
     faces
 }
 
-fn char_shape(item: Element<'_>, faces: &HashMap<u32, usize>) -> CharShape {
+fn symbol_fonts(list: Element<'_>, budget: &mut Budget) -> HashMap<(usize, u32), SymbolFont> {
+    let mut fonts = HashMap::new();
+    let Some(group) = list.child(Ns::Head, "fontfaces") else {
+        return fonts;
+    };
+    for face in group.elements().filter(|e| e.is(Ns::Head, "fontface")) {
+        let Some(slot) = FONT_SLOTS
+            .iter()
+            .position(|(lang, _)| face.attribute("lang") == Some(*lang))
+        else {
+            continue;
+        };
+        for font in face.elements().filter(|e| e.is(Ns::Head, "font")) {
+            crate::work::add(1);
+            let named = font.attribute("face").and_then(SymbolFont::named);
+            if let (Some(id), Some(named)) = (number(font.attribute("id")), named) {
+                if !budget.bytes(MAP_ENTRY) {
+                    return fonts;
+                }
+                fonts.entry((slot, id)).or_insert(named);
+            }
+        }
+    }
+    fonts
+}
+
+fn symbol_font(font_ref: Element<'_>, fonts: &HashMap<(usize, u32), SymbolFont>) -> SymbolFont {
+    FONT_SLOTS
+        .iter()
+        .enumerate()
+        .find_map(|(slot, (_, attribute))| {
+            let id = number(font_ref.attribute(attribute))?;
+            fonts.get(&(slot, id)).copied()
+        })
+        .unwrap_or_default()
+}
+
+fn char_shape(
+    item: Element<'_>,
+    faces: &HashMap<u32, usize>,
+    symbol_fonts: &HashMap<(usize, u32), SymbolFont>,
+) -> CharShape {
     let mut shape = CharShape::default();
     for child in expanded(item) {
         match child.name() {
@@ -219,6 +271,7 @@ fn char_shape(item: Element<'_>, faces: &HashMap<u32, usize>) -> CharShape {
             }
             "fontRef" => {
                 shape.face = index_of(faces, child.attribute("hangul"));
+                shape.symbol_font = symbol_font(child, symbol_fonts);
             }
             _ => {}
         }
