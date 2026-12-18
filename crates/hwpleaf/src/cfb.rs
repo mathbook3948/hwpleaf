@@ -92,16 +92,19 @@ impl<'b> Compound<'b> {
     }
 
     pub(crate) fn size(&self, index: usize) -> Option<u64> {
-        let entry = self.directory.as_chunks::<ENTRY>().0.get(index)?;
-        (entry.get(0x42) == Some(&STREAM)).then_some(Entry::of(entry)?.size)
+        Some(self.stream(index)?.size)
     }
 
-    pub(crate) fn read(&self, index: usize, max_bytes: usize) -> Option<Vec<u8>> {
+    fn stream(&self, index: usize) -> Option<Entry> {
         let entry = self.directory.as_chunks::<ENTRY>().0.get(index)?;
         if entry.get(0x42) != Some(&STREAM) {
             return None;
         }
-        let found = Entry::of(entry)?;
+        Entry::of(entry)
+    }
+
+    pub(crate) fn read(&self, index: usize, max_bytes: usize) -> Option<Vec<u8>> {
+        let found = self.stream(index)?;
         let size = usize::try_from(found.size).ok()?;
         if size > max_bytes {
             return None;
