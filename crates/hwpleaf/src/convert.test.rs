@@ -16,6 +16,7 @@ use crate::fixture::equation;
 use crate::fixture::field;
 use crate::fixture::form;
 use crate::fixture::group;
+use crate::fixture::in_line_table;
 use crate::fixture::markdown;
 use crate::fixture::note;
 use crate::fixture::numbering;
@@ -338,6 +339,67 @@ fn a_caption_goes_before_or_after_the_table_by_its_side() {
         text,
         "| a | b |\n| --- | --- |\n\nbelow\n\nabove\n\n| a | b |\n| --- | --- |\n"
     );
+}
+
+#[test]
+fn a_box_set_in_a_line_of_text_is_written_in_that_line() {
+    let boxed = |text: &str| in_line_table(1, &[cell(0, 0, text)]);
+    let para = Para::new()
+        .text("see ")
+        .control(11, b"tbl ", boxed("one"))
+        .control(11, b"tbl ", boxed("two"))
+        .text("and")
+        .control(11, b"tbl ", boxed("three"))
+        .text(" end");
+    assert_eq!(plain(&[para]), "see one two and three end\n");
+}
+
+#[test]
+fn a_box_takes_a_space_only_between_latin_letters_or_digits() {
+    let boxed = |text: &str| in_line_table(1, &[cell(0, 0, text)]);
+    let para = Para::new()
+        .text("\u{C81C}")
+        .control(11, b"tbl ", boxed("3"))
+        .text("\u{C870}(")
+        .control(11, b"tbl ", boxed("12"))
+        .control(11, b"tbl ", boxed("18"))
+        .text(")");
+    assert_eq!(plain(&[para]), "\u{C81C}3\u{C870}(12 18)\n");
+}
+
+#[test]
+fn a_box_in_a_link_stays_a_block() {
+    let para = Para::new()
+        .text("see ")
+        .control(
+            3,
+            b"%hlk",
+            field(1, b"%hlk", "http\\://example.com/;1;0;0;"),
+        )
+        .text("a ")
+        .control(11, b"tbl ", in_line_table(1, &[cell(0, 0, "box")]))
+        .text(" b")
+        .field_end()
+        .text(" end");
+    assert_eq!(
+        plain(&[para]),
+        "see [a  b](http://example.com/) end\n\nbox\n"
+    );
+}
+
+#[test]
+fn a_box_at_the_edge_of_its_line_or_out_of_line_stays_a_block() {
+    let one = vec![cell(0, 0, "box")];
+    let text = plain(&[
+        Para::new()
+            .control(11, b"tbl ", in_line_table(1, &one))
+            .text(" after"),
+        Para::new()
+            .text("before ")
+            .control(11, b"tbl ", table(1, 1, 1, &one, &[]))
+            .text(" after"),
+    ]);
+    assert_eq!(text, "after\n\nbox\n\nbefore  after\n\nbox\n");
 }
 
 #[test]

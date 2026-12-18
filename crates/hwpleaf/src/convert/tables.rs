@@ -1,13 +1,22 @@
 use crate::convert::Converter;
 use crate::model;
 use crate::model::Block;
+use crate::model::Inline;
+use crate::model::Role;
 use crate::source::CaptionSide;
 use crate::source::Table;
 
 impl Converter<'_> {
     /// Appends a table, with its caption before or after it, to `after`. A table of one cell is
-    /// a frame around its content, as a text box is, so its content is appended as blocks.
-    pub(super) fn table(&mut self, table: &Table, after: &mut Vec<Block>) {
+    /// a frame around its content, as a text box is, so its content is appended as blocks, or,
+    /// when the table sits in its line `in_text`, with text on both sides of it, and frames one
+    /// paragraph of body text without a caption, returned as inlines for that line.
+    pub(super) fn table(
+        &mut self,
+        table: &Table,
+        in_text: bool,
+        after: &mut Vec<Block>,
+    ) -> Vec<Inline> {
         let mut caption = Vec::new();
         self.paragraphs(&table.caption.paragraphs, false, &mut caption);
         let before_table = matches!(table.caption.side, CaptionSide::Top | CaptionSide::Left);
@@ -15,11 +24,22 @@ impl Converter<'_> {
             after.append(&mut caption);
         }
         if let [cell] = table.cells.as_slice() {
-            self.paragraphs(&cell.paragraphs, false, after);
+            let mut content = Vec::new();
+            self.paragraphs(&cell.paragraphs, false, &mut content);
+            if table.in_line
+                && in_text
+                && caption.is_empty()
+                && let [Block::Paragraph(paragraph)] = content.as_mut_slice()
+                && paragraph.role == Role::Body
+            {
+                return std::mem::take(&mut paragraph.inlines);
+            }
+            after.append(&mut content);
         } else if let Some(converted) = self.grid(table) {
             self.block(after, Block::Table(converted));
         }
         after.append(&mut caption);
+        Vec::new()
     }
 
     fn grid(&mut self, table: &Table) -> Option<model::Table> {

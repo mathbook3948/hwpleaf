@@ -401,6 +401,15 @@ fn a_table_has_cells_by_address_and_spans() {
 }
 
 #[test]
+fn a_box_set_as_a_character_in_a_line_of_text_is_written_in_that_line() {
+    let boxed = table(&[vec![cell(0, 0, 1, 1, "box")]]);
+    let in_line = boxed.replace("<hp:tr>", "<hp:pos treatAsChar=\"1\"/><hp:tr>");
+    let body =
+        p(&run(0, &(t("a ") + &in_line + &t(" b")))) + &p(&run(0, &(t("c ") + &boxed + &t(" d"))));
+    assert_eq!(markdown(&body), "a box b\n\nc  d\n\nbox\n");
+}
+
+#[test]
 fn a_caption_goes_by_its_side() {
     let caption = |side: &str| {
         format!(

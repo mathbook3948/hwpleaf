@@ -347,6 +347,9 @@ impl Reader<'_> {
             rows: element.number("rowCnt").unwrap_or(0),
             cols: element.number("colCnt").unwrap_or(0),
             caption: self.caption(element, depth),
+            in_line: element
+                .child(Ns::Paragraph, "pos")
+                .is_some_and(|pos| pos.attribute("treatAsChar") == Some("1")),
             ..Table::default()
         };
         for row in element.elements().filter(|e| e.is(Ns::Paragraph, "tr")) {

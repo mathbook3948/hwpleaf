@@ -334,8 +334,17 @@ impl Converter<'_> {
             target: None,
             inlines: Vec::new(),
         }];
-        for inline in content {
+        let mut box_end = None;
+        let first_text = content.iter().position(is_text);
+        let last_text = content.iter().rposition(is_text);
+        for (at, inline) in content.iter().enumerate() {
             let in_link = links > 0;
+            if let source::Inline::Text { text, .. } = inline
+                && joins(box_end.take(), text.chars().next())
+            {
+                self.put(&mut frames, space());
+            }
+            box_end = None;
             match inline {
                 source::Inline::Text { text, char_shape } => {
                     let style = self.style_of(*char_shape, in_link);
@@ -379,9 +388,22 @@ impl Converter<'_> {
                         }
                     }
                     Control::FieldEnd => self.close(&mut frames, &mut links),
-                    other => {
-                        let produced = self.control(other, around);
+                    Control::Table(table) => {
+                        let in_text = !in_link
+                            && first_text.is_some_and(|first| first < at)
+                            && last_text.is_some_and(|last| at < last);
+                        let produced = self.table(table, in_text, &mut around.after);
+                        let before = frames.last().and_then(|frame| last_char(&frame.inlines));
+                        if joins(before, first_char(&produced)) {
+                            self.put(&mut frames, space());
+                        }
+                        box_end = last_char(&produced);
                         for inline in produced {
+                            self.put(&mut frames, inline);
+                        }
+                    }
+                    other => {
+                        for inline in self.control(other, around) {
                             self.put(&mut frames, inline);
                         }
                     }
@@ -431,7 +453,7 @@ impl Converter<'_> {
     fn control(&mut self, control: &Control, around: &mut Around) -> Vec<Inline> {
         match control {
             Control::Table(table) => {
-                self.table(table, &mut around.after);
+                self.table(table, false, &mut around.after);
                 Vec::new()
             }
             Control::Shape(shape) => self.shape(shape, around),
@@ -552,6 +574,36 @@ fn lone_equation_is_display(inlines: &mut [Inline]) {
 
 fn readable(text: &str) -> String {
     symbols::readable(text, SymbolFont::default()).into_owned()
+}
+
+fn space() -> Inline {
+    Inline::Text {
+        text: " ".to_string(),
+        style: TextStyle::default(),
+    }
+}
+
+fn first_char(inlines: &[Inline]) -> Option<char> {
+    match inlines.first() {
+        Some(Inline::Text { text, .. }) => text.chars().next(),
+        _ => None,
+    }
+}
+
+fn last_char(inlines: &[Inline]) -> Option<char> {
+    match inlines.last() {
+        Some(Inline::Text { text, .. }) => text.chars().next_back(),
+        _ => None,
+    }
+}
+
+fn joins(before: Option<char>, after: Option<char>) -> bool {
+    before.is_some_and(|c| c.is_ascii_alphanumeric())
+        && after.is_some_and(|c| c.is_ascii_alphanumeric())
+}
+
+fn is_text(inline: &source::Inline) -> bool {
+    matches!(inline, source::Inline::Text { text, .. } if !text.trim().is_empty())
 }
 
 fn plain(text: &str) -> Vec<Inline> {
