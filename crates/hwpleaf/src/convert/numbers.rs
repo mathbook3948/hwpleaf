@@ -1,17 +1,14 @@
+use super::circled::CHOSUNG;
+use super::circled::CIRCLED_DIGIT_BASE;
+use super::circled::CIRCLED_IDEOGRAPH_BASE;
+use super::circled::CIRCLED_JAMO_BASE;
+use super::circled::CIRCLED_LOWER_BASE;
+use super::circled::CIRCLED_SYLLABLE_BASE;
+use super::circled::CIRCLED_UPPER_BASE;
+use super::circled::GANADA;
 use crate::source::NumberFormat;
 
 const MAX_LABEL_CHARS: usize = 64;
-pub(super) const GANADA: [char; 14] = [
-    '가', '나', '다', '라', '마', '바', '사', '아', '자', '차', '카', '타', '파', '하',
-];
-pub(super) const CHOSUNG: [char; 14] = [
-    'ㄱ', 'ㄴ', 'ㄷ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅅ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ',
-];
-pub(super) const CIRCLED_DIGIT_BASE: u32 = 0x2460;
-pub(super) const CIRCLED_UPPER_BASE: u32 = 0x24B6;
-pub(super) const CIRCLED_LOWER_BASE: u32 = 0x24D0;
-pub(super) const CIRCLED_JAMO_BASE: u32 = 0x3260;
-pub(super) const CIRCLED_SYLLABLE_BASE: u32 = 0x326E;
 const HANGUL_DIGITS: &str = "영일이삼사오육칠팔구";
 const IDEOGRAPH_DIGITS: &str = "零一二三四五六七八九";
 const MAX_LETTER_REPEAT: u32 = 26;
@@ -34,7 +31,7 @@ pub(super) fn format_number(format: NumberFormat, number: u32) -> String {
         NumberFormat::CircledHangulJamo => circled(CIRCLED_JAMO_BASE, number, 14),
         NumberFormat::HangulNumeral => numeral(HANGUL_DIGITS, "십", number),
         NumberFormat::Ideograph => numeral(IDEOGRAPH_DIGITS, "十", number),
-        NumberFormat::CircledIdeograph => circled(0x3280, number, 10),
+        NumberFormat::CircledIdeograph => circled(CIRCLED_IDEOGRAPH_BASE, number, 10),
     };
     text.unwrap_or_else(|| number.to_string())
 }
