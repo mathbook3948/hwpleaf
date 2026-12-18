@@ -403,6 +403,17 @@ fn a_box_at_the_edge_of_its_line_or_out_of_line_stays_a_block() {
 }
 
 #[test]
+fn a_table_of_empty_rows_around_one_cell_is_written_as_that_cell() {
+    let padded = vec![cell(0, 0, ""), cell(1, 0, "title"), cell(2, 0, " ")];
+    let form = vec![cell(0, 0, "name"), cell(1, 0, "")];
+    let text = plain(&[
+        Para::new().control(11, b"tbl ", table(1, 3, 1, &padded, &[])),
+        Para::new().control(11, b"tbl ", table(1, 2, 1, &form, &[])),
+    ]);
+    assert_eq!(text, "title\n\n| name |\n| --- |\n|  |\n");
+}
+
+#[test]
 fn a_table_of_one_cell_is_written_as_its_content() {
     let nested = vec![cell(0, 0, "p"), cell(0, 1, "q")];
     let inner = Para::new().control(11, b"tbl ", table(1, 1, 2, &nested, &[]));
