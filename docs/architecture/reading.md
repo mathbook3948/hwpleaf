@@ -29,6 +29,11 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - An older chart's sheet becomes the chart's table as it stands, its first row naming the series and its first column the categories, whichever way the plot runs.
 - An older chart's title, axis titles, and plot settings are not read, since the stream keeps a placeholder title even where none is shown and the flag that hides it is not known.
 - An older chart whose text has no UTF-16 copy after its CP949 bytes, as some older saves write, or whose cells hold anything other than text, numbers, and empty cells, is not written, so a misread never prints wrong data.
+- An OLE object that embeds an Excel or Hancell workbook is the chart on its active sheet, read from the BIFF8 `Workbook` stream, and a workbook whose active sheet is a worksheet is not written.
+- A workbook chart's series take their name, values, and categories from the worksheet cells their references name, as the workbook keeps no copy of the plotted values, and a series name falls back to the cached text beside its reference.
+- A workbook chart that refers to another workbook, to a range of several sheets, or to more than 100,000 cells is not written.
+- A workbook chart's title and axis titles are its text objects linked to the chart and its axes, and its data labels are left out.
+- A workbook cell number follows the same rules as a DrawingML chart value, with the cell's number format standing in for the format code.
 - Any other OLE object is not written.
 - An OLE storage stream is stored as it is when it starts with a compound file, after a four-byte length or not, and is compressed otherwise, since each storage item sets its own compression.
 - An HWPX picture refers to its binary item by the item id in the manifest, and an item that the manifest marks as not embedded is a link.

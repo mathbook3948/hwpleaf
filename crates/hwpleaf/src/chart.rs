@@ -8,10 +8,16 @@ use crate::xml::Element;
 use crate::xml::Ns;
 use crate::xml::Tree;
 
+mod biff;
 mod legacy;
+
+type StreamReader = fn(&[u8], &mut Budget) -> Option<Chart>;
 
 const CHART_STREAM: &str = "OOXMLChartContents";
 const LEGACY_STREAM: &str = "Contents";
+const WORKBOOK_STREAM: &str = "Workbook";
+const OLDER_STREAMS: [(&str, StreamReader); 2] =
+    [(LEGACY_STREAM, legacy::read), (WORKBOOK_STREAM, biff::read)];
 const STORAGE_PREFIX: usize = 4;
 const KEEP_BLANK: [&str; 2] = ["t", "v"];
 const REFERENCES: [&str; 5] = ["strRef", "numRef", "multiLvlStrRef", "strLit", "numLit"];
@@ -20,7 +26,8 @@ const SIGNIFICANT_DIGITS: usize = 15;
 
 /// The chart that an OLE storage keeps as DrawingML in its `OOXMLChartContents` stream, as
 /// Hancom Office 2018 and later save one, or else the data sheet of the older chart in its
-/// `Contents` stream, or `None` when it keeps neither or the chart cannot be read. The storage
+/// `Contents` stream, or else the chart that an embedded workbook shows, or `None` when it
+/// keeps none of them or the chart cannot be read. The storage
 /// may start with a four-byte length before the compound file.
 pub(crate) fn from_storage(
     bytes: &[u8],
@@ -34,19 +41,26 @@ pub(crate) fn from_storage(
         bytes.get(STORAGE_PREFIX..)?
     };
     let compound = Compound::open(data)?;
-    let Some(index) = compound.find(&[CHART_STREAM]) else {
-        let index = compound.find(&[LEGACY_STREAM])?;
+    if let Some(index) = compound.find(&[CHART_STREAM]) {
+        let xml = compound.read(index, max_bytes)?;
+        if !budget.bytes(xml.len()) {
+            return None;
+        }
+        return read(&xml, max_depth, budget);
+    }
+    for (stream, reader) in OLDER_STREAMS {
+        let Some(index) = compound.find(&[stream]) else {
+            continue;
+        };
         let contents = compound.read(index, max_bytes)?;
         if !budget.bytes(contents.len()) {
             return None;
         }
-        return legacy::read(&contents, budget);
-    };
-    let xml = compound.read(index, max_bytes)?;
-    if !budget.bytes(xml.len()) {
-        return None;
+        if let Some(chart) = reader(&contents, budget) {
+            return Some(chart);
+        }
     }
-    read(&xml, max_depth, budget)
+    None
 }
 
 /// The chart that a DrawingML `chartSpace` part describes, or `None` when the part is not one
@@ -232,9 +246,13 @@ fn number(value: &str, format: &str) -> String {
     else {
         return value.to_string();
     };
+    formatted(parsed, format)
+}
+
+fn formatted(value: f64, format: &str) -> String {
     match percent_places(format) {
-        Some(places) => format!("{:.places$}%", significant(parsed * 100.0)),
-        None => significant(parsed).to_string(),
+        Some(places) => format!("{:.places$}%", significant(value * 100.0)),
+        None => significant(value).to_string(),
     }
 }
 
