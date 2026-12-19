@@ -71,10 +71,14 @@ fn a_table_that_claims_65535_rows_and_columns_costs_only_its_cells() {
 
 #[test]
 fn cells_far_apart_in_the_grid_do_not_make_empty_rows() {
-    let cells = vec![cell_at(0, 0, 1, 1), cell_at(60000, 0, 1, 1)];
+    let cells = vec![
+        cell_at(0, 0, 1, 1),
+        cell_at(0, 1, 1, 1),
+        cell_at(60000, 0, 1, 1),
+    ];
     let file = file_of(one_table(65535, 65535, &cells));
     let text = crate::to_markdown(&file).unwrap();
-    assert_eq!(text, "| x |\n| --- |\n| x |\n");
+    assert_eq!(text, "| x | x |\n| --- | --- |\n| x |\n");
 }
 
 #[test]

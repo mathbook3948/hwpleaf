@@ -434,7 +434,7 @@ fn a_table_of_empty_cells_around_one_cell_is_written_as_that_cell() {
 }
 
 #[test]
-fn a_table_that_frames_a_table_one_filled_cell_per_row_stacks_them_as_blocks() {
+fn a_frame_of_one_filled_cell_per_row_stacks_its_cells_as_blocks() {
     let nested = || {
         Para::new().control(
             11,
@@ -477,7 +477,7 @@ fn a_table_that_frames_a_table_one_filled_cell_per_row_stacks_them_as_blocks() {
     let grid = "| p | q |\n| --- | --- |\n| r | s |\n";
     assert!(
         text.starts_with(&format!(
-            "title\n\nlead\n\n{grid}\ntail\n\nbox\n\n{grid}\n| one |\n| --- |\n| two |\n\n| label |"
+            "title\n\nlead\n\n{grid}\ntail\n\nbox\n\n{grid}\none\n\ntwo\n\n| label |"
         )),
         "{text}"
     );

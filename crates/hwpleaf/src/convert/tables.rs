@@ -15,9 +15,9 @@ use crate::source::Table;
 impl Converter<'_> {
     /// Appends a table, with its caption before or after it, to `after`. A table that frames one
     /// cell, its only cell or the one cell that is not empty, is a frame around that cell's
-    /// content, as a text box is, so its content is appended as blocks. A table that holds a
-    /// table in a cell and fills no two cells that share a row is a frame that stacks its filled
-    /// cells, so their content is appended as blocks in row order. A table of one row whose
+    /// content, as a text box is, so its content is appended as blocks. A table of one column,
+    /// or one that holds a table in a cell, that fills no two cells that share a row is a frame
+    /// that stacks its filled cells, so their content is appended as blocks in row order. A table of one row whose
     /// filled cells each hold one paragraph of body text is a line of boxes side by side and is
     /// appended as one paragraph of those texts. When the table sits in its line `in_text`, with
     /// text on both sides of it, and its content is one paragraph of body text without a caption,
@@ -143,7 +143,8 @@ fn framed(table: &Table) -> Option<&Cell> {
 fn stacked(table: &Table) -> Option<Vec<&Cell>> {
     crate::work::add(table.cells.len());
     let mut cells: Vec<&Cell> = table.cells.iter().filter(|cell| !is_empty(cell)).collect();
-    if !cells.iter().any(|cell| holds_table(cell)) {
+    let one_column = table.cells.iter().all(|cell| cell.col == 0);
+    if !one_column && !cells.iter().any(|cell| holds_table(cell)) {
         return None;
     }
     cells.sort_by_key(|cell| (cell.row, cell.col));
