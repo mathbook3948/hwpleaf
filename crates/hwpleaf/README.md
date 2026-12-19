@@ -78,7 +78,7 @@ hwpleaf needs Rust 1.100 or newer. The file may be HWP 5.0 or HWPX, and hwpleaf 
 - **Pages:** a `<!-- page 2 -->` marker where each page begins, with that page's header and footer.
 - **Equations** as LaTeX, and **distribution documents** (배포용 문서) like any other HWP 5.0 file.
 
-Colors, fonts, sizes, and layout are left out on purpose, and so are master pages, hidden comments, memos, chart text, and text art. Text that HWPX change tracking marks as deleted is left out, while HWP change tracking is not read, so text deleted with tracking on in an HWP file stays in the Markdown. The image files are not extracted: the Markdown gives each picture's path inside the file, such as `BinData/image1.jpg`. HWP 3.x files, documents protected by a password or DRM, and encrypted HWPX packages fail with an error.
+Colors, fonts, sizes, and layout are left out on purpose, and so are master pages, hidden comments, memos, and text art. Text that HWPX change tracking marks as deleted is left out, while HWP change tracking is not read, so text deleted with tracking on in an HWP file stays in the Markdown. The image files are not extracted: the Markdown gives each picture's path inside the file, such as `BinData/image1.jpg`. HWP 3.x files, documents protected by a password or DRM, and encrypted HWPX packages fail with an error.
 
 ## Untrusted files
 

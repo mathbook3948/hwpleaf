@@ -243,3 +243,28 @@ fn a_damaged_chart_part_is_skipped_and_the_switch_falls_back_to_its_default() {
     bytes[at] = b'N';
     assert_eq!(crate::to_markdown(&bytes).unwrap(), "fallback\n");
 }
+
+#[test]
+fn a_damaged_ole_storage_is_skipped() {
+    use crate::fixture::SheetCell::Empty;
+    use crate::fixture::SheetCell::Number;
+    use crate::fixture::SheetCell::Text;
+    let sheet = crate::fixture::vt_chart(&[&[Empty, Text("MARK")], &[Text("x"), Number(2.0)]]);
+    let storage = crate::fixture::compound_streams(&[("Contents", &sheet)]);
+    let items = "<opf:item id=\"ole1\" href=\"BinData/ole1.ole\" isEmbeded=\"1\"/>";
+    let body = p(&run(0, "<hp:t>a</hp:t><hp:ole binaryItemIDRef=\"ole1\"/>"));
+    let mut bytes = crate::hwpx::fixture::package_with(
+        &header(),
+        &[section(&body)],
+        items,
+        &[("BinData/ole1.ole", &storage)],
+        false,
+    );
+    let mark: Vec<u8> = "MARK".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let at = bytes
+        .windows(mark.len())
+        .position(|window| window == mark)
+        .unwrap();
+    bytes[at] = b'N';
+    assert_eq!(crate::to_markdown(&bytes).unwrap(), "a\n");
+}

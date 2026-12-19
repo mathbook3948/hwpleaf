@@ -20,6 +20,7 @@ use crate::zip::Archive;
 
 const BIN_DATA: &str = "bindata/";
 const CHART_FOLDER: &str = "chart/";
+const STORAGE_EXTENSION: &str = ".ole";
 const KEEP_BLANK: [&str; 4] = ["t", "script", "stringParam", "text"];
 
 /// Reads an HWPX package into the source model, charging what it builds to `budget`.
@@ -47,7 +48,13 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
             }
             bins.entry(item.id.clone())
                 .or_insert(document.bin_items.len());
-            document.bin_items.push(if item.embedded {
+            let storage = item.href.to_ascii_lowercase().ends_with(STORAGE_EXTENSION);
+            document.bin_items.push(if storage {
+                BinItem::Storage {
+                    path: item.href.clone(),
+                    chart: None,
+                }
+            } else if item.embedded {
                 BinItem::Embedded {
                     path: item.href.clone(),
                 }
@@ -60,6 +67,7 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
     }
     budget.check()?;
     let charts = read_charts(&mut archive, &mut document, limits, budget)?;
+    read_storage_charts(&mut archive, &mut document, limits, budget)?;
     for name in &package.sections {
         let Some(data) = archive.read(name)? else {
             continue;
@@ -110,6 +118,34 @@ fn read_charts(
     }
     budget.check()?;
     Ok(charts)
+}
+
+fn read_storage_charts(
+    archive: &mut Archive<'_>,
+    document: &mut Document,
+    limits: &Limits,
+    budget: &mut Budget,
+) -> Result<(), Error> {
+    let max_bytes = usize::try_from(limits.max_stream_bytes).unwrap_or(usize::MAX);
+    for item in &mut document.bin_items {
+        let BinItem::Storage { path, chart } = item else {
+            continue;
+        };
+        let data = match archive.read(path) {
+            Ok(Some(data)) => data,
+            Ok(None) => continue,
+            Err(error) if error.kind() == ErrorKind::LimitExceeded => return Err(error),
+            Err(_) => continue,
+        };
+        let read = chart::from_storage(&data, max_bytes, limits.max_depth, budget);
+        drop(data);
+        budget.check()?;
+        if let Some(read) = read {
+            *chart = Some(document.charts.len());
+            document.charts.push(read);
+        }
+    }
+    Ok(())
 }
 
 fn is_chart_part(name: &str) -> bool {

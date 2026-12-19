@@ -508,6 +508,12 @@ impl Reader<'_> {
                     .and_then(|id| self.bins.get(id).copied());
                 shape.kind = ShapeKind::Picture { bin_item: item };
             }
+            "ole" => {
+                let bin_item = element
+                    .attribute("binaryItemIDRef")
+                    .and_then(|id| self.bins.get(id).copied());
+                shape.kind = ShapeKind::Ole { bin_item };
+            }
             "chart" => {
                 let chart = element
                     .attribute("chartIDRef")

@@ -906,3 +906,62 @@ pub(crate) fn view_stream(seed: u32, key: &[u8; 16], body: &[u8]) -> Vec<u8> {
     stream.extend(aes_encrypt_ecb(key, &padded));
     stream
 }
+
+pub(crate) enum SheetCell {
+    Empty,
+    Text(&'static str),
+    Number(f64),
+}
+
+pub(crate) fn vt_chart(rows: &[&[SheetCell]]) -> Vec<u8> {
+    let mut classes: Vec<&str> = Vec::new();
+    let mut out = vec![0u8; 40];
+    let mut class = |out: &mut Vec<u8>, name: &'static str| {
+        if let Some(index) = classes.iter().position(|known| *known == name) {
+            out.extend(u32::try_from(index).unwrap().to_le_bytes());
+            return;
+        }
+        out.extend(u32::try_from(classes.len()).unwrap().to_le_bytes());
+        out.extend(u16::try_from(name.len() + 1).unwrap().to_le_bytes());
+        out.extend(name.as_bytes());
+        out.extend([0, 1, 0]);
+        classes.push(name);
+    };
+    class(&mut out, "VtChart");
+    out.extend(1u32.to_le_bytes());
+    class(&mut out, "VtDataGrid");
+    class(&mut out, "VtMatrix");
+    class(&mut out, "VtCollection");
+    out.extend(0u16.to_le_bytes());
+    class(&mut out, "VtObject");
+    out.extend(u16::try_from(rows.len()).unwrap().to_le_bytes());
+    out.extend(u16::try_from(rows[0].len()).unwrap().to_le_bytes());
+    for (sequence, cell) in rows.iter().flat_map(|row| row.iter()).enumerate() {
+        let sequence = u32::try_from(sequence + 1).unwrap();
+        match cell {
+            SheetCell::Empty => {
+                out.extend(u32::MAX.to_le_bytes());
+                continue;
+            }
+            SheetCell::Text(text) => {
+                out.extend(sequence.to_le_bytes());
+                class(&mut out, "VtString");
+                let mut field = vec![b'?'; text.chars().count()];
+                field.extend([0, 0]);
+                field.extend(text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+                out.extend(u16::try_from(field.len()).unwrap().to_le_bytes());
+                out.extend(field);
+                out.push(0x6B);
+            }
+            SheetCell::Number(value) => {
+                out.extend(sequence.to_le_bytes());
+                class(&mut out, "VtDouble");
+                out.extend(value.to_le_bytes());
+                out.extend(u16::MAX.to_le_bytes());
+            }
+        }
+        class(&mut out, "VtValue");
+        class(&mut out, "VtObject");
+    }
+    out
+}

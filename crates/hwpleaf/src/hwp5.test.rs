@@ -1,6 +1,9 @@
 use super::*;
 use crate::fixture::Para;
 use crate::fixture::Shapes;
+use crate::fixture::SheetCell::Empty;
+use crate::fixture::SheetCell::Number;
+use crate::fixture::SheetCell::Text;
 use crate::fixture::compound_streams;
 use crate::fixture::compress;
 use crate::fixture::doc_info;
@@ -10,6 +13,7 @@ use crate::fixture::hwp_with_streams;
 use crate::fixture::ole;
 use crate::fixture::paragraphs;
 use crate::fixture::storage_data;
+use crate::fixture::vt_chart;
 
 fn body(text: &str) -> Vec<u8> {
     paragraphs(0, &[Para::new().text(text)])
@@ -302,6 +306,34 @@ fn an_ole_object_that_keeps_a_chart_is_its_table_whether_its_storage_is_compress
         );
         assert_eq!(crate::to_markdown(&packed).unwrap(), expected);
     }
+}
+
+#[test]
+fn an_older_chart_is_the_table_of_its_data_sheet() {
+    let sheet = vt_chart(&[
+        &[Empty, Text("Fund"), Text("Spend")],
+        &[Text("2010"), Number(328.0), Number(11.0)],
+        &[Text("2020"), Number(812.0), Empty],
+    ]);
+    let storage = compound_streams(&[("Contents", &sheet)]);
+    let mut prefixed = u32::try_from(storage.len()).unwrap().to_le_bytes().to_vec();
+    prefixed.extend(&storage);
+    let mut shapes = Shapes::plain();
+    shapes.bin_data = vec![storage_data(1)];
+    let section = paragraphs(
+        0,
+        &[Para::new().text("Figure").control(11, b"gso ", ole(1, 1))],
+    );
+    let file = hwp_with_streams(
+        0,
+        &doc_info(&shapes),
+        &[section],
+        &[("BinData/BIN0001.OLE", &prefixed)],
+    );
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "Figure\n\n|  | Fund | Spend |\n| --- | --- | --- |\n| 2010 | 328 | 11 |\n| 2020 | 812 |\n"
+    );
 }
 
 #[test]

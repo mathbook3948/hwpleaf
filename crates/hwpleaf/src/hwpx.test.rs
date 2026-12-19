@@ -794,6 +794,37 @@ fn a_chart_reads_its_part_once_where_the_switch_falls_back_to_its_ole_copy() {
 }
 
 #[test]
+fn an_ole_object_is_the_chart_its_storage_keeps_and_a_switch_falls_back_to_it() {
+    use crate::fixture::SheetCell::Empty;
+    use crate::fixture::SheetCell::Number;
+    use crate::fixture::SheetCell::Text;
+    let sheet = crate::fixture::vt_chart(&[&[Empty, Text("A")], &[Text("x"), Number(2.0)]]);
+    let storage = crate::fixture::compound_streams(&[("Contents", &sheet)]);
+    let mut prefixed = u32::try_from(storage.len()).unwrap().to_le_bytes().to_vec();
+    prefixed.extend(&storage);
+    let items = "<opf:item id=\"ole1\" href=\"BinData/ole1.ole\" isEmbeded=\"0\"/><opf:item id=\"ole2\" href=\"BinData/ole2.OLE\" isEmbeded=\"1\"/>";
+    let alone = "<hp:ole binaryItemIDRef=\"ole1\"/>";
+    let switch = "<hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/ooxmlchart\"><hp:chart chartIDRef=\"Chart/chart9.xml\"/></hp:case><hp:default><hp:ole binaryItemIDRef=\"ole1\"/></hp:default></hp:switch>";
+    let other = "<hp:ole binaryItemIDRef=\"ole2\"/>";
+    let table = "|  | A |\n| --- | --- |\n| x | 2 |\n";
+    for body in [alone, switch] {
+        let bytes = package(
+            &header(),
+            &[section(&p(&run(0, &(t("Sales") + body + other))))],
+            items,
+            &[
+                ("BinData/ole1.ole", &prefixed),
+                ("BinData/ole2.OLE", b"not a storage"),
+            ],
+        );
+        assert_eq!(
+            crate::to_markdown(&bytes).unwrap(),
+            format!("Sales\n\n{table}")
+        );
+    }
+}
+
+#[test]
 fn a_chart_shows_its_title_in_bold_numbers_unnamed_series_and_labels_its_other_axes() {
     let title = |text: &str| {
         format!(
