@@ -54,7 +54,7 @@ fn lookup(table: Table, byte: u8) -> Option<&'static str> {
     table.get(at).map(|(_, shown)| *shown)
 }
 
-const HANCOM: [(char, &str); 51] = [
+const HANCOM: [(char, &str); 55] = [
     ('\u{F0288}', "\u{24EA}"),
     ('\u{F0289}', "\u{2460}"),
     ('\u{F028A}', "\u{2461}"),
@@ -104,6 +104,10 @@ const HANCOM: [(char, &str); 51] = [
     ('\u{F081C}', "\u{2508}"),
     ('\u{F0832}', "\u{2550}"),
     ('\u{F0848}', "\u{2013}"),
+    ('\u{F0850}', "\u{2018}"),
+    ('\u{F0851}', "\u{2019}"),
+    ('\u{F0852}', "\u{201C}"),
+    ('\u{F0853}', "\u{201D}"),
     ('\u{F0854}', "\u{300E}"),
     ('\u{F0855}', "\u{300F}"),
 ];
