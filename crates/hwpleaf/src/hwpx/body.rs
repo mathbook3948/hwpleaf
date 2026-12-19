@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::collections::HashSet;
 
 use crate::budget::Budget;
 use crate::hwpx::head::Refs;
@@ -64,7 +63,7 @@ pub(crate) fn read_section(
     };
     let mut paragraphs = Vec::new();
     if let Some(root) = tree.root() {
-        reader.deletions.paired = paired_deletions(root, reader.budget);
+        reader.deletions.marks = reader.deletion_marks(root);
         for child in reader.expand(root) {
             if !reader.budget.alive() {
                 break;
@@ -94,29 +93,32 @@ struct Reader<'a> {
 
 #[derive(Default)]
 struct Deletions {
-    paired: HashSet<String>,
-    open: HashMap<String, usize>,
+    marks: HashMap<String, Marks>,
     depth: usize,
 }
 
+#[derive(Default)]
+struct Marks {
+    closed_later: usize,
+    open: usize,
+}
+
 impl Deletions {
-    fn begin(&mut self, id: &str, budget: &mut Budget) {
-        if !self.paired.contains(id) {
-            return;
+    fn begin(&mut self, id: &str) {
+        if let Some(marks) = self
+            .marks
+            .get_mut(id)
+            .filter(|marks| marks.closed_later > 0)
+        {
+            marks.closed_later -= 1;
+            marks.open += 1;
+            self.depth += 1;
         }
-        if let Some(count) = self.open.get_mut(id) {
-            *count += 1;
-        } else if budget.node::<(String, usize)>(id.len()) {
-            self.open.insert(id.to_string(), 1);
-        } else {
-            return;
-        }
-        self.depth += 1;
     }
 
     fn end(&mut self, id: &str) {
-        if let Some(count) = self.open.get_mut(id).filter(|count| **count > 0) {
-            *count -= 1;
+        if let Some(marks) = self.marks.get_mut(id).filter(|marks| marks.open > 0) {
+            marks.open -= 1;
             self.depth -= 1;
         }
     }
@@ -124,29 +126,6 @@ impl Deletions {
     fn active(&self) -> bool {
         self.depth > 0
     }
-}
-
-fn paired_deletions(root: Element<'_>, budget: &mut Budget) -> HashSet<String> {
-    let mut begins = HashSet::new();
-    let mut ends = HashSet::new();
-    let mut pending = vec![root];
-    while let Some(element) = pending.pop() {
-        for child in element.elements() {
-            crate::work::add(1);
-            if child.is(Ns::Paragraph, "deleteBegin") {
-                begins.insert(child.attribute("Id").unwrap_or_default());
-            } else if child.is(Ns::Paragraph, "deleteEnd") {
-                ends.insert(child.attribute("Id").unwrap_or_default());
-            } else {
-                pending.push(child);
-            }
-        }
-    }
-    begins
-        .intersection(&ends)
-        .filter(|id| budget.node::<String>(id.len()))
-        .map(|id| (*id).to_string())
-        .collect()
 }
 
 #[derive(Default)]
@@ -157,6 +136,41 @@ struct Content {
 }
 
 impl Reader<'_> {
+    fn deletion_marks(&mut self, root: Element<'_>) -> HashMap<String, Marks> {
+        let mut found: HashMap<&str, Marks> = HashMap::new();
+        let mut pending = vec![root];
+        while let Some(element) = pending.pop() {
+            crate::work::add(1);
+            if element.is(Ns::Paragraph, "deleteBegin") {
+                let id = element.attribute("Id").unwrap_or_default();
+                found.entry(id).or_default().open += 1;
+            } else if element.is(Ns::Paragraph, "deleteEnd") {
+                let id = element.attribute("Id").unwrap_or_default();
+                if let Some(marks) = found.get_mut(id).filter(|marks| marks.open > 0) {
+                    marks.open -= 1;
+                    marks.closed_later += 1;
+                }
+            } else {
+                pending.extend(self.expand(element).into_iter().rev());
+            }
+        }
+        found
+            .into_iter()
+            .filter(|(_, marks)| marks.closed_later > 0)
+            .filter(|(id, _)| self.budget.node::<(String, Marks)>(id.len()))
+            .map(|(id, marks)| {
+                let closed_later = marks.closed_later;
+                (
+                    id.to_string(),
+                    Marks {
+                        closed_later,
+                        open: 0,
+                    },
+                )
+            })
+            .collect()
+    }
+
     fn text(&mut self, content: &mut Content, text: &str, shape: usize) {
         if text.is_empty() {
             return;
@@ -272,8 +286,8 @@ impl Reader<'_> {
         for child in element.children() {
             match child {
                 Child::Element(inner) if inner.is(Ns::Paragraph, "deleteBegin") => {
-                    let id = inner.attribute("Id").unwrap_or_default();
-                    self.deletions.begin(id, self.budget);
+                    self.deletions
+                        .begin(inner.attribute("Id").unwrap_or_default());
                 }
                 Child::Element(inner) if inner.is(Ns::Paragraph, "deleteEnd") => {
                     self.deletions

@@ -873,6 +873,20 @@ fn a_deletion_that_never_ends_deletes_nothing() {
 }
 
 #[test]
+fn a_deletion_end_before_its_begin_deletes_nothing() {
+    let first = text("a<hp:deleteEnd Id=\"7\" TcId=\"1\" paraend=\"0\"/>b");
+    let second = text("c<hp:deleteBegin Id=\"7\" TcId=\"1\"/>d");
+    assert_eq!(markdown(&(first + &second)), "ab\n\ncd\n");
+}
+
+#[test]
+fn a_reused_deletion_id_deletes_only_up_to_the_end_that_follows() {
+    let first = text("a<hp:deleteBegin Id=\"7\"/>b<hp:deleteEnd Id=\"7\"/>c");
+    let second = text("d<hp:deleteBegin Id=\"7\"/>e");
+    assert_eq!(markdown(&(first + &second)), "ac\n\nde\n");
+}
+
+#[test]
 fn a_deletion_drops_the_tables_and_whole_paragraphs_it_spans() {
     let inner = table(&[vec![cell(0, 0, 1, 1, "old")]]);
     let start = p(&run(
