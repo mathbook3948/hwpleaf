@@ -3,10 +3,13 @@ use miniz_oxide::inflate::decompress_to_vec_with_limit;
 use miniz_oxide::inflate::decompress_to_vec_zlib_with_limit;
 
 use crate::cfb::Compound;
+use crate::cfb::is_compound;
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::hwp5::distribution;
 use crate::limits::Limits;
+
+const STORAGE_PREFIX: usize = 4;
 
 /// The streams of a compound file, each read within the [`Limits`].
 pub(crate) struct Streams<'b> {
@@ -45,6 +48,25 @@ impl<'b> Streams<'b> {
     /// has none.
     pub(crate) fn read(&mut self, path: &[&str]) -> Result<Option<Vec<u8>>, Error> {
         self.fetch(path, self.compressed)
+    }
+
+    /// The content of an OLE storage item, which the document compresses or not by the item's
+    /// own setting, so the data shows which: a compound file, after a four-byte length or not,
+    /// is stored as it is, and anything else is compressed.
+    pub(crate) fn read_storage(&mut self, path: &[&str]) -> Result<Option<Vec<u8>>, Error> {
+        let Some(raw) = self.fetch(path, false)? else {
+            return Ok(None);
+        };
+        let stored = is_compound(&raw) || raw.get(STORAGE_PREFIX..).is_some_and(is_compound);
+        if stored {
+            return Ok(Some(raw));
+        }
+        let data = self.inflate(&raw)?;
+        self.total = self.total.saturating_add(data.len() as u64);
+        if self.total > self.limits.max_total_bytes {
+            return Err(too_big());
+        }
+        Ok(Some(data))
     }
 
     /// The content of one section of the body, whether the document keeps it in `BodyText` or,

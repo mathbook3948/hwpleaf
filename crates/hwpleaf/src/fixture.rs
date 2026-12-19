@@ -643,6 +643,23 @@ pub(crate) fn picture(
     out
 }
 
+pub(crate) fn ole(level: u16, bin_item: u16) -> Vec<u8> {
+    let mut out = control_header(level, b"gso ", &common(""));
+    out.extend(record(0x4C, level + 1, &id(b"$ole")));
+    let mut data = vec![0u8; 12];
+    data.extend(bin_item.to_le_bytes());
+    data.extend([0u8; 16]);
+    out.extend(record(0x54, level + 2, &data));
+    out
+}
+
+pub(crate) fn storage_data(id: u16) -> Vec<u8> {
+    let mut data = 2u16.to_le_bytes().to_vec();
+    data.extend(id.to_le_bytes());
+    data.extend(counted("OLE"));
+    data
+}
+
 pub(crate) fn text_box(level: u16, paras: &[Para]) -> Vec<u8> {
     let mut out = control_header(level, b"gso ", &common(""));
     out.extend(record(0x4C, level + 1, &id(b"$rec")));
@@ -694,6 +711,15 @@ pub(crate) const FLAG_DISTRIBUTION: u32 = 1 << 2;
 pub(crate) const DISTRIBUTION_KEY: [u8; 16] = *b"fixture key 0123";
 
 pub(crate) fn hwp_with(attributes: u32, info: &[u8], sections: &[Vec<u8>]) -> Vec<u8> {
+    hwp_with_streams(attributes, info, sections, &[])
+}
+
+pub(crate) fn hwp_with_streams(
+    attributes: u32,
+    info: &[u8],
+    sections: &[Vec<u8>],
+    extra: &[(&str, &[u8])],
+) -> Vec<u8> {
     let pack = |data: &[u8]| {
         if attributes & FLAG_COMPRESSED != 0 {
             compress(data)
@@ -727,6 +753,7 @@ pub(crate) fn hwp_with(attributes: u32, info: &[u8], sections: &[Vec<u8>]) -> Ve
     for (name, body) in names.iter().zip(&bodies) {
         streams.push((name, body));
     }
+    streams.extend_from_slice(extra);
     compound_streams(&streams)
 }
 

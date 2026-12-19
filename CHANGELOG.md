@@ -4,6 +4,7 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+- Write a chart as its title and a table of its data, one column per series and one row per category, with percent formats applied, instead of leaving it out: HWPX charts from their chart part and HWP charts from the OLE object that Hancom Office 2018 and later save.
 - Write `it` inside a group of a roman or bold equation, such as `rm N LEFT ( it m RIGHT )`, as italic, instead of leaving it roman.
 - Read an equation keyword glued to the word after it, such as `rmCH_3`, `tantheta`, or `itaq`, as Hancom does, instead of writing `rm` and `it` as letters.
 - Leave out a picture that refers to no image and has no description, as Hancom approval forms hold in their logo slots, instead of writing an empty `![]()`.

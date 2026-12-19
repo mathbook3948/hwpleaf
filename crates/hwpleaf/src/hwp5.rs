@@ -8,9 +8,11 @@ mod stream;
 
 use crate::budget::Budget;
 use crate::cfb::Compound;
+use crate::chart;
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::limits::Limits;
+use crate::source::BinItem;
 use crate::source::Document;
 
 use self::stream::Streams;
@@ -33,6 +35,7 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
     let mut document = doc_info::read(&info, budget);
     drop(info);
     budget.check()?;
+    read_charts(&mut streams, &mut document, limits, budget)?;
     let mut index = 0usize;
     while let Some(data) = streams.read_section(index)? {
         let section = body::read_section(&data, limits.max_depth, budget);
@@ -49,6 +52,37 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
         return Err(Error::new(ErrorKind::Damaged, message));
     }
     Ok(document)
+}
+
+fn read_charts(
+    streams: &mut Streams<'_>,
+    document: &mut Document,
+    limits: &Limits,
+    budget: &mut Budget,
+) -> Result<(), Error> {
+    let max_bytes = usize::try_from(limits.max_stream_bytes).unwrap_or(usize::MAX);
+    for item in &mut document.bin_items {
+        let BinItem::Storage { path, chart } = item else {
+            continue;
+        };
+        let parts: Vec<&str> = path.split('/').collect();
+        let data = match streams.read_storage(&parts) {
+            Ok(data) => data,
+            Err(error) if error.kind() == ErrorKind::LimitExceeded => return Err(error),
+            Err(_) => None,
+        };
+        let Some(data) = data else {
+            continue;
+        };
+        let read = chart::from_storage(&data, max_bytes, limits.max_depth, budget);
+        drop(data);
+        budget.check()?;
+        if let Some(read) = read {
+            *chart = Some(document.charts.len());
+            document.charts.push(read);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

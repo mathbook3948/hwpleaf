@@ -34,6 +34,10 @@ pub(crate) enum Ns {
     Opf,
     /// The OCF container.
     Container,
+    /// DrawingML charts.
+    Chart,
+    /// DrawingML text and shapes inside a chart.
+    Drawing,
     /// Any other namespace.
     Other,
     /// No namespace.
@@ -54,6 +58,10 @@ impl Ns {
         match uri.trim_end_matches('/') {
             "http://www.idpf.org/2007/opf" => Self::Opf,
             "urn:oasis:names:tc:opendocument:xmlns:container" => Self::Container,
+            "http://schemas.openxmlformats.org/drawingml/2006/chart"
+            | "http://purl.oclc.org/ooxml/drawingml/chart" => Self::Chart,
+            "http://schemas.openxmlformats.org/drawingml/2006/main"
+            | "http://purl.oclc.org/ooxml/drawingml/main" => Self::Drawing,
             _ => Self::Other,
         }
     }

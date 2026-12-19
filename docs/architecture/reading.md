@@ -20,7 +20,12 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A ZIP reader and an XML reader of the crate's own bound every entry, byte, node, and nesting depth by the same `Limits` as the HWP 5.0 reader, charging each ZIP entry, XML element, attribute, namespace declaration, and run of text to the record budget and, at its size, to the memory budget.
 - HWPX elements are matched by namespace family and local name, never by prefix, and any year of a Hancom namespace counts as the same family.
 - A part of XML that breaks after its root began keeps the tree up to there, and a document type declaration is refused.
-- A `switch` takes the first case that requires only the 2016 paragraph or unit namespaces, and otherwise its default.
+- A `switch` takes the first case that requires only the 2016 paragraph or unit namespaces, or the OOXML chart namespace when every chart in the case names a chart part that was read, and otherwise its default.
+- A chart part that is missing, damaged, or not a chart is skipped without failing the document, so its switch gives the default, as a reader without chart support would.
+- An HWPX chart is read from the DrawingML chart part its `chartIDRef` names, not from the OLE copy in the switch's default, as Hancom prints the part when the two differ.
+- An HWP 5.0 chart is an OLE object whose storage keeps the same DrawingML chart in its `OOXMLChartContents` stream, which Hancom Office 2018 and later write.
+- A chart that only Hancom's own older `Contents` stream holds, and any other OLE object, is not written.
+- An OLE storage stream is stored as it is when it starts with a compound file, after a four-byte length or not, and is compressed otherwise, since each storage item sets its own compression.
 - An HWPX picture refers to its binary item by the item id in the manifest, and an item that the manifest marks as not embedded is a link.
 - A binary item carries the path of its data in the file, so the target of a picture is chosen by each format reader and not by the conversion.
 - A strikethrough with the three-dimensional line shape is no strikethrough in either format, and a character shape that marks both superscript and subscript is a superscript.
@@ -78,6 +83,9 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A picture that refers to no image item, embedded or linked, and has no alt text draws an empty frame, so it is not written, while one with alt text keeps it as an image with an empty target.
 - A description that starts with Hancom's fixed picture sentence, in Korean or English, and holds only `label: value` lines after it is the automatic description and gives no alt text.
 - The text of a text box or drawing object becomes blocks after the paragraph that holds it.
+- A chart becomes blocks after the paragraph that holds it: its title in bold, a table with one column per series, named by its cached name or `Series N`, and one row per category index in ascending order, then the titles of its other shown axes as labelled lines, as docxleaf writes a chart.
+- A chart's cached numbers are written at 15 significant digits, the precision of the spreadsheet behind the chart, so binary noise such as `0.24539999999999998` reads `0.2454`.
+- A chart value whose format code is a percent with only zeros, such as `0%` or `0.0%`, is written as that percent, since Hancom shows it so, and any other format code leaves the number as it is.
 - A bookmark is written as an anchor only when a link targets it, and only its first start in the body counts.
 - A paragraph whose style is named like Hancom's table of contents styles is a table of contents entry, a bullet item nested by the one number from 1 to 9 that follows the prefix and optional spaces, such as `차례 1`, `차례1`, `차례 개요 2`, `TOC 2`, or `목차 1`, so a name with other words after the prefix is not an entry, and the `%toc` field is not read.
 - A table of contents entry drops the last tab and the page number after it, when the text after the tab is digits or a roman numeral, leaves the link of the entry on its title, and moves a link that held only the page number to the title.

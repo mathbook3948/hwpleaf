@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use crate::budget::Budget;
 use crate::budget::MAP_ENTRY;
+use crate::chart;
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::limits::Limits;
@@ -18,6 +19,7 @@ use crate::xml::Tree;
 use crate::zip::Archive;
 
 const BIN_DATA: &str = "bindata/";
+const CHART_FOLDER: &str = "chart/";
 const KEEP_BLANK: [&str; 4] = ["t", "script", "stringParam", "text"];
 
 /// Reads an HWPX package into the source model, charging what it builds to `budget`.
@@ -57,13 +59,14 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
         }
     }
     budget.check()?;
+    let charts = read_charts(&mut archive, &mut document, limits, budget)?;
     for name in &package.sections {
         let Some(data) = archive.read(name)? else {
             continue;
         };
         let tree = Tree::parse(&data, limits.max_depth, budget, &KEEP_BLANK)?;
         drop(data);
-        let section = body::read_section(&tree, &refs, &bins, limits.max_depth, budget);
+        let section = body::read_section(&tree, &refs, &bins, &charts, limits.max_depth, budget);
         drop(tree);
         budget.check()?;
         document.sections.push(section);
@@ -75,6 +78,43 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
         ));
     }
     Ok(document)
+}
+
+fn read_charts(
+    archive: &mut Archive<'_>,
+    document: &mut Document,
+    limits: &Limits,
+    budget: &mut Budget,
+) -> Result<HashMap<String, usize>, Error> {
+    let names: Vec<String> = archive
+        .names()
+        .filter(|name| is_chart_part(name))
+        .map(str::to_string)
+        .collect();
+    let mut charts = HashMap::new();
+    for name in names {
+        let data = match archive.read(&name) {
+            Ok(Some(data)) => data,
+            Ok(None) => continue,
+            Err(error) if error.kind() == ErrorKind::LimitExceeded => return Err(error),
+            Err(_) => continue,
+        };
+        let read = chart::read(&data, limits.max_depth, budget);
+        budget.check()?;
+        if let Some(read) = read
+            && budget.bytes(2 * MAP_ENTRY + name.len())
+        {
+            charts.insert(crate::zip::key(&name), document.charts.len());
+            document.charts.push(read);
+        }
+    }
+    budget.check()?;
+    Ok(charts)
+}
+
+fn is_chart_part(name: &str) -> bool {
+    let key = crate::zip::key(name);
+    key.starts_with(CHART_FOLDER) && key.ends_with(".xml")
 }
 
 #[cfg(test)]

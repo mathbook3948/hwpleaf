@@ -53,6 +53,7 @@ const CTRL_HEADER: u16 = 0x47;
 const LIST_HEADER: u16 = 0x48;
 const SHAPE_COMPONENT: u16 = 0x4C;
 const TABLE: u16 = 0x4D;
+const SHAPE_COMPONENT_OLE: u16 = 0x54;
 const SHAPE_COMPONENT_PICTURE: u16 = 0x55;
 const FORM_OBJECT: u16 = 0x5B;
 const CTRL_DATA: u16 = 0x57;
@@ -74,12 +75,14 @@ const HIDDEN_COMMENT: u32 = id(b"tcmt");
 const PAGE_HIDING: u32 = id(b"pghd");
 const FORM: u32 = id(b"form");
 const PICTURE: u32 = id(b"$pic");
+const OLE: u32 = id(b"$ole");
 const CONTAINER: u32 = id(b"$con");
 const HYPERLINK: u32 = id(b"%hlk");
 const CLICK_HERE: u32 = id(b"%clk");
 const CROSS_REFERENCE: u32 = id(b"%xrf");
 
 const PICTURE_BIN_ITEM_AT: usize = 71;
+const OLE_BIN_ITEM_AT: usize = 12;
 const COMMON_DESCRIPTION_AT: usize = 44;
 const CELL_COLUMN_AT: usize = 8;
 const CAPTION_DIRECTION_AT: usize = 8;
@@ -527,6 +530,14 @@ impl<'a> Reader<'_, 'a> {
                     fields.seek(PICTURE_BIN_ITEM_AT);
                     let item = usize::from(fields.u16());
                     shape.kind = ShapeKind::Picture {
+                        bin_item: item.checked_sub(1),
+                    };
+                }
+                SHAPE_COMPONENT_OLE if kind == OLE => {
+                    let mut fields = Fields::new(record.data);
+                    fields.seek(OLE_BIN_ITEM_AT);
+                    let item = usize::from(fields.u16());
+                    shape.kind = ShapeKind::Ole {
                         bin_item: item.checked_sub(1),
                     };
                 }

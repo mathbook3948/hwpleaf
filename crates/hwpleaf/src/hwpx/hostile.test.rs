@@ -211,3 +211,22 @@ fn every_prefix_of_a_package_is_handled() {
         let _ = crate::to_markdown(bytes.get(..length).unwrap());
     }
 }
+
+#[test]
+fn a_damaged_chart_part_is_skipped_and_the_switch_falls_back_to_its_default() {
+    let part = "<c:chartSpace xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:chart><c:title><c:tx><c:v>MARK</c:v></c:tx></c:title></c:chart></c:chartSpace>";
+    let switch = "<hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/ooxmlchart\"><hp:chart chartIDRef=\"Chart/chart1.xml\"/></hp:case><hp:default><hp:t>fallback</hp:t></hp:default></hp:switch>";
+    let mut bytes = crate::hwpx::fixture::package_with(
+        &header(),
+        &[section(&p(&run(0, switch)))],
+        "",
+        &[("Chart/chart1.xml", part.as_bytes())],
+        false,
+    );
+    let at = bytes
+        .windows(4)
+        .position(|window| window == b"MARK")
+        .unwrap();
+    bytes[at] = b'N';
+    assert_eq!(crate::to_markdown(&bytes).unwrap(), "fallback\n");
+}
