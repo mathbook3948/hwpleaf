@@ -99,7 +99,7 @@ pub(super) enum Word {
     Cmd(Cmd),
 }
 
-const LONGEST_KEYWORD: usize = 16;
+pub(super) const LONGEST_KEYWORD: usize = 16;
 
 pub(super) fn lookup(word: &str) -> Word {
     if let Some(found) = exact(word) {

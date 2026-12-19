@@ -1,5 +1,6 @@
 use crate::work;
 
+use super::words::LONGEST_KEYWORD;
 use super::words::keyword_prefix;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +81,18 @@ fn run_end(src: &str, start: usize, accepts: impl Fn(char) -> bool) -> usize {
     end
 }
 
+fn head_end(src: &str, start: usize) -> usize {
+    let mut end = start;
+    for c in src[start..].chars().take(LONGEST_KEYWORD + 1) {
+        if !is_letter(c) {
+            break;
+        }
+        work::add(1);
+        end += c.len_utf8();
+    }
+    end
+}
+
 fn number_end(src: &str, start: usize) -> usize {
     let mut end = run_end(src, start, |c| c.is_ascii_digit());
     loop {
@@ -116,8 +129,11 @@ pub(super) fn tokenize(src: &str) -> Vec<Token<'_>> {
             let end = number_end(src, at);
             (Kind::Num(&src[at..end]), end)
         } else if is_letter(c) {
-            let run = run_end(src, at, is_letter);
-            let end = keyword_prefix(&src[at..run]).map_or(run, |prefix| at + prefix);
+            let head = head_end(src, at);
+            let end = match keyword_prefix(&src[at..head]) {
+                Some(prefix) => at + prefix,
+                None => run_end(src, head, is_letter),
+            };
             (Kind::Word(&src[at..end]), end)
         } else if let Some(compound) = COMPOUND_SYMBOLS
             .iter()

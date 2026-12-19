@@ -887,6 +887,8 @@ fn work_grows_linearly_with_long_scripts() {
     assert_linear(|n| "x^a^b_c ".repeat(n));
     assert_linear(|n| "left ( x right ) ".repeat(n));
     assert_linear(|n| "abcdefghij".repeat(n));
+    assert_linear(|n| "rm".repeat(n) + "x");
+    assert_linear(|n| "rmbar".repeat(n) + "PQR");
 }
 
 #[test]
