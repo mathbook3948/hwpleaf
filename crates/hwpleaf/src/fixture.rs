@@ -563,7 +563,12 @@ pub(crate) fn note(level: u16, name: &[u8; 4], paras: &[Para]) -> Vec<u8> {
 }
 
 pub(crate) fn field(level: u16, name: &[u8; 4], command: &str) -> Vec<u8> {
-    let mut tail = vec![0u8; 5];
+    field_with(level, name, 0, command)
+}
+
+pub(crate) fn field_with(level: u16, name: &[u8; 4], attributes: u32, command: &str) -> Vec<u8> {
+    let mut tail = attributes.to_le_bytes().to_vec();
+    tail.push(0);
     tail.extend(counted(command));
     tail.extend([0u8; 4]);
     control_header(level, name, &tail)

@@ -79,6 +79,7 @@ const OLE: u32 = id(b"$ole");
 const CONTAINER: u32 = id(b"$con");
 const HYPERLINK: u32 = id(b"%hlk");
 const CLICK_HERE: u32 = id(b"%clk");
+const FIELD_FILLED: u32 = 1 << 15;
 const CROSS_REFERENCE: u32 = id(b"%xrf");
 
 const PICTURE_BIN_ITEM_AT: usize = 71;
@@ -402,13 +403,17 @@ impl<'a> Reader<'_, 'a> {
                 })
             }
             other if other >> 24 == u32::from(b'%') => {
-                fields.skip(5);
+                let attributes = fields.u32();
+                fields.skip(1);
                 let command = fields.counted_utf16();
                 let kind = match other {
                     HYPERLINK | CROSS_REFERENCE => FieldKind::Hyperlink {
                         target: crate::source::hyperlink_target(&command),
                     },
-                    CLICK_HERE => FieldKind::ClickHere,
+                    CLICK_HERE => FieldKind::ClickHere {
+                        guide: (attributes & FIELD_FILLED == 0)
+                            .then(|| crate::source::click_here_guide(&command)),
+                    },
                     _ => FieldKind::Other(String::from_utf8_lossy(&other.to_be_bytes()).into()),
                 };
                 Some(Control::FieldBegin(Field { kind }))

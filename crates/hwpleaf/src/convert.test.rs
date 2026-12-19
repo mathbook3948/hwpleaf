@@ -625,6 +625,38 @@ fn a_click_here_field_keeps_its_text() {
 }
 
 #[test]
+fn a_click_here_field_never_filled_in_leaves_out_the_guide_it_shows() {
+    let guide = |attributes: u32, command: &str, text: &str| {
+        Para::new()
+            .text("Name:")
+            .control(
+                3,
+                b"%clk",
+                crate::fixture::field_with(1, b"%clk", attributes, command),
+            )
+            .text(text)
+            .field_end()
+    };
+    let current = "Clickhere:set:43:Direction:wstring:6: Enter HelpState:wstring:0:";
+    let wide = "Clickhere:set:43:Direction:wstring:3:\u{1F600}a HelpState:wstring:0:";
+    let cases = [
+        (0, current, " Enter ", "Name:\n"),
+        (0, "Enter\\;it;help;", "Enter;it", "Name:\n"),
+        (0, wide, "\u{1F600}a", "Name:\n"),
+        (0x8000, current, "Enter", "Name:Enter\n"),
+        (0, current, "Kim", "Name:Kim\n"),
+        (0, "Clickhere:set:20:Direction:wstring:0: ", "", "Name:\n"),
+    ];
+    for (attributes, command, text, expected) in cases {
+        assert_eq!(
+            plain(&[guide(attributes, command, text)]),
+            expected,
+            "{command}"
+        );
+    }
+}
+
+#[test]
 fn an_unclosed_hyperlink_still_ends_with_its_paragraph() {
     let para = Para::new()
         .control(3, b"%hlk", field(1, b"%hlk", "http\\://x.org;1;0;0;"))

@@ -110,6 +110,7 @@ struct Around {
 
 struct NestingLevel {
     target: Option<String>,
+    guide: Option<String>,
     inlines: Vec<Inline>,
 }
 
@@ -147,6 +148,10 @@ impl Converter<'_> {
                 );
             }
             Some(_) => *links = links.saturating_sub(1),
+            None if frame
+                .guide
+                .as_deref()
+                .is_some_and(|guide| shows_only(&frame.inlines, guide)) => {}
             None => {
                 for inline in frame.inlines {
                     push(frames, inline);
@@ -333,6 +338,7 @@ impl Converter<'_> {
         let mut links = 0usize;
         let mut frames = vec![NestingLevel {
             target: None,
+            guide: None,
             inlines: Vec::new(),
         }];
         let mut box_end = None;
@@ -375,15 +381,23 @@ impl Converter<'_> {
                     Control::FieldBegin(field) => {
                         let target = match &field.kind {
                             FieldKind::Hyperlink { target } => self.links.resolve(target),
-                            FieldKind::ClickHere | FieldKind::Other(_) => None,
+                            FieldKind::ClickHere { .. } | FieldKind::Other(_) => None,
                         };
-                        let heap = target.as_ref().map_or(0, String::capacity);
+                        let guide = match &field.kind {
+                            FieldKind::ClickHere { guide } => guide.clone(),
+                            _ => None,
+                        };
+                        let heap = target
+                            .as_ref()
+                            .map_or(0, String::capacity)
+                            .saturating_add(guide.as_ref().map_or(0, String::capacity));
                         if self.budget.node::<NestingLevel>(heap) {
                             if target.is_some() {
                                 links = links.saturating_add(1);
                             }
                             frames.push(NestingLevel {
                                 target,
+                                guide,
                                 inlines: Vec::new(),
                             });
                         }
@@ -665,6 +679,18 @@ fn levels_by_style<T>(
             level(&style.name).or_else(|| level(&style.english_name))
         })
         .collect()
+}
+
+fn shows_only(inlines: &[Inline], guide: &str) -> bool {
+    let mut text = String::new();
+    for inline in inlines {
+        match inline {
+            Inline::Text { text: piece, .. } => text.push_str(piece),
+            _ => return false,
+        }
+    }
+    let guide = guide.trim();
+    !guide.is_empty() && text.trim() == guide
 }
 
 #[cfg(test)]

@@ -73,7 +73,9 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A framed number that Unicode has no single character for is stored as Hancom private use code points, one per digit, each drawing that digit at its place in the frame.
 - The digit code points run in a circle from U+F0289 for tens and U+F0292 for units, in a reversed circle from U+F029D and U+F02A6, in a square from U+F02B0 for a lone unit, U+F02BA, and U+F02C3, in a reversed square from U+F02CD, U+F02D7, and U+F02E0, and for three digits in a circle from U+F0491, U+F049A, and U+F04A4, where tens and hundreds start at 1 and units at 0.
 - The digits are read whatever their order, since the control lays them over one another, and the number is written in the frame they draw or as its digits.
-- Fields other than hyperlinks pass their text through unchanged.
+- A click-here field whose content is only its guide text, never filled in by the author, is left out, as Hancom does not print it.
+- A click-here field counts as unfilled only when the HWP field attribute bit 15 is clear or the HWPX field is not dirty, with a missing `dirty` read as false as OWPML defaults it, and its text equals the guide.
+- Other fields pass their text through unchanged.
 - A hyperlink field command is an address, optionally a bar and a qualifier, then a semicolon and numeric flags, and the target is the address alone, with a backslash escaping the character after it.
 - A table of one cell is a frame around its content, as a text box is, so its paragraphs are written as blocks where the table stands, with its caption before or after them, and a table inside it is written as a table of the level it lands on.
 - A table whose cells are all empty but one is a frame padded with empty cells and is written as that cell, since a GFM table leaves out the empty columns and rows and would keep only that cell.

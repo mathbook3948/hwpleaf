@@ -272,6 +272,24 @@ fn a_hyperlink_field_makes_a_link_to_the_target_of_its_command() {
 }
 
 #[test]
+fn a_click_here_field_that_is_not_dirty_leaves_out_its_guide() {
+    let field = |dirty: &str, text: &str| {
+        let begin = format!(
+            "<hp:ctrl><hp:fieldBegin type=\"CLICK_HERE\"{dirty}><hp:parameters><hp:stringParam name=\"Command\">Clickhere:set:1:Direction:wstring:4:Note HelpState:wstring:0:</hp:stringParam><hp:stringParam name=\"Direction\">Type here</hp:stringParam></hp:parameters></hp:fieldBegin></hp:ctrl>"
+        );
+        p(&(run(0, &(t("To: ") + &begin + &t(text)))
+            + &run(0, "<hp:ctrl><hp:fieldEnd/></hp:ctrl>")))
+    };
+    assert_eq!(markdown(&field(" dirty=\"0\"", "Type here")), "To:\n");
+    assert_eq!(markdown(&field("", "Type here")), "To:\n");
+    assert_eq!(
+        markdown(&field(" dirty=\"1\"", "Type here")),
+        "To: Type here\n"
+    );
+    assert_eq!(markdown(&field(" dirty=\"0\"", "Lee")), "To: Lee\n");
+}
+
+#[test]
 fn a_bookmark_is_an_anchor_only_when_a_link_targets_it() {
     let mark = "<hp:ctrl><hp:bookmark name=\"spot\"/></hp:ctrl>";
     let alone = markdown(&p(&run(0, &(mark.to_string() + &t("x")))));
