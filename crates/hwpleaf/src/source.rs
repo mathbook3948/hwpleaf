@@ -192,6 +192,10 @@ pub(crate) enum NumberFormat {
     CircledIdeograph,
 }
 
+/// The character shape of text that no character shape of the document styles, such as the
+/// text of text art, which draws in its own font.
+pub(crate) const NO_CHAR_SHAPE: usize = usize::MAX;
+const TEXT_ART_BREAK: &str = "\u{240D}\u{240A}";
 const NUMBER_FORMATS: [(u32, &str, NumberFormat); 14] = [
     (1, "CIRCLED_DIGIT", NumberFormat::CircledDigit),
     (2, "ROMAN_CAPITAL", NumberFormat::UpperRoman),
@@ -788,4 +792,12 @@ pub(crate) fn ole_references(sections: &[Section], items: usize) -> Vec<bool> {
         }
     }
     used
+}
+
+/// The lines of a text art's text, which Hancom breaks with a carriage return and a line feed,
+/// or, in HWPX, with the control pictures of the two.
+pub(crate) fn text_art_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.split(TEXT_ART_BREAK)
+        .flat_map(|piece| piece.split('\n'))
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
 }

@@ -540,12 +540,33 @@ impl Reader<'_> {
                 }
                 shape.kind = ShapeKind::Group(children);
             }
+            "textart" => shape.paragraphs = self.text_art(element),
             _ => {}
         }
         if let Some(text) = element.child(Ns::Paragraph, "drawText") {
             shape.paragraphs = self.list(text, depth);
         }
         shape
+    }
+
+    fn text_art(&mut self, element: Element<'_>) -> Vec<Paragraph> {
+        let text = element.attribute("text").unwrap_or_default();
+        if text.trim().is_empty() || !self.budget.node::<Paragraph>(0) {
+            return Vec::new();
+        }
+        let mut content = Content::default();
+        for (at, line) in crate::source::text_art_lines(text).enumerate() {
+            crate::work::add(1);
+            if at > 0 {
+                self.push(&mut content, Inline::LineBreak);
+            }
+            self.text(&mut content, line, crate::source::NO_CHAR_SHAPE);
+        }
+        self.flush(&mut content);
+        vec![Paragraph {
+            content: content.out,
+            ..Paragraph::default()
+        }]
     }
 
     fn equation(&mut self, element: Element<'_>, depth: usize) -> Control {

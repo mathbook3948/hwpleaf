@@ -55,6 +55,7 @@ const SHAPE_COMPONENT: u16 = 0x4C;
 const TABLE: u16 = 0x4D;
 const SHAPE_COMPONENT_OLE: u16 = 0x54;
 const SHAPE_COMPONENT_PICTURE: u16 = 0x55;
+const SHAPE_COMPONENT_TEXT_ART: u16 = 0x5A;
 const FORM_OBJECT: u16 = 0x5B;
 const CTRL_DATA: u16 = 0x57;
 const EQEDIT: u16 = 0x58;
@@ -77,12 +78,14 @@ const FORM: u32 = id(b"form");
 const PICTURE: u32 = id(b"$pic");
 const OLE: u32 = id(b"$ole");
 const CONTAINER: u32 = id(b"$con");
+const TEXT_ART: u32 = id(b"$tat");
 const HYPERLINK: u32 = id(b"%hlk");
 const CLICK_HERE: u32 = id(b"%clk");
 const FIELD_FILLED: u32 = 1 << 15;
 const CROSS_REFERENCE: u32 = id(b"%xrf");
 
 const PICTURE_BIN_ITEM_AT: usize = 71;
+const TEXT_ART_TEXT_AT: usize = 32;
 const OLE_BIN_ITEM_AT: usize = 12;
 const COMMON_DESCRIPTION_AT: usize = 44;
 const CELL_COLUMN_AT: usize = 8;
@@ -538,6 +541,11 @@ impl<'a> Reader<'_, 'a> {
                         bin_item: item.checked_sub(1),
                     };
                 }
+                SHAPE_COMPONENT_TEXT_ART if kind == TEXT_ART => {
+                    let mut fields = Fields::new(record.data);
+                    fields.seek(TEXT_ART_TEXT_AT);
+                    shape.paragraphs = self.text_art(&fields.counted_utf16());
+                }
                 SHAPE_COMPONENT_OLE if kind == OLE => {
                     let mut fields = Fields::new(record.data);
                     fields.seek(OLE_BIN_ITEM_AT);
@@ -554,6 +562,33 @@ impl<'a> Reader<'_, 'a> {
             shape.kind = ShapeKind::Group(children);
         }
         shape
+    }
+
+    fn text_art(&mut self, text: &str) -> Vec<Paragraph> {
+        if text.trim().is_empty() || !self.budget.node::<Paragraph>(0) {
+            return Vec::new();
+        }
+        let mut content = Vec::new();
+        for (at, line) in crate::source::text_art_lines(text).enumerate() {
+            crate::work::add(1);
+            if at > 0 {
+                self.push(&mut content, Inline::LineBreak);
+            }
+            if !line.is_empty() {
+                let text = line.to_string();
+                self.push(
+                    &mut content,
+                    Inline::Text {
+                        text,
+                        char_shape: crate::source::NO_CHAR_SHAPE,
+                    },
+                );
+            }
+        }
+        vec![Paragraph {
+            content,
+            ..Paragraph::default()
+        }]
     }
 
     fn equation(&mut self, control: Record<'a>, depth: usize) -> Control {
