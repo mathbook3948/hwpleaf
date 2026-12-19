@@ -697,3 +697,55 @@ pub(crate) fn without(text: &str, unwanted: impl Fn(char) -> bool) -> std::borro
 pub(crate) fn without_noncharacters(text: &str) -> std::borrow::Cow<'_, str> {
     without(text, is_noncharacter)
 }
+
+/// Whether an OLE object somewhere in the sections, in a table, a note, a text box, or a group
+/// too, refers to each of the first `items` binary items.
+pub(crate) fn ole_references(sections: &[Section], items: usize) -> Vec<bool> {
+    let mut used = vec![false; items];
+    let mut lists: Vec<&[Paragraph]> = sections
+        .iter()
+        .map(|section| section.paragraphs.as_slice())
+        .collect();
+    let mut shapes: Vec<&Shape> = Vec::new();
+    loop {
+        if let Some(shape) = shapes.pop() {
+            crate::work::add(1);
+            lists.push(&shape.paragraphs);
+            lists.push(&shape.caption.paragraphs);
+            match &shape.kind {
+                ShapeKind::Ole {
+                    bin_item: Some(item),
+                } => {
+                    if let Some(slot) = used.get_mut(*item) {
+                        *slot = true;
+                    }
+                }
+                ShapeKind::Group(children) => shapes.extend(children),
+                _ => {}
+            }
+            continue;
+        }
+        let Some(list) = lists.pop() else {
+            break;
+        };
+        for inline in list.iter().flat_map(|paragraph| &paragraph.content) {
+            crate::work::add(1);
+            let Inline::Control(control) = inline else {
+                continue;
+            };
+            match control.as_ref() {
+                Control::Table(table) => {
+                    lists.push(&table.caption.paragraphs);
+                    lists.extend(table.cells.iter().map(|cell| cell.paragraphs.as_slice()));
+                }
+                Control::Shape(shape) => shapes.push(shape),
+                Control::Equation { caption, .. } => lists.push(&caption.paragraphs),
+                Control::Note { paragraphs, .. }
+                | Control::HeaderFooter { paragraphs, .. }
+                | Control::Hidden { paragraphs } => lists.push(paragraphs),
+                _ => {}
+            }
+        }
+    }
+    used
+}

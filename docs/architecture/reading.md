@@ -24,7 +24,12 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A chart part that is missing, damaged, or not a chart is skipped without failing the document, so its switch gives the default, as a reader without chart support would.
 - An HWPX chart is read from the DrawingML chart part its `chartIDRef` names, not from the OLE copy in the switch's default, as Hancom prints the part when the two differ.
 - An HWP 5.0 chart is an OLE object whose storage keeps the same DrawingML chart in its `OOXMLChartContents` stream, which Hancom Office 2018 and later write.
-- A chart that only Hancom's own older `Contents` stream holds, and any other OLE object, is not written.
+- An HWPX OLE object reads the storage that its `binaryItemIDRef` names the same way, whatever its `isEmbeded` says, so a switch whose chart part is missing falls back to the chart in the OLE copy, and HWP and HWPX copies of a document agree.
+- A chart that only the older `Contents` stream holds, a `VtChart` object stream from Hancom Office before 2018, is read for its data sheet alone: each object starts with a class index that a first use declares by name, and the sheet is the `VtCollection` of rows times columns cells that opens the stream.
+- An older chart's sheet becomes the chart's table as it stands, its first row naming the series and its first column the categories, whichever way the plot runs.
+- An older chart's title, axis titles, and plot settings are not read, since the stream keeps a placeholder title even where none is shown and the flag that hides it is not known.
+- An older chart whose text has no UTF-16 copy after its CP949 bytes, as some older saves write, or whose cells hold anything other than text, numbers, and empty cells, is not written, so a misread never prints wrong data.
+- Any other OLE object is not written.
 - An OLE storage stream is stored as it is when it starts with a compound file, after a four-byte length or not, and is compressed otherwise, since each storage item sets its own compression.
 - An HWPX picture refers to its binary item by the item id in the manifest, and an item that the manifest marks as not embedded is a link.
 - A binary item carries the path of its data in the file, so the target of a picture is chosen by each format reader and not by the conversion.
@@ -98,7 +103,6 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A link is written only when it lands: a `#name` target needs a bookmark of that name, a `?#N` target needs a paragraph with that id, and any other target needs an `http`, `https`, `mailto`, `ftp`, or `tel` address, or one that starts with `www.`, which is written with `http://` before it, so `javascript:` targets, bare words, and file paths keep only their text.
 - A page marker is written when a paragraph starts a page by its line layout, its page-break flag, or its paragraph shape, or when a new section begins, and only when the document has more than one page.
 - Master pages and hidden comments are read but not written.
-- Chart text is not written.
 - A check box or radio button is written as a ballot box, checked or not, followed by its caption, and a push button as its caption, and an edit box or a combo box as its text.
 - A form control in HWP 5.0 is the `form` control with its form object record, and in HWPX the `btn`, `checkBtn`, `radioBtn`, `edit`, and `comboBox` elements.
 - A header or footer control that sits in the body, and not in a cell, a text box, or another header, sets the header or footer from the page that holds it on, and a later one replaces it for the pages it applies to.

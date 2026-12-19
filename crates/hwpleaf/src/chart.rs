@@ -8,7 +8,10 @@ use crate::xml::Element;
 use crate::xml::Ns;
 use crate::xml::Tree;
 
+mod legacy;
+
 const CHART_STREAM: &str = "OOXMLChartContents";
+const LEGACY_STREAM: &str = "Contents";
 const STORAGE_PREFIX: usize = 4;
 const KEEP_BLANK: [&str; 2] = ["t", "v"];
 const REFERENCES: [&str; 5] = ["strRef", "numRef", "multiLvlStrRef", "strLit", "numLit"];
@@ -16,8 +19,9 @@ const NUMBERS: [&str; 2] = ["numCache", "numLit"];
 const SIGNIFICANT_DIGITS: usize = 15;
 
 /// The chart that an OLE storage keeps as DrawingML in its `OOXMLChartContents` stream, as
-/// Hancom Office 2018 and later save one, or `None` when it keeps none or the chart cannot be
-/// read. The storage may start with a four-byte length before the compound file.
+/// Hancom Office 2018 and later save one, or else the data sheet of the older chart in its
+/// `Contents` stream, or `None` when it keeps neither or the chart cannot be read. The storage
+/// may start with a four-byte length before the compound file.
 pub(crate) fn from_storage(
     bytes: &[u8],
     max_bytes: usize,
@@ -30,7 +34,14 @@ pub(crate) fn from_storage(
         bytes.get(STORAGE_PREFIX..)?
     };
     let compound = Compound::open(data)?;
-    let index = compound.find(&[CHART_STREAM])?;
+    let Some(index) = compound.find(&[CHART_STREAM]) else {
+        let index = compound.find(&[LEGACY_STREAM])?;
+        let contents = compound.read(index, max_bytes)?;
+        if !budget.bytes(contents.len()) {
+            return None;
+        }
+        return legacy::read(&contents, budget);
+    };
     let xml = compound.read(index, max_bytes)?;
     if !budget.bytes(xml.len()) {
         return None;
