@@ -69,6 +69,7 @@ pub(crate) fn convert(
         if index > 0 {
             converter.block(&mut blocks, Block::PageBreak);
         }
+        converter.master_pages(section, &mut blocks);
         converter.paragraphs(&section.paragraphs, true, &mut blocks);
     }
     let notes = converter.notes;
@@ -575,13 +576,7 @@ impl Converter<'_> {
         frames.pop().map(|frame| frame.inlines).unwrap_or_default()
     }
 
-    fn running_text(
-        &mut self,
-        kind: source::HeaderFooterKind,
-        pages: source::PageSet,
-        paragraphs: &[source::Paragraph],
-        around: &mut Around,
-    ) {
+    fn running(&mut self, paragraphs: &[source::Paragraph]) -> Option<usize> {
         let outer = (self.in_running, self.numbered);
         self.in_running = true;
         self.numbered = false;
@@ -590,10 +585,52 @@ impl Converter<'_> {
         let numbered = self.numbered;
         (self.in_running, self.numbered) = outer;
         if !self.budget.node::<model::Running>(0) {
-            return;
+            return None;
         }
-        let index = self.running.len();
         self.running.push(model::Running { blocks, numbered });
+        Some(self.running.len() - 1)
+    }
+
+    fn master_pages(&mut self, section: &source::Section, out: &mut Vec<Block>) {
+        let mut shown = model::MasterPages::default();
+        for master in section
+            .master_pages
+            .iter()
+            .filter_map(|index| self.source.master_pages.get(*index))
+        {
+            let Some(index) = self.running(&master.paragraphs) else {
+                continue;
+            };
+            match master.pages {
+                source::MasterPages::Both => {
+                    shown.even = Some(index);
+                    shown.odd = Some(index);
+                }
+                source::MasterPages::Even => shown.even = Some(index),
+                source::MasterPages::Odd => shown.odd = Some(index),
+                source::MasterPages::Last => shown.last = Some(index),
+                source::MasterPages::Page(page) => {
+                    if self.budget.bytes(size_of::<(u32, usize)>()) {
+                        shown.numbered.push((page, index));
+                    }
+                }
+            }
+        }
+        shown.numbered.sort_by_key(|(page, _)| *page);
+        shown.numbered.dedup_by_key(|(page, _)| *page);
+        self.block(out, Block::MasterPages(shown));
+    }
+
+    fn running_text(
+        &mut self,
+        kind: source::HeaderFooterKind,
+        pages: source::PageSet,
+        paragraphs: &[source::Paragraph],
+        around: &mut Around,
+    ) {
+        let Some(index) = self.running(paragraphs) else {
+            return;
+        };
         let block = Block::Running {
             kind: match kind {
                 source::HeaderFooterKind::Header => model::RunningKind::Header,
@@ -693,13 +730,18 @@ impl Converter<'_> {
                 }
                 Vec::new()
             }
-            Control::HidePage { header, footer } => {
+            Control::HidePage {
+                header,
+                footer,
+                master_page,
+            } => {
                 if self.in_body {
                     self.block(
                         &mut around.before,
                         Block::Hide {
                             header: *header,
                             footer: *footer,
+                            master_page: *master_page,
                         },
                     );
                 }

@@ -20,6 +20,8 @@ use crate::source::FieldKind;
 use crate::source::Frame;
 use crate::source::HeaderFooterKind;
 use crate::source::Inline;
+use crate::source::MasterPage;
+use crate::source::MasterPages;
 use crate::source::Memo;
 use crate::source::NoteKind;
 use crate::source::PageSet;
@@ -96,6 +98,13 @@ const OLE_BIN_ITEM_AT: usize = 12;
 const COMMON_DESCRIPTION_AT: usize = 44;
 const CELL_COLUMN_AT: usize = 8;
 const CAPTION_DIRECTION_AT: usize = 8;
+const MASTER_PAGE_KIND_AT: usize = 18;
+const LAST_MASTER_PAGE: u16 = 3;
+const MASTER_PAGE_BITS: [(u32, MasterPages); 3] = [
+    (1 << 29, MasterPages::Both),
+    (1 << 30, MasterPages::Even),
+    (1 << 31, MasterPages::Odd),
+];
 const UNITS_PER_EXTENDED: usize = 8;
 const LINE_SEGMENT_FLAGS_AT: usize = 32;
 
@@ -109,7 +118,7 @@ pub(crate) fn read_section(
     bytes: &[u8],
     max_depth: usize,
     budget: &mut Budget,
-) -> (Section, Vec<Memo>) {
+) -> (Section, Vec<Memo>, Vec<MasterPage>) {
     let mut reader = Reader {
         cursor: Cursor::new(bytes),
         budget,
@@ -117,14 +126,16 @@ pub(crate) fn read_section(
         outline: None,
         page_start: None,
         memos: Vec::new(),
+        master_pages: Vec::new(),
     };
     let paragraphs = reader.top();
     let section = Section {
         paragraphs,
         outline_numbering: reader.outline,
         page_start: reader.page_start,
+        master_pages: Vec::new(),
     };
-    (section, reader.memos)
+    (section, reader.memos, reader.master_pages)
 }
 
 struct Reader<'r, 'a> {
@@ -134,6 +145,7 @@ struct Reader<'r, 'a> {
     outline: Option<usize>,
     page_start: Option<u32>,
     memos: Vec<Memo>,
+    master_pages: Vec<MasterPage>,
 }
 
 type Pending = HashMap<u32, VecDeque<Option<Control>>>;
@@ -232,6 +244,7 @@ impl<'a> Reader<'_, 'a> {
                     paragraph.starts_page = fields.u32() & FIRST_LINE_OF_PAGE != 0;
                 }
                 MEMO_LIST => self.memo(record, depth),
+                LIST_HEADER if depth == 0 => self.extended_master_page(record),
                 CTRL_HEADER => {
                     let id = Fields::new(record.data).u32();
                     let control = self.control(record, depth);
@@ -245,6 +258,25 @@ impl<'a> Reader<'_, 'a> {
         }
         paragraph.content = self.content(text, &runs, pending);
         paragraph
+    }
+
+    fn extended_master_page(&mut self, header: Record<'a>) {
+        let mut fields = Fields::new(header.data);
+        fields.seek(MASTER_PAGE_KIND_AT);
+        let kind = fields.u16();
+        let paragraphs = self.list(header, 1);
+        let pages = match kind.checked_sub(LAST_MASTER_PAGE) {
+            Some(0) => MasterPages::Last,
+            Some(page) => MasterPages::Page(u32::from(page)),
+            None => return,
+        };
+        self.master_page(pages, paragraphs);
+    }
+
+    fn master_page(&mut self, pages: MasterPages, paragraphs: Vec<Paragraph>) {
+        if self.budget.node::<MasterPage>(0) {
+            self.master_pages.push(MasterPage { pages, paragraphs });
+        }
     }
 
     fn memo(&mut self, record: Record<'a>, depth: usize) {
@@ -366,11 +398,27 @@ impl<'a> Reader<'_, 'a> {
     ) -> Option<Control> {
         match kind {
             SECTION_DEFINITION => {
-                fields.skip(14);
+                let attributes = fields.u32();
+                fields.skip(10);
                 let numbering = fields.u16();
                 let page = fields.u16();
                 self.outline = usize::from(numbering).checked_sub(1);
                 self.page_start = (page > 0).then_some(u32::from(page));
+                let mut kinds = MASTER_PAGE_BITS
+                    .into_iter()
+                    .filter(|(bit, _)| attributes & bit != 0)
+                    .map(|(_, pages)| pages);
+                while let Some(child) = self.child(record.level) {
+                    if child.tag == LIST_HEADER
+                        && child.level == record.level + 1
+                        && let Some(pages) = kinds.next()
+                    {
+                        let paragraphs = self.list(child, depth.saturating_add(1));
+                        self.master_page(pages, paragraphs);
+                        continue;
+                    }
+                    self.skip_below(child.level);
+                }
                 None
             }
             TABLE_CONTROL => Some(Control::Table(self.table(record, depth))),
@@ -411,6 +459,7 @@ impl<'a> Reader<'_, 'a> {
                 Some(Control::HidePage {
                     header: flags & 1 != 0,
                     footer: flags & 2 != 0,
+                    master_page: flags & 4 != 0,
                 })
             }
             HIDDEN_COMMENT => Some(Control::Hidden {

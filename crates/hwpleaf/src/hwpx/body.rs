@@ -16,6 +16,8 @@ use crate::source::FieldKind;
 use crate::source::Frame;
 use crate::source::HeaderFooterKind;
 use crate::source::Inline;
+use crate::source::MasterPage;
+use crate::source::MasterPages;
 use crate::source::NoteKind;
 use crate::source::PageSet;
 use crate::source::Paragraph;
@@ -42,7 +44,9 @@ const SHAPES: [&str; 11] = [
     "chart",
 ];
 
-/// Reads one `Contents/sectionN.xml` into a section, charging every node it builds to `budget`.
+/// Reads one `Contents/sectionN.xml` into a section, charging every node it builds to `budget`,
+/// with the ids of the master pages its section properties name, which the section's
+/// `master_pages` does not hold yet.
 pub(crate) fn read_section(
     tree: &Tree,
     refs: &Refs,
@@ -50,26 +54,46 @@ pub(crate) fn read_section(
     charts: &HashMap<String, usize>,
     max_depth: usize,
     budget: &mut Budget,
-) -> Section {
-    let mut reader = Reader {
-        refs,
-        bins,
-        charts,
-        budget,
-        max_depth: max_depth.min(MAX_DEPTH),
-        outline: None,
-        page_start: None,
-        deletions: Deletions::default(),
-    };
+) -> (Section, Vec<String>) {
+    let mut reader = Reader::new(refs, bins, charts, max_depth, budget);
     let paragraphs = tree
         .root()
         .map(|root| reader.paragraphs(root, 0))
         .unwrap_or_default();
-    Section {
+    let section = Section {
         paragraphs,
         outline_numbering: reader.outline,
         page_start: reader.page_start,
-    }
+        master_pages: Vec::new(),
+    };
+    (section, reader.master_refs)
+}
+
+/// Reads one `Contents/masterpageN.xml` into a master page, or `None` when it is no master page
+/// or applies to a page this reader does not place, such as one chosen by its number.
+pub(crate) fn read_master_page(
+    tree: &Tree,
+    refs: &Refs,
+    bins: &HashMap<String, usize>,
+    charts: &HashMap<String, usize>,
+    max_depth: usize,
+    budget: &mut Budget,
+) -> Option<MasterPage> {
+    let root = tree.root().filter(|root| root.name() == "masterPage")?;
+    let pages = match root.attribute("type")? {
+        "BOTH" => MasterPages::Both,
+        "EVEN" => MasterPages::Even,
+        "ODD" => MasterPages::Odd,
+        "LAST_PAGE" => MasterPages::Last,
+        "OPTIONAL_PAGE" => MasterPages::Page(root.number("pageNumber").filter(|page| *page > 0)?),
+        _ => return None,
+    };
+    let mut reader = Reader::new(refs, bins, charts, max_depth, budget);
+    let paragraphs = reader.list(root, 0);
+    reader
+        .budget
+        .node::<MasterPage>(0)
+        .then_some(MasterPage { pages, paragraphs })
 }
 
 struct Reader<'a> {
@@ -81,6 +105,7 @@ struct Reader<'a> {
     outline: Option<usize>,
     page_start: Option<u32>,
     deletions: Deletions,
+    master_refs: Vec<String>,
 }
 
 #[derive(Default)]
@@ -127,7 +152,27 @@ struct Content {
     shape: usize,
 }
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
+    fn new(
+        refs: &'a Refs,
+        bins: &'a HashMap<String, usize>,
+        charts: &'a HashMap<String, usize>,
+        max_depth: usize,
+        budget: &'a mut Budget,
+    ) -> Self {
+        Self {
+            refs,
+            bins,
+            charts,
+            budget,
+            max_depth: max_depth.min(MAX_DEPTH),
+            outline: None,
+            page_start: None,
+            deletions: Deletions::default(),
+            master_refs: Vec::new(),
+        }
+    }
+
     fn deletion_marks(&mut self, list: Element<'_>) -> HashMap<String, Marks> {
         let mut found: HashMap<&str, Marks> = HashMap::new();
         let texts = self
@@ -346,6 +391,7 @@ impl Reader<'_> {
             "pageHiding" => Some(Control::HidePage {
                 header: element.attribute("hideHeader") == Some("1"),
                 footer: element.attribute("hideFooter") == Some("1"),
+                master_page: element.attribute("hideMasterPage") == Some("1"),
             }),
             "hiddenComment" => Some(Control::Hidden {
                 paragraphs: self.list(element, depth),
@@ -413,6 +459,15 @@ impl Reader<'_> {
         self.outline = self.refs.numbering(element.number("outlineShapeIDRef"));
         if let Some(start) = element.child(Ns::Paragraph, "startNum") {
             self.page_start = start.number("page").filter(|page| *page > 0);
+        }
+        for master in element.elements() {
+            crate::work::add(1);
+            if master.is(Ns::Paragraph, "masterPage")
+                && let Some(id) = master.attribute("idRef")
+                && self.budget.node::<String>(id.len())
+            {
+                self.master_refs.push(id.to_string());
+            }
         }
     }
 

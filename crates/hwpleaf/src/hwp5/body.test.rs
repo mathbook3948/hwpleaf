@@ -298,7 +298,7 @@ fn nesting_past_the_depth_limit_is_dropped_without_recursing() {
         inner = Para::new().control(11, b"tbl ", crate::fixture::table(1, 1, 1, &cells, &[]));
     }
     let bytes = inner.bytes(0);
-    let (section, _) = read_section(&bytes, 8, &mut Budget::unlimited());
+    let (section, _, _) = read_section(&bytes, 8, &mut Budget::unlimited());
     assert_eq!(section.paragraphs.len(), 1);
 }
 
@@ -375,4 +375,50 @@ fn controls_without_a_place_in_the_text_are_charged_their_names() {
     };
     let grown = with_names(2_000) - with_names(1_000);
     assert_eq!(grown, 50 * 1_000);
+}
+
+#[test]
+fn master_pages_come_from_the_section_definition_flags_and_the_lists_after_the_body() {
+    let even = [Para::new().text("even")];
+    let odd = [Para::new().text("odd")];
+    let secd = crate::fixture::section_with_master_pages(1, (1 << 30) | (1 << 31), &[&even, &odd]);
+    let para = Para::new()
+        .control(2, b"secd", secd)
+        .records(crate::fixture::extended_master_page(
+            1,
+            3,
+            &[Para::new().text("last")],
+        ))
+        .records(crate::fixture::extended_master_page(
+            1,
+            5,
+            &[Para::new().text("second")],
+        ))
+        .text("body");
+    let (section, _, masters) = read_section(&para.bytes(0), 64, &mut Budget::unlimited());
+    let pages: Vec<MasterPages> = masters.iter().map(|master| master.pages).collect();
+    assert_eq!(
+        pages,
+        [
+            MasterPages::Even,
+            MasterPages::Odd,
+            MasterPages::Last,
+            MasterPages::Page(2)
+        ]
+    );
+    let words: Vec<String> = masters
+        .iter()
+        .map(|master| texts(&master.paragraphs[0])[0].0.clone())
+        .collect();
+    assert_eq!(words, ["even", "odd", "last", "second"]);
+    assert_eq!(texts(&section.paragraphs[0])[0].0, "body");
+}
+
+#[test]
+fn a_master_page_list_without_its_flag_is_not_a_master_page() {
+    let list = [Para::new().text("stray")];
+    let secd = crate::fixture::section_with_master_pages(1, 0, &[&list]);
+    let para = Para::new().control(2, b"secd", secd).text("body");
+    let (_, _, masters) = read_section(&para.bytes(0), 64, &mut Budget::unlimited());
+    assert!(masters.is_empty());
 }

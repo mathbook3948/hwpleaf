@@ -1,6 +1,7 @@
 use crate::budget::Budget;
 use crate::model::Block;
 use crate::model::Document;
+use crate::model::MasterPages;
 use crate::model::Pages;
 use crate::model::RunningKind;
 
@@ -19,6 +20,8 @@ struct Slots {
     footer: [Option<usize>; 2],
     hide_header: bool,
     hide_footer: bool,
+    hide_master: bool,
+    master: Option<usize>,
 }
 
 impl Slots {
@@ -60,6 +63,32 @@ impl Slots {
 struct Page {
     text: String,
     slots: Slots,
+    ends_section: bool,
+    in_section: usize,
+}
+
+impl Page {
+    fn master_for(&self, masters: &[&MasterPages], number: usize) -> Option<usize> {
+        if self.slots.hide_master {
+            return None;
+        }
+        let master = masters.get(self.slots.master?)?;
+        let numbered = u32::try_from(self.in_section).ok().and_then(|page| {
+            master
+                .numbered
+                .binary_search_by_key(&page, |(number, _)| *number)
+                .ok()
+        });
+        if let Some(at) = numbered {
+            master.numbered.get(at).map(|(_, index)| *index)
+        } else if self.ends_section && master.last.is_some() {
+            master.last
+        } else if number.is_multiple_of(2) {
+            master.even
+        } else {
+            master.odd
+        }
+    }
 }
 
 #[derive(Default)]
@@ -76,7 +105,7 @@ struct Template {
 
 pub(super) fn render_pages(document: &Document, budget: &mut Budget) -> String {
     let mut lists = Layout::default();
-    let pages = body_pages(document, &mut lists, budget);
+    let (pages, masters) = body_pages(document, &mut lists, budget);
     let mut out = Blocks::default();
     let shown = pages.iter().filter(|page| !page.text.is_empty()).count();
     let mut number = 0usize;
@@ -97,6 +126,19 @@ pub(super) fn render_pages(document: &Document, budget: &mut Budget) -> String {
         ) {
             out.push(
                 &format!("<!-- header -->\n{text}\n<!-- /header -->"),
+                Kind::Other,
+            );
+        }
+        if let Some(text) = running_for(
+            document,
+            page.master_for(&masters, number),
+            number,
+            body,
+            &mut showings,
+            budget,
+        ) {
+            out.push(
+                &format!("<!-- master page -->\n{text}\n<!-- /master page -->"),
                 Kind::Other,
             );
         }
@@ -193,8 +235,14 @@ fn running_for(
     Some(text)
 }
 
-fn body_pages(document: &Document, lists: &mut Layout, budget: &mut Budget) -> Vec<Page> {
+fn body_pages<'d>(
+    document: &'d Document,
+    lists: &mut Layout,
+    budget: &mut Budget,
+) -> (Vec<Page>, Vec<&'d MasterPages>) {
     let mut pages = Vec::new();
+    let mut masters = Vec::new();
+    let mut in_section = 1usize;
     let mut current = Blocks::default();
     let mut has_content = false;
     let mut slots = Slots::default();
@@ -206,11 +254,28 @@ fn body_pages(document: &Document, lists: &mut Layout, budget: &mut Budget) -> V
                     pages.push(Page {
                         text: current.take(),
                         slots,
+                        ends_section: false,
+                        in_section,
                     });
+                    in_section = in_section.saturating_add(1);
                     slots.hide_header = false;
                     slots.hide_footer = false;
+                    slots.hide_master = false;
                     has_content = false;
                 }
+                continue;
+            }
+            Block::MasterPages(master) => {
+                if let Some(page) = pages.last_mut().filter(|_| !has_content) {
+                    page.ends_section = true;
+                }
+                slots.master = budget
+                    .bytes(size_of::<&MasterPages>())
+                    .then_some(masters.len());
+                if slots.master.is_some() {
+                    masters.push(master);
+                }
+                in_section = 1;
                 continue;
             }
             Block::Running {
@@ -221,9 +286,14 @@ fn body_pages(document: &Document, lists: &mut Layout, budget: &mut Budget) -> V
                 slots.set(*kind, *applies, *index);
                 continue;
             }
-            Block::Hide { header, footer } => {
+            Block::Hide {
+                header,
+                footer,
+                master_page,
+            } => {
                 slots.hide_header |= *header;
                 slots.hide_footer |= *footer;
+                slots.hide_master |= *master_page;
                 continue;
             }
             Block::Paragraph(_) | Block::Table(_) => {}
@@ -240,6 +310,8 @@ fn body_pages(document: &Document, lists: &mut Layout, budget: &mut Budget) -> V
     pages.push(Page {
         text: current.take(),
         slots,
+        ends_section: true,
+        in_section,
     });
-    pages
+    (pages, masters)
 }

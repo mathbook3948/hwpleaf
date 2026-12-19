@@ -61,13 +61,33 @@ pub(crate) enum Block {
         /// Its index in [`Document::running`].
         index: usize,
     },
-    /// The header, the footer, or both are hidden on the page that holds this.
+    /// The header, the footer, the master page, or some of them are hidden on the page that
+    /// holds this.
     Hide {
         /// Whether the header is hidden.
         header: bool,
         /// Whether the footer is hidden.
         footer: bool,
+        /// Whether the master page is hidden.
+        master_page: bool,
     },
+    /// From here, a new section's pages show these master pages of [`Document::running`] behind
+    /// their body, in place of the ones before.
+    MasterPages(MasterPages),
+}
+
+/// The master pages of a section, as indexes in [`Document::running`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct MasterPages {
+    /// The one for pages with an even number.
+    pub(crate) even: Option<usize>,
+    /// The one for pages with an odd number.
+    pub(crate) odd: Option<usize>,
+    /// The one for the last page of the section, in place of the other two.
+    pub(crate) last: Option<usize>,
+    /// The ones for the pages of the section with these numbers, counted from 1, in place of
+    /// all the others, sorted by number with one for each.
+    pub(crate) numbered: Vec<(u32, usize)>,
 }
 
 impl Block {
@@ -84,7 +104,11 @@ impl Block {
                 } => label.capacity(),
                 Role::Body | Role::Heading { .. } | Role::ListItem { .. } => 0,
             },
-            Self::Table(_) | Self::PageBreak | Self::Running { .. } | Self::Hide { .. } => 0,
+            Self::Table(_)
+            | Self::PageBreak
+            | Self::Running { .. }
+            | Self::Hide { .. }
+            | Self::MasterPages(_) => 0,
         }
     }
 }

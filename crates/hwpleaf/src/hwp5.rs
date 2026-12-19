@@ -39,7 +39,14 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
     budget.check()?;
     let mut index = 0usize;
     while let Some(data) = streams.read_section(index)? {
-        let (section, memos) = body::read_section(&data, limits.max_depth, budget);
+        let (mut section, memos, master_pages) =
+            body::read_section(&data, limits.max_depth, budget);
+        for master in master_pages {
+            if budget.bytes(size_of::<usize>()) {
+                section.master_pages.push(document.master_pages.len());
+                document.master_pages.push(master);
+            }
+        }
         budget.check()?;
         document.memos.extend(memos.into_iter().map(|memo| Memo {
             section: document.sections.len(),
