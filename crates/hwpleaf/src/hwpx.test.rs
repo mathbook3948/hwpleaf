@@ -290,6 +290,17 @@ fn a_click_here_field_that_is_not_dirty_leaves_out_its_guide() {
 }
 
 #[test]
+fn text_art_is_the_text_it_draws_one_line_per_line() {
+    let art = "<hp:textart id=\"1\" text=\"Big \u{240D}\u{240A}title\"><hp:shapeComment>art</hp:shapeComment></hp:textart>";
+    assert_eq!(
+        markdown(&p(&run(0, &(t("a") + art)))),
+        "a\n\nBig\\\ntitle\n"
+    );
+    let empty = "<hp:textart id=\"1\" text=\" \"/>";
+    assert_eq!(markdown(&p(&run(0, &(t("a") + empty)))), "a\n");
+}
+
+#[test]
 fn a_bookmark_is_an_anchor_only_when_a_link_targets_it() {
     let mark = "<hp:ctrl><hp:bookmark name=\"spot\"/></hp:ctrl>";
     let alone = markdown(&p(&run(0, &(mark.to_string() + &t("x")))));

@@ -28,6 +28,8 @@ use crate::xml::Element;
 use crate::xml::Ns;
 use crate::xml::Tree;
 
+const TEXT_ART_BREAK: &str = "\u{240D}\u{240A}";
+
 const SHAPES: [&str; 11] = [
     "rect",
     "ellipse",
@@ -540,12 +542,37 @@ impl Reader<'_> {
                 }
                 shape.kind = ShapeKind::Group(children);
             }
+            "textart" => shape.paragraphs = self.text_art(element),
             _ => {}
         }
         if let Some(text) = element.child(Ns::Paragraph, "drawText") {
             shape.paragraphs = self.list(text, depth);
         }
         shape
+    }
+
+    fn text_art(&mut self, element: Element<'_>) -> Vec<Paragraph> {
+        let text = element.attribute("text").unwrap_or_default();
+        if text.trim().is_empty() || !self.budget.node::<Paragraph>(0) {
+            return Vec::new();
+        }
+        let mut content = Content::default();
+        let lines = text
+            .split(TEXT_ART_BREAK)
+            .flat_map(|piece| piece.split('\n'))
+            .map(|line| line.strip_suffix('\r').unwrap_or(line));
+        for (at, line) in lines.enumerate() {
+            crate::work::add(1);
+            if at > 0 {
+                self.push(&mut content, Inline::LineBreak);
+            }
+            self.text(&mut content, line, 0);
+        }
+        self.flush(&mut content);
+        vec![Paragraph {
+            content: content.out,
+            ..Paragraph::default()
+        }]
     }
 
     fn equation(&mut self, element: Element<'_>, depth: usize) -> Control {

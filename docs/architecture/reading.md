@@ -44,7 +44,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - Content between an HWPX `deleteBegin` and the `deleteEnd` of the same id, text and controls alike and across runs and paragraphs, is left out, and inserted content stays, so the text is the final version that Hancom prints.
 - A `deleteBegin` opens a deletion only when a `deleteEnd` of the same id follows it in document order in the text of the same paragraph list, such as the section body or one cell, so a damaged or reused mark cannot remove the rest of the list.
 - A paragraph end that a deletion removes does not join the two paragraphs, and HWP 5.0 change tracking, which the specification does not lay out, is not read.
-- Text art is not read.
+- HWPX text art is the text its `text` attribute draws, one line for each U+240D U+240A pair or line feed, written as the content of a text box, and HWP 5.0 text art, whose record the specification does not lay out, is not read.
 - An HWP 5.0 file's streams are read through a compound file reader, and its records through one cursor over the stream bytes that bounds every size by the bytes left.
 - A record's children are the records after it with a greater level, and the cursor reads them in one pass with no index of the records.
 - Every node that either format reader, the conversion, and the Markdown writer build, and every id map of the HWPX header, is charged to one memory budget, `Limits::max_memory_bytes`, at its size when it is made.
