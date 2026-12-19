@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 use crate::budget::Budget;
 use crate::hwpx::head::Refs;
@@ -59,10 +60,11 @@ pub(crate) fn read_section(
         max_depth: max_depth.min(MAX_DEPTH),
         outline: None,
         page_start: None,
-        deletions: Vec::new(),
+        deletions: Deletions::default(),
     };
     let mut paragraphs = Vec::new();
     if let Some(root) = tree.root() {
+        reader.deletions.paired = paired_deletions(root, reader.budget);
         for child in reader.expand(root) {
             if !reader.budget.alive() {
                 break;
@@ -87,7 +89,64 @@ struct Reader<'a> {
     max_depth: usize,
     outline: Option<usize>,
     page_start: Option<u32>,
-    deletions: Vec<String>,
+    deletions: Deletions,
+}
+
+#[derive(Default)]
+struct Deletions {
+    paired: HashSet<String>,
+    open: HashMap<String, usize>,
+    depth: usize,
+}
+
+impl Deletions {
+    fn begin(&mut self, id: &str, budget: &mut Budget) {
+        if !self.paired.contains(id) {
+            return;
+        }
+        if let Some(count) = self.open.get_mut(id) {
+            *count += 1;
+        } else if budget.node::<(String, usize)>(id.len()) {
+            self.open.insert(id.to_string(), 1);
+        } else {
+            return;
+        }
+        self.depth += 1;
+    }
+
+    fn end(&mut self, id: &str) {
+        if let Some(count) = self.open.get_mut(id).filter(|count| **count > 0) {
+            *count -= 1;
+            self.depth -= 1;
+        }
+    }
+
+    fn active(&self) -> bool {
+        self.depth > 0
+    }
+}
+
+fn paired_deletions(root: Element<'_>, budget: &mut Budget) -> HashSet<String> {
+    let mut begins = HashSet::new();
+    let mut ends = HashSet::new();
+    let mut pending = vec![root];
+    while let Some(element) = pending.pop() {
+        for child in element.elements() {
+            crate::work::add(1);
+            if child.is(Ns::Paragraph, "deleteBegin") {
+                begins.insert(child.attribute("Id").unwrap_or_default());
+            } else if child.is(Ns::Paragraph, "deleteEnd") {
+                ends.insert(child.attribute("Id").unwrap_or_default());
+            } else {
+                pending.push(child);
+            }
+        }
+    }
+    begins
+        .intersection(&ends)
+        .filter(|id| budget.node::<String>(id.len()))
+        .map(|id| (*id).to_string())
+        .collect()
 }
 
 #[derive(Default)]
@@ -192,7 +251,7 @@ impl Reader<'_> {
             crate::work::add(1);
             match child.name() {
                 "t" if child.ns() == Ns::Paragraph => self.characters(child, shape, content),
-                _ if !self.deletions.is_empty() && child.name() != "secPr" => {}
+                _ if self.deletions.active() && child.name() != "secPr" => {}
                 "ctrl" if child.ns() == Ns::Paragraph => {
                     for control in self.expand(child) {
                         if let Some(made) = self.control(control, depth) {
@@ -213,18 +272,14 @@ impl Reader<'_> {
         for child in element.children() {
             match child {
                 Child::Element(inner) if inner.is(Ns::Paragraph, "deleteBegin") => {
-                    let id = inner.attribute("Id").unwrap_or_default().to_string();
-                    if self.budget.node::<String>(id.capacity()) {
-                        self.deletions.push(id);
-                    }
+                    let id = inner.attribute("Id").unwrap_or_default();
+                    self.deletions.begin(id, self.budget);
                 }
                 Child::Element(inner) if inner.is(Ns::Paragraph, "deleteEnd") => {
-                    let id = inner.attribute("Id").unwrap_or_default();
-                    if let Some(at) = self.deletions.iter().position(|open| open == id) {
-                        self.deletions.remove(at);
-                    }
+                    self.deletions
+                        .end(inner.attribute("Id").unwrap_or_default());
                 }
-                _ if !self.deletions.is_empty() => {}
+                _ if self.deletions.active() => {}
                 Child::Text(text) => self.text(content, text, shape),
                 Child::Element(inner) if inner.ns() == Ns::Paragraph => match inner.name() {
                     "lineBreak" => self.push(content, Inline::LineBreak),

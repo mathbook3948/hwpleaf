@@ -866,6 +866,13 @@ fn text_that_change_tracking_marks_deleted_is_left_out_and_inserted_text_stays()
 }
 
 #[test]
+fn a_deletion_that_never_ends_deletes_nothing() {
+    let start = text("a<hp:deleteBegin Id=\"7\" TcId=\"1\"/>b");
+    let rest = text("c<hp:deleteEnd Id=\"8\" TcId=\"1\" paraend=\"0\"/>d");
+    assert_eq!(markdown(&(start + &rest)), "ab\n\ncd\n");
+}
+
+#[test]
 fn a_deletion_drops_the_tables_and_whole_paragraphs_it_spans() {
     let inner = table(&[vec![cell(0, 0, 1, 1, "old")]]);
     let start = p(&run(

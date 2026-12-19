@@ -38,6 +38,19 @@ fn many_text_pieces_in_one_text_element_cost_work_in_proportion() {
 }
 
 #[test]
+fn many_deletions_open_at_once_cost_work_in_proportion() {
+    assert_linear(|n| {
+        let begins: String = (0..n * 10)
+            .map(|k| format!("<hp:deleteBegin Id=\"{k}\"/>x"))
+            .collect();
+        let ends: String = (0..n * 10)
+            .map(|k| format!("<hp:deleteEnd Id=\"{k}\"/>y"))
+            .collect();
+        text(&(begins + &ends))
+    });
+}
+
+#[test]
 fn many_attributes_on_one_element_cost_work_in_proportion() {
     assert_linear(|n| {
         let attributes: String = (0..n * 10).map(|k| format!(" a{k}=\"v\"")).collect();
