@@ -87,6 +87,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A table with a cell the file marks as a header cell, through the `header` attribute of HWPX or bit 18 of a cell's list header attributes in HWP 5.0, stays a table even with one column, since a header row titles data such as a list of names.
 - A table of one cell that sits in its line as a character, with text on both sides of it in its paragraph, and frames one paragraph of body text without a caption, such as a boxed word in a sentence, is written as that text in its line, with a space only where a Latin letter or digit of the box would touch one beside it, so Korean text around a box stays joined as it reads.
 - A box inside a link stays a block, since its text may hold a link of its own.
+- A drawn box, such as a rectangle, follows the same rule as a table of one cell: placed as a character with text on both sides of it in its paragraph, without a caption, its one paragraph of body text is written in its line, such as a boxed word in an exam passage.
 - A table of one row whose filled cells each hold one paragraph of body text is a line of boxes side by side, such as a numbered title box or the date line of a press release, and is written as one paragraph of those texts with a space between cells.
 - A table of one row with a cell of several paragraphs, a heading, a list, or a table stays a table, since its cells read as columns.
 - A table with empty rows under its one filled row stays a table, since it is the header of a form waiting to be filled in.

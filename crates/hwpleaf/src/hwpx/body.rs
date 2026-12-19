@@ -562,9 +562,7 @@ impl<'a> Reader<'a> {
             rows: element.number("rowCnt").unwrap_or(0),
             cols: element.number("colCnt").unwrap_or(0),
             caption: self.caption(element, depth),
-            in_line: element
-                .child(Ns::Paragraph, "pos")
-                .is_some_and(|pos| pos.attribute("treatAsChar") == Some("1")),
+            in_line: treated_as_char(element),
             ..Table::default()
         };
         for row in element.elements().filter(|e| e.is(Ns::Paragraph, "tr")) {
@@ -595,6 +593,7 @@ impl<'a> Reader<'a> {
         let mut shape = self.shape_body(element, depth);
         shape.description = comment(element);
         shape.caption = self.caption(element, depth);
+        shape.in_line = treated_as_char(element);
         shape
     }
 
@@ -737,6 +736,12 @@ fn comment(element: Element<'_>) -> String {
         .child(Ns::Paragraph, "shapeComment")
         .map(Element::text)
         .unwrap_or_default()
+}
+
+fn treated_as_char(element: Element<'_>) -> bool {
+    element
+        .child(Ns::Paragraph, "pos")
+        .is_some_and(|pos| pos.attribute("treatAsChar") == Some("1"))
 }
 
 fn note_mark(section: Element<'_>, name: &str) -> Option<NoteMark> {

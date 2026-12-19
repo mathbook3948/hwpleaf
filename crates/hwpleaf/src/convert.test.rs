@@ -806,6 +806,29 @@ fn the_text_of_a_text_box_follows_the_paragraph_that_holds_it() {
 }
 
 #[test]
+fn a_text_box_set_in_a_line_of_text_is_written_in_that_line() {
+    let boxed = |paras: &[Para]| crate::fixture::in_line_text_box(1, paras);
+    let para = Para::new()
+        .text("all ")
+        .control(11, b"gso ", boxed(&[Para::new().text("word")]))
+        .text(" here");
+    assert_eq!(plain(&[para]), "all word here\n");
+    let two = Para::new()
+        .text("all ")
+        .control(
+            11,
+            b"gso ",
+            boxed(&[Para::new().text("one"), Para::new().text("two")]),
+        )
+        .text(" here");
+    assert_eq!(plain(&[two]), "all  here\n\none\n\ntwo\n");
+    let at_end = Para::new()
+        .text("end ")
+        .control(11, b"gso ", boxed(&[Para::new().text("word")]));
+    assert_eq!(plain(&[at_end]), "end\n\nword\n");
+}
+
+#[test]
 fn a_group_gives_the_pictures_and_text_of_its_members() {
     let members = vec![
         picture_component(3, 1),

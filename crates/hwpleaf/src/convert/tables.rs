@@ -58,11 +58,8 @@ impl Converter<'_> {
             if table.in_line
                 && in_text
                 && caption.is_empty()
-                && let [Block::Paragraph(paragraph)] = content.as_mut_slice()
-                && paragraph.role == Role::Body
+                && let Some(inlines) = text_in_line(&mut content)
             {
-                let mut inlines = std::mem::take(&mut paragraph.inlines);
-                in_line_math(&mut inlines);
                 return inlines;
             }
             after.append(&mut content);
@@ -210,6 +207,20 @@ fn line_of_boxes(table: &Table, converted: &mut model::Table) -> Option<model::P
         role: Role::Body,
         inlines,
     })
+}
+
+/// The inlines of `content` when it is one paragraph of body text, which a box sitting in its
+/// line between text writes in that line, with its math kept in the line.
+pub(super) fn text_in_line(content: &mut [Block]) -> Option<Vec<Inline>> {
+    let [Block::Paragraph(paragraph)] = content else {
+        return None;
+    };
+    if paragraph.role != Role::Body {
+        return None;
+    }
+    let mut inlines = std::mem::take(&mut paragraph.inlines);
+    in_line_math(&mut inlines);
+    Some(inlines)
 }
 
 fn in_line_math(inlines: &mut [Inline]) {

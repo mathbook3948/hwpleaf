@@ -761,7 +761,17 @@ pub(crate) fn storage_data(id: u16) -> Vec<u8> {
 }
 
 pub(crate) fn text_box(level: u16, paras: &[Para]) -> Vec<u8> {
-    let mut out = control_header(level, b"gso ", &common(""));
+    text_box_placed(level, paras, false)
+}
+
+pub(crate) fn in_line_text_box(level: u16, paras: &[Para]) -> Vec<u8> {
+    text_box_placed(level, paras, true)
+}
+
+fn text_box_placed(level: u16, paras: &[Para], in_line: bool) -> Vec<u8> {
+    let mut placement = common("");
+    placement[0] = u8::from(in_line);
+    let mut out = control_header(level, b"gso ", &placement);
     out.extend(record(0x4C, level + 1, &id(b"$rec")));
     out.extend(list_header(level + 2, paras.len(), &[]));
     out.extend(paragraphs(level + 2, paras));

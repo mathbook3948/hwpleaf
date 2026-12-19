@@ -1,5 +1,6 @@
 use crate::convert::Around;
 use crate::convert::Converter;
+use crate::convert::tables::text_in_line;
 use crate::model::Inline;
 use crate::source::BinItem;
 use crate::source::CaptionSide;
@@ -34,12 +35,23 @@ fn is_automatic(description: &str) -> bool {
 
 impl Converter<'_> {
     /// The pictures of a shape as images, and its text and caption as blocks around the
-    /// paragraph that holds it.
-    pub(super) fn shape(&mut self, shape: &Shape, around: &mut Around) -> Vec<Inline> {
-        let mut inlines = Vec::new();
-        self.shape_into(shape, &mut inlines, around);
+    /// paragraph that holds it. When a drawn box without a caption sits in its line `in_text`,
+    /// with text on both sides of it, and its text is one paragraph of body text, that text is
+    /// returned as inlines for the line.
+    pub(super) fn shape(
+        &mut self,
+        shape: &Shape,
+        in_text: bool,
+        around: &mut Around,
+    ) -> Vec<Inline> {
         let mut caption = Vec::new();
         self.paragraphs(&shape.caption.paragraphs, false, &mut caption);
+        let in_line = in_text
+            && shape.in_line
+            && caption.is_empty()
+            && matches!(shape.kind, ShapeKind::Other);
+        let mut inlines = Vec::new();
+        self.shape_into(shape, in_line, &mut inlines, around);
         match shape.caption.side {
             CaptionSide::Top | CaptionSide::Left => around.before.append(&mut caption),
             CaptionSide::Bottom | CaptionSide::Right => around.after.append(&mut caption),
@@ -47,7 +59,13 @@ impl Converter<'_> {
         inlines
     }
 
-    fn shape_into(&mut self, shape: &Shape, inlines: &mut Vec<Inline>, around: &mut Around) {
+    fn shape_into(
+        &mut self,
+        shape: &Shape,
+        in_line: bool,
+        inlines: &mut Vec<Inline>,
+        around: &mut Around,
+    ) {
         crate::work::add(1);
         match &shape.kind {
             ShapeKind::Picture { bin_item } => {
@@ -59,7 +77,7 @@ impl Converter<'_> {
             }
             ShapeKind::Group(children) => {
                 for child in children {
-                    self.shape_into(child, inlines, around);
+                    self.shape_into(child, false, inlines, around);
                 }
             }
             ShapeKind::Chart { chart } => {
@@ -81,7 +99,13 @@ impl Converter<'_> {
             }
             ShapeKind::Other => {}
         }
-        self.paragraphs(&shape.paragraphs, false, &mut around.after);
+        let mut content = Vec::new();
+        self.paragraphs(&shape.paragraphs, false, &mut content);
+        if in_line && let Some(mut line) = text_in_line(&mut content) {
+            inlines.append(&mut line);
+        } else {
+            around.after.append(&mut content);
+        }
     }
 
     fn bin_target(&self, index: usize) -> Option<String> {
