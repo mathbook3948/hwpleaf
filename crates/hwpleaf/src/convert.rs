@@ -34,6 +34,7 @@ use crate::source::Numbering;
 use crate::source::SymbolFont;
 
 const MAX_HEADING_LEVEL: u8 = 6;
+const MAX_STYLE_HEADING_LINES: usize = 2;
 
 /// Turns the source model of a document into its Markdown model, charging every node it builds
 /// to `budget`.
@@ -420,7 +421,12 @@ impl Converter<'_> {
                 marker: Marker::Bullet,
             };
         }
-        let level = self.style_levels.get(paragraph.style).copied().flatten();
+        let level = self
+            .style_levels
+            .get(paragraph.style)
+            .copied()
+            .flatten()
+            .filter(|_| paragraph.lines <= MAX_STYLE_HEADING_LINES);
         match level {
             Some(level) => Role::Heading {
                 level: heading_level(level),

@@ -178,6 +178,24 @@ fn a_style_named_outline_makes_a_heading_without_a_label() {
 }
 
 #[test]
+fn a_style_named_outline_on_more_than_two_lines_is_body_text() {
+    let paras = vec![
+        Para::new()
+            .style(1)
+            .lines(&[(0, 0), (1000, 0)])
+            .text("Title two"),
+        Para::new()
+            .style(1)
+            .lines(&[(2000, 0), (3000, 0), (4000, 0)])
+            .text("A long paragraph of body text"),
+    ];
+    assert_eq!(
+        markdown(&outline_shapes(), &paras),
+        "## Title two\n\nA long paragraph of body text\n"
+    );
+}
+
+#[test]
 fn the_outline_label_is_empty_when_the_numbering_shows_none() {
     let mut shapes = outline_shapes();
     shapes.numberings = vec![numbering(&[("", 0)])];

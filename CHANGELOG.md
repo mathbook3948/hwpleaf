@@ -9,6 +9,7 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 - Show a picture in a merged table cell once, instead of repeating it in every row the cell spans, such as the logo beside an exam paper's running title.
 - Write a table that only frames other content, one filled cell to a row with a table among them, such as the outer box of an official letter or a titled box like `<보 기>` above its table, as the blocks it holds, so its title and paragraphs read as text and the tables inside become Markdown tables instead of HTML squeezed into a cell.
 - Write a table that only frames other content, a table of one column or one filled cell to a row with a table among them, such as the outer box of an official letter, a boxed headline, or a titled box like `<보 기>` above its table, as the blocks it holds, so its title and paragraphs read as text and the tables inside become Markdown tables instead of HTML squeezed into a cell.
+- Write a paragraph of body text whose style is named for an outline level, such as `개요 2`, as a paragraph instead of a heading when it runs over more than two lines, so a report that uses the style for its text no longer turns whole paragraphs into headings.
 
 ## 0.2.0
 
