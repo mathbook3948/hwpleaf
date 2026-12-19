@@ -365,6 +365,22 @@ fn a_memo_is_a_comment_after_the_text_it_marks_with_its_author() {
     );
 }
 
+#[test]
+fn memo_fields_of_one_number_share_one_comment() {
+    let begin = |id: u32| {
+        format!(
+            "<hp:ctrl><hp:fieldBegin id=\"{id}\" type=\"MEMO\"><hp:parameters><hp:stringParam name=\"Command\">MEMO/65535/1/1/1/kim/\\;;</hp:stringParam></hp:parameters>{}</hp:fieldBegin></hp:ctrl>",
+            sub_list(&text("check this"))
+        )
+    };
+    let end = |id: u32| format!("<hp:ctrl><hp:fieldEnd beginIDRef=\"{id}\"/></hp:ctrl>");
+    let body = begin(5) + &t("one") + &end(5) + &t(" ") + &begin(6) + &t("two") + &end(6);
+    assert_eq!(
+        markdown(&p(&run(0, &body))),
+        "one[^c1] two[^c1]\n\n[^c1]: **kim** check this\n"
+    );
+}
+
 fn running(tag: &str, apply: &str, words: &str) -> String {
     format!(
         "<hp:ctrl><hp:{tag} applyPageType=\"{apply}\">{}</hp:{tag}></hp:ctrl>",

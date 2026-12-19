@@ -49,6 +49,7 @@ pub(crate) fn convert(
         notes: Vec::new(),
         comments: Vec::new(),
         memos,
+        section: 0,
         running: Vec::new(),
         in_body: false,
         in_running: false,
@@ -63,6 +64,7 @@ pub(crate) fn convert(
     let mut blocks = Vec::new();
     for (index, section) in document.sections.iter().enumerate() {
         converter.outline = section.outline_numbering;
+        converter.section = index;
         if index > 0 {
             converter.block(&mut blocks, Block::PageBreak);
         }
@@ -97,7 +99,8 @@ struct Converter<'s> {
     budget: &'s mut Budget,
     notes: Vec<model::Note>,
     comments: Vec<model::Note>,
-    memos: HashMap<u32, Memo>,
+    memos: HashMap<(usize, u32), Memo>,
+    section: usize,
     running: Vec<model::Running>,
     in_body: bool,
     in_running: bool,
@@ -128,13 +131,18 @@ enum Memo {
     Comment(Option<usize>),
 }
 
-fn memos_by_number(document: &source::Document, budget: &mut Budget) -> HashMap<u32, Memo> {
+fn memos_by_number(
+    document: &source::Document,
+    budget: &mut Budget,
+) -> HashMap<(usize, u32), Memo> {
     let mut memos = HashMap::new();
     for (index, memo) in document.memos.iter().enumerate() {
         if !budget.bytes(MAP_ENTRY) {
             break;
         }
-        memos.entry(memo.number).or_insert(Memo::Unread(index));
+        memos
+            .entry((memo.section, memo.number))
+            .or_insert(Memo::Unread(index));
     }
     memos
 }
@@ -240,23 +248,35 @@ impl Converter<'_> {
     fn memo_comment(
         &mut self,
         author: &str,
-        number: u32,
+        number: Option<u32>,
         paragraphs: &[source::Paragraph],
     ) -> Option<usize> {
+        let key = number.map(|number| (self.section, number));
+        let known = key.and_then(|key| self.memos.get(&key));
         if !paragraphs.is_empty() {
-            return self.comment(author, paragraphs);
+            if let Some(Memo::Comment(index)) = known {
+                return *index;
+            }
+            let index = self.comment(author, paragraphs);
+            if let Some(key) = key
+                && self.budget.bytes(MAP_ENTRY)
+            {
+                self.memos.insert(key, Memo::Comment(index));
+            }
+            return index;
         }
-        match self.memos.get(&number)? {
+        let key = key?;
+        match self.memos.get(&key)? {
             Memo::Comment(index) => *index,
             Memo::Unread(at) => {
                 let at = *at;
-                self.memos.insert(number, Memo::Comment(None));
+                self.memos.insert(key, Memo::Comment(None));
                 let source = self.source;
                 let index = source
                     .memos
                     .get(at)
                     .and_then(|memo| self.comment(author, &memo.paragraphs));
-                self.memos.insert(number, Memo::Comment(index));
+                self.memos.insert(key, Memo::Comment(index));
                 index
             }
         }

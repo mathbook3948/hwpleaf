@@ -29,6 +29,8 @@ pub(crate) struct Document {
 /// The text of a memo kept apart from the field it annotates.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Memo {
+    /// The index of the section that keeps it.
+    pub(crate) section: usize,
     /// The number that its field gives.
     pub(crate) number: u32,
     /// Its content.
@@ -577,8 +579,9 @@ pub(crate) enum FieldKind {
     Memo {
         /// Who wrote it, or empty.
         author: String,
-        /// The number that ties it to text kept apart, as HWP 5.0 keeps it.
-        number: u32,
+        /// The number that ties it to text kept apart, as HWP 5.0 keeps it, when its command
+        /// gives one.
+        number: Option<u32>,
         /// Its content, when the field itself holds it, as HWPX does.
         paragraphs: Vec<Paragraph>,
     },
@@ -825,10 +828,10 @@ pub(crate) fn text_art_lines(text: &str) -> impl Iterator<Item = &str> {
 
 /// The author and the number of a memo field from its command, such as
 /// `MEMO/65535/1/3778516224/30984381/user/\;;`, where the third part is the number and the sixth
-/// the author.
-pub(crate) fn memo_command(command: &str) -> (String, u32) {
+/// the author, with no number when the third part is not one.
+pub(crate) fn memo_command(command: &str) -> (String, Option<u32>) {
     let mut parts = command.split('/');
-    let number = parts.nth(2).and_then(|part| part.parse().ok()).unwrap_or(0);
+    let number = parts.nth(2).and_then(|part| part.parse().ok());
     let author = parts.nth(2).unwrap_or_default().to_string();
     (author, number)
 }

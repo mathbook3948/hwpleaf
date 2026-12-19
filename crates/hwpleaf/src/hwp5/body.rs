@@ -76,6 +76,7 @@ const RUBY: u32 = id(b"tdut");
 const OVERLAP: u32 = id(b"tcps");
 const FIELD_START: u16 = 3;
 const UNKNOWN_FIELD: u32 = id(b"%unk");
+const MEMO_FIELD: u32 = id(b"%%me");
 const MEMO_COMMAND: &str = "MEMO/";
 const HIDDEN_COMMENT: u32 = id(b"tcmt");
 const PAGE_HIDING: u32 = id(b"pghd");
@@ -257,7 +258,11 @@ impl<'a> Reader<'_, 'a> {
         self.take();
         let paragraphs = self.list(header, depth.saturating_add(1));
         if self.budget.node::<Memo>(0) {
-            self.memos.push(Memo { number, paragraphs });
+            self.memos.push(Memo {
+                section: 0,
+                number,
+                paragraphs,
+            });
         }
     }
 
@@ -310,7 +315,7 @@ impl<'a> Reader<'_, 'a> {
                 1..=3 | 11 | 12 | 14..=18 | 21..=23 => {
                     let wanted = embedded_id(&units, position);
                     let mut next = queues.get_mut(&wanted).and_then(VecDeque::pop_front);
-                    if next.is_none() && unit == FIELD_START {
+                    if next.is_none() && unit == FIELD_START && wanted == MEMO_FIELD {
                         next = queues.get_mut(&UNKNOWN_FIELD).and_then(VecDeque::pop_front);
                     }
                     if let Some(control) = next.flatten()
