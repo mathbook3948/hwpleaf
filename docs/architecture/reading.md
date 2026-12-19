@@ -75,7 +75,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A caption is written before or after its table or shape by its side, and its automatic number is written as digits.
 - Footnotes and endnotes share one numbering in order of first reference, and a note drops its own automatic number.
 - A picture is an image whose target is the path of its binary item and whose alt text is its description with whitespace collapsed.
-- A picture that refers to no binary item the file holds and has no alt text draws an empty frame, so it is not written, while one with alt text keeps it as an image with an empty target.
+- A picture that refers to no image item, embedded or linked, and has no alt text draws an empty frame, so it is not written, while one with alt text keeps it as an image with an empty target.
 - A description that starts with Hancom's fixed picture sentence, in Korean or English, and holds only `label: value` lines after it is the automatic description and gives no alt text.
 - The text of a text box or drawing object becomes blocks after the paragraph that holds it.
 - A bookmark is written as an anchor only when a link targets it, and only its first start in the body counts.
