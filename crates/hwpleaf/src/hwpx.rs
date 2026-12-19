@@ -15,6 +15,7 @@ use crate::error::ErrorKind;
 use crate::limits::Limits;
 use crate::source::BinItem;
 use crate::source::Document;
+use crate::source::ole_references;
 use crate::xml::Tree;
 use crate::zip::Archive;
 
@@ -67,7 +68,6 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
     }
     budget.check()?;
     let charts = read_charts(&mut archive, &mut document, limits, budget)?;
-    read_storage_charts(&mut archive, &mut document, limits, budget)?;
     for name in &package.sections {
         let Some(data) = archive.read(name)? else {
             continue;
@@ -85,6 +85,7 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
             "the ZIP archive has no HWPX section, so it is not an HWPX document",
         ));
     }
+    read_storage_charts(&mut archive, &mut document, limits, budget)?;
     Ok(document)
 }
 
@@ -127,15 +128,13 @@ fn read_storage_charts(
     budget: &mut Budget,
 ) -> Result<(), Error> {
     let max_bytes = usize::try_from(limits.max_stream_bytes).unwrap_or(usize::MAX);
-    for item in &mut document.bin_items {
+    let used = ole_references(&document.sections, document.bin_items.len());
+    for (item, used) in document.bin_items.iter_mut().zip(used) {
         let BinItem::Storage { path, chart } = item else {
             continue;
         };
-        let data = match archive.read(path) {
-            Ok(Some(data)) => data,
-            Ok(None) => continue,
-            Err(error) if error.kind() == ErrorKind::LimitExceeded => return Err(error),
-            Err(_) => continue,
+        let Some(data) = used.then(|| archive.read(path).ok().flatten()).flatten() else {
+            continue;
         };
         let read = chart::from_storage(&data, max_bytes, limits.max_depth, budget);
         drop(data);

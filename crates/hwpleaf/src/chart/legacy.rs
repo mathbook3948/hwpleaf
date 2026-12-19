@@ -39,10 +39,11 @@ pub(super) fn read(contents: &[u8], budget: &mut Budget) -> Option<Chart> {
         return None;
     }
     let mut labels = Vec::new();
-    let mut series = vec![ChartSeries::default(); columns - 1];
-    if !budget.node::<Vec<ChartSeries>>(series.len().saturating_mul(size_of::<ChartSeries>())) {
+    let count = columns - 1;
+    if !budget.node::<Vec<ChartSeries>>(count.saturating_mul(size_of::<ChartSeries>())) {
         return None;
     }
+    let mut series = vec![ChartSeries::default(); count];
     for cell in 0..cells {
         crate::work::add(1);
         let Some(text) = stream.cell()? else {

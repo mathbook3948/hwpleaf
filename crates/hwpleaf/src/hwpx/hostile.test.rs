@@ -268,3 +268,23 @@ fn a_damaged_ole_storage_is_skipped() {
     bytes[at] = b'N';
     assert_eq!(crate::to_markdown(&bytes).unwrap(), "a\n");
 }
+
+#[test]
+fn an_ole_object_over_the_part_limit_is_skipped_and_the_text_stays() {
+    let big = vec![7u8; 64 * 1024];
+    let items = "<opf:item id=\"ole1\" href=\"BinData/ole1.ole\" isEmbeded=\"1\"/><opf:item id=\"ole2\" href=\"BinData/ole2.ole\" isEmbeded=\"1\"/>";
+    let body = p(&run(0, "<hp:t>a</hp:t><hp:ole binaryItemIDRef=\"ole1\"/>"));
+    let bytes = crate::hwpx::fixture::package_with(
+        &header(),
+        &[section(&body)],
+        items,
+        &[("BinData/ole1.ole", &big), ("BinData/ole2.ole", &big)],
+        false,
+    );
+    let limits = Limits {
+        max_stream_bytes: 16 * 1024,
+        ..Limits::default()
+    };
+    let text = crate::to_markdown_with(&bytes, &Options::default().limits(limits)).unwrap();
+    assert_eq!(text, "a\n");
+}
