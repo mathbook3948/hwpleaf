@@ -1,4 +1,8 @@
 use crate::convert::Converter;
+use crate::convert::first_char;
+use crate::convert::last_char;
+use crate::convert::lone_equation_is_display;
+use crate::convert::space;
 use crate::model;
 use crate::model::Block;
 use crate::model::Inline;
@@ -11,9 +15,11 @@ use crate::source::Table;
 impl Converter<'_> {
     /// Appends a table, with its caption before or after it, to `after`. A table that frames one
     /// cell, its only cell or the one cell that is not empty, is a frame around that cell's
-    /// content, as a text box is, so its content is appended as blocks, or, when the table sits
-    /// in its line `in_text`, with text on both sides of it, and frames one paragraph of body
-    /// text without a caption, returned as inlines for that line.
+    /// content, as a text box is, so its content is appended as blocks. A table of one row whose
+    /// filled cells each hold one paragraph of body text is a line of boxes side by side and is
+    /// appended as one paragraph of those texts. When the table sits in its line `in_text`, with
+    /// text on both sides of it, and its content is one paragraph of body text without a caption,
+    /// that text is returned as inlines for the line.
     pub(super) fn table(
         &mut self,
         table: &Table,
@@ -26,20 +32,32 @@ impl Converter<'_> {
         if before_table {
             after.append(&mut caption);
         }
-        if let Some(cell) = framed(table) {
+        let content = if let Some(cell) = framed(table) {
             let mut content = Vec::new();
             self.paragraphs(&cell.paragraphs, false, &mut content);
+            Some(content)
+        } else if let Some(mut converted) = self.grid(table) {
+            if let Some(line) = line_of_boxes(table, &mut converted) {
+                Some(vec![Block::Paragraph(line)])
+            } else {
+                self.block(after, Block::Table(converted));
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(mut content) = content {
             if table.in_line
                 && in_text
                 && caption.is_empty()
                 && let [Block::Paragraph(paragraph)] = content.as_mut_slice()
                 && paragraph.role == Role::Body
             {
-                return std::mem::take(&mut paragraph.inlines);
+                let mut inlines = std::mem::take(&mut paragraph.inlines);
+                in_line_math(&mut inlines);
+                return inlines;
             }
             after.append(&mut content);
-        } else if let Some(converted) = self.grid(table) {
-            self.block(after, Block::Table(converted));
         }
         after.append(&mut caption);
         Vec::new()
@@ -107,6 +125,58 @@ fn framed(table: &Table) -> Option<&Cell> {
     match (filled.next(), filled.next()) {
         (Some(cell), None) => Some(cell),
         _ => None,
+    }
+}
+
+fn line_of_boxes(table: &Table, converted: &mut model::Table) -> Option<model::Paragraph> {
+    let [row] = converted.rows.as_mut_slice() else {
+        return None;
+    };
+    let first = table.cells.first()?.row;
+    if table.cells.iter().any(|cell| cell.row != first) {
+        return None;
+    }
+    let mut sources: Vec<&Cell> = table.cells.iter().collect();
+    sources.sort_by_key(|cell| cell.col);
+    if sources.len() != row.cells.len() {
+        return None;
+    }
+    let mut filled = Vec::new();
+    for (source, cell) in sources.iter().zip(row.cells.iter_mut()) {
+        if is_empty(source) {
+            continue;
+        }
+        match cell.blocks.as_mut_slice() {
+            [Block::Paragraph(paragraph)] if paragraph.role == Role::Body => {
+                filled.push(&mut paragraph.inlines);
+            }
+            _ => return None,
+        }
+    }
+    if filled.len() < 2 {
+        return None;
+    }
+    let mut inlines = Vec::new();
+    for part in filled {
+        let blank = |c: Option<char>| c.is_some_and(char::is_whitespace);
+        if !inlines.is_empty() && !blank(last_char(&inlines)) && !blank(first_char(part)) {
+            inlines.push(space());
+        }
+        inlines.append(part);
+    }
+    in_line_math(&mut inlines);
+    lone_equation_is_display(&mut inlines);
+    Some(model::Paragraph {
+        role: Role::Body,
+        inlines,
+    })
+}
+
+fn in_line_math(inlines: &mut [Inline]) {
+    for inline in inlines {
+        if let Inline::Math { display, .. } = inline {
+            *display = false;
+        }
     }
 }
 

@@ -4,6 +4,7 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+- Write a table of one row of short boxes, such as a numbered title box like `붙임 1 | 개요` or the date line of a press release, as one line of text instead of a table with a header and no rows.
 - Leave out the empty columns and rows of a table, which Hancom layouts such as organization charts and boxed forms make by the dozen, so a table keeps only the columns and rows that hold text.
 - Write a table that pads one filled cell with empty cells, as title boxes, label boxes, and boxes around a whole document often do, as that cell's content, like a table of one cell.
 - Write a box set as a character in a sentence, such as a boxed word or a label like `신규`, in its sentence instead of after the paragraph.
