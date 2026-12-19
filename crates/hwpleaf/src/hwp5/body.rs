@@ -20,6 +20,7 @@ use crate::source::FieldKind;
 use crate::source::Frame;
 use crate::source::HeaderFooterKind;
 use crate::source::Inline;
+use crate::source::Memo;
 use crate::source::NoteKind;
 use crate::source::PageSet;
 use crate::source::Paragraph;
@@ -59,6 +60,7 @@ const SHAPE_COMPONENT_TEXT_ART: u16 = 0x5A;
 const FORM_OBJECT: u16 = 0x5B;
 const CTRL_DATA: u16 = 0x57;
 const EQEDIT: u16 = 0x58;
+const MEMO_LIST: u16 = 0x5D;
 
 const SECTION_DEFINITION: u32 = id(b"secd");
 const TABLE_CONTROL: u32 = id(b"tbl ");
@@ -72,6 +74,9 @@ const BOOKMARK: u32 = id(b"bokm");
 const AUTO_NUMBER: u32 = id(b"atno");
 const RUBY: u32 = id(b"tdut");
 const OVERLAP: u32 = id(b"tcps");
+const FIELD_START: u16 = 3;
+const UNKNOWN_FIELD: u32 = id(b"%unk");
+const MEMO_COMMAND: &str = "MEMO/";
 const HIDDEN_COMMENT: u32 = id(b"tcmt");
 const PAGE_HIDING: u32 = id(b"pghd");
 const FORM: u32 = id(b"form");
@@ -99,20 +104,26 @@ const fn id(name: &[u8; 4]) -> u32 {
 
 /// Reads the paragraphs of one `BodyText` section stream, charging every node it builds to
 /// `budget`.
-pub(crate) fn read_section(bytes: &[u8], max_depth: usize, budget: &mut Budget) -> Section {
+pub(crate) fn read_section(
+    bytes: &[u8],
+    max_depth: usize,
+    budget: &mut Budget,
+) -> (Section, Vec<Memo>) {
     let mut reader = Reader {
         cursor: Cursor::new(bytes),
         budget,
         max_depth: max_depth.min(MAX_DEPTH),
         outline: None,
         page_start: None,
+        memos: Vec::new(),
     };
     let paragraphs = reader.top();
-    Section {
+    let section = Section {
         paragraphs,
         outline_numbering: reader.outline,
         page_start: reader.page_start,
-    }
+    };
+    (section, reader.memos)
 }
 
 struct Reader<'r, 'a> {
@@ -121,6 +132,7 @@ struct Reader<'r, 'a> {
     max_depth: usize,
     outline: Option<usize>,
     page_start: Option<u32>,
+    memos: Vec<Memo>,
 }
 
 type Pending = HashMap<u32, VecDeque<Option<Control>>>;
@@ -218,6 +230,7 @@ impl<'a> Reader<'_, 'a> {
                     fields.seek(LINE_SEGMENT_FLAGS_AT);
                     paragraph.starts_page = fields.u32() & FIRST_LINE_OF_PAGE != 0;
                 }
+                MEMO_LIST => self.memo(record, depth),
                 CTRL_HEADER => {
                     let id = Fields::new(record.data).u32();
                     let control = self.control(record, depth);
@@ -231,6 +244,21 @@ impl<'a> Reader<'_, 'a> {
         }
         paragraph.content = self.content(text, &runs, pending);
         paragraph
+    }
+
+    fn memo(&mut self, record: Record<'a>, depth: usize) {
+        let number = Fields::new(record.data).u32();
+        let Some(header) = self
+            .peek()
+            .filter(|next| next.tag == LIST_HEADER && next.level == record.level)
+        else {
+            return;
+        };
+        self.take();
+        let paragraphs = self.list(header, depth.saturating_add(1));
+        if self.budget.node::<Memo>(0) {
+            self.memos.push(Memo { number, paragraphs });
+        }
     }
 
     fn content(&mut self, text: &[u8], runs: &[(u32, usize)], mut queues: Pending) -> Vec<Inline> {
@@ -281,7 +309,10 @@ impl<'a> Reader<'_, 'a> {
                 4 => self.push(&mut out, Inline::Control(Box::new(Control::FieldEnd))),
                 1..=3 | 11 | 12 | 14..=18 | 21..=23 => {
                     let wanted = embedded_id(&units, position);
-                    let next = queues.get_mut(&wanted).and_then(VecDeque::pop_front);
+                    let mut next = queues.get_mut(&wanted).and_then(VecDeque::pop_front);
+                    if next.is_none() && unit == FIELD_START {
+                        next = queues.get_mut(&UNKNOWN_FIELD).and_then(VecDeque::pop_front);
+                    }
                     if let Some(control) = next.flatten()
                         && self.budget.node::<Inline>(size_of::<Control>())
                     {
@@ -417,6 +448,14 @@ impl<'a> Reader<'_, 'a> {
                         guide: (attributes & FIELD_FILLED == 0)
                             .then(|| crate::source::click_here_guide(&command)),
                     },
+                    _ if command.starts_with(MEMO_COMMAND) => {
+                        let (author, number) = crate::source::memo_command(&command);
+                        FieldKind::Memo {
+                            author,
+                            number,
+                            paragraphs: Vec::new(),
+                        }
+                    }
                     _ => FieldKind::Other(String::from_utf8_lossy(&other.to_be_bytes()).into()),
                 };
                 Some(Control::FieldBegin(Field { kind }))

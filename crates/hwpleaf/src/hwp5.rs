@@ -38,9 +38,10 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
     budget.check()?;
     let mut index = 0usize;
     while let Some(data) = streams.read_section(index)? {
-        let section = body::read_section(&data, limits.max_depth, budget);
+        let (section, memos) = body::read_section(&data, limits.max_depth, budget);
         budget.check()?;
         document.sections.push(section);
+        document.memos.extend(memos);
         index = index.saturating_add(1);
     }
     if document.sections.is_empty() {

@@ -5,6 +5,9 @@ pub(crate) struct Document {
     pub(crate) blocks: Vec<Block>,
     /// The footnotes and endnotes that the body refers to, in the order of their first reference.
     pub(crate) notes: Vec<Note>,
+    /// The memos and hidden comments that the body refers to, in the order of their first
+    /// reference, each opening with its author when it names one.
+    pub(crate) comments: Vec<Note>,
     /// The headers and footers that [`Block::Running`] refers to.
     pub(crate) running: Vec<Running>,
 }
@@ -183,6 +186,8 @@ pub(crate) enum Inline {
     LineBreak,
     /// A reference to the note at this index of [`Document::notes`].
     NoteRef(usize),
+    /// A reference to the comment at this index of [`Document::comments`].
+    CommentRef(usize),
     /// An equation as LaTeX.
     Math {
         /// The LaTeX, without delimiters.
@@ -213,7 +218,7 @@ impl Inline {
             Self::Image { alt, target } => alt
                 .capacity()
                 .saturating_add(target.as_ref().map_or(0, String::capacity)),
-            Self::LineBreak | Self::NoteRef(_) | Self::PageNumber => 0,
+            Self::LineBreak | Self::NoteRef(_) | Self::CommentRef(_) | Self::PageNumber => 0,
         }
     }
 }

@@ -12,11 +12,21 @@ const NOTE_INDENT: &str = "    ";
 pub(super) fn render_definitions(document: &Document, budget: &mut Budget) -> String {
     let mut out = String::new();
     let mut previous_spanned_blocks = None;
-    for (index, note) in document.notes.iter().enumerate() {
+    let notes = document
+        .notes
+        .iter()
+        .enumerate()
+        .map(|(index, note)| (format!("[^{}]:", index.saturating_add(1)), note));
+    let comments = document
+        .comments
+        .iter()
+        .enumerate()
+        .map(|(index, note)| (format!("[^c{}]:", index.saturating_add(1)), note));
+    for (label, note) in notes.chain(comments) {
         if !budget.alive() {
             break;
         }
-        let (text, spanned_blocks) = render_note(index, note, budget);
+        let (text, spanned_blocks) = render_note(&label, note, budget);
         if !budget.bytes(text.len()) {
             break;
         }
@@ -29,15 +39,14 @@ pub(super) fn render_definitions(document: &Document, budget: &mut Budget) -> St
     out
 }
 
-fn render_note(index: usize, note: &Note, budget: &mut Budget) -> (String, bool) {
-    let label = format!("[^{}]:", index.saturating_add(1));
+fn render_note(label: &str, note: &Note, budget: &mut Budget) -> (String, bool) {
     let mut lists = Layout::default();
     let rendered = note
         .blocks
         .iter()
         .filter_map(|block| render_block(block, &mut lists, budget))
         .collect();
-    definition(&label, rendered)
+    definition(label, rendered)
 }
 
 fn definition(label: &str, mut rendered: Vec<(String, Kind)>) -> (String, bool) {

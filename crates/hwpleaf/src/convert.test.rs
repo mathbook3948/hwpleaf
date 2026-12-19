@@ -764,10 +764,41 @@ fn an_empty_equation_leaves_nothing() {
 }
 
 #[test]
-fn a_hidden_comment_is_not_rendered() {
+fn a_memo_is_a_comment_after_the_text_it_marks_with_its_author() {
+    let memo = |number: u32, text: &str| {
+        let mut records = crate::fixture::record(0x5D, 1, &number.to_le_bytes());
+        records.extend(crate::fixture::list_header(1, 1, &[]));
+        records.extend(crate::fixture::paragraphs(1, &[Para::new().text(text)]));
+        records
+    };
+    let field = |number: u32| {
+        let command = format!("MEMO/65535/{number}/0/0/Lee/\\;;");
+        crate::fixture::field_with(1, b"%unk", 0x8001, &command)
+    };
+    let first = Para::new()
+        .text("see ")
+        .control(3, b"%%me", field(1))
+        .text("here")
+        .field_end()
+        .text(" and ")
+        .control(3, b"%%me", field(1))
+        .text("again")
+        .field_end()
+        .control(3, b"%%me", field(9))
+        .text(" now")
+        .field_end();
+    let last = Para::new().text("end").records(memo(1, "check"));
+    assert_eq!(
+        plain(&[first, last]),
+        "see here[^c1] and again[^c1] now\n\nend\n\n[^c1]: **Lee** check\n"
+    );
+}
+
+#[test]
+fn a_hidden_comment_is_a_comment_where_it_sits() {
     let hidden = crate::fixture::note(1, b"tcmt", &[Para::new().text("secret")]);
     let para = Para::new().text("shown").control(15, b"tcmt", hidden);
-    assert_eq!(plain(&[para]), "shown\n");
+    assert_eq!(plain(&[para]), "shown[^c1]\n\n[^c1]: secret\n");
 }
 
 #[test]

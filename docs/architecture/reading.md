@@ -95,6 +95,11 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A table with no text in any cell is not written.
 - A caption is written before or after its table or shape by its side, and its automatic number is written as digits.
 - Footnotes and endnotes share one numbering in order of first reference, and a note drops its own automatic number.
+- A memo and a hidden comment are each a footnote definition labelled `[^cN]` after the notes, numbered in the order of first reference, as docxleaf writes Word comments.
+- A memo's reference follows the text its field marks and its definition opens with its author in bold, and a hidden comment's reference stands where its control sits.
+- HWPX keeps a memo's text inside its field, while HWP 5.0 keeps it after the last paragraph of a section, a memo list record of the memo's number followed by its paragraph list, which the field finds by the number in its command.
+- An HWP 5.0 memo field whose control header is written as `%unk` while its text names `%%me` takes that header, so a field start whose id has no header of its own takes the next unknown field header.
+- A memo that several fields refer to is defined once, and a comment with no text is left out.
 - A picture is an image whose target is the path of its binary item and whose alt text is its description with whitespace collapsed.
 - A picture that refers to no image item, embedded or linked, and has no alt text draws an empty frame, so it is not written, while one with alt text keeps it as an image with an empty target.
 - A description that starts with Hancom's fixed picture sentence, in Korean or English, and holds only `label: value` lines after it is the automatic description and gives no alt text.
@@ -112,7 +117,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A target of the form `?#N` points at the paragraph whose instance id is N, which is the last field of the paragraph header in HWP 5.0 and the `id` attribute of `p` in HWPX, and the first paragraph in reading order with that id takes the anchor `<a id="para-N"></a>` when a link points at it.
 - A link is written only when it lands: a `#name` target needs a bookmark of that name, a `?#N` target needs a paragraph with that id, and any other target needs an `http`, `https`, `mailto`, `ftp`, or `tel` address, or one that starts with `www.`, which is written with `http://` before it, so `javascript:` targets, bare words, and file paths keep only their text.
 - A page marker is written when a paragraph starts a page by its line layout, its page-break flag, or its paragraph shape, or when a new section begins, and only when the document has more than one page.
-- Master pages and hidden comments are read but not written.
+- Master pages are read but not written.
 - A check box or radio button is written as a ballot box, checked or not, followed by its caption, and a push button as its caption, and an edit box or a combo box as its text.
 - A form control in HWP 5.0 is the `form` control with its form object record, and in HWPX the `btn`, `checkBtn`, `radioBtn`, `edit`, and `comboBox` elements.
 - A header or footer control that sits in the body, and not in a cell, a text box, or another header, sets the header or footer from the page that holds it on, and a later one replaces it for the pages it applies to.
