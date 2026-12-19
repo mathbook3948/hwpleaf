@@ -268,7 +268,10 @@ fn cell_text(cell: &Cell) -> String {
                 ),
             },
             Block::Table(table) => nested_table_html(table),
-            Block::PageBreak | Block::Running { .. } | Block::Hide { .. } => continue,
+            Block::PageBreak
+            | Block::Running { .. }
+            | Block::Hide { .. }
+            | Block::MasterPages(_) => continue,
         };
         if part.is_empty() {
             continue;

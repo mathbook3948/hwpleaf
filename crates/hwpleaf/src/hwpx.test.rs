@@ -1012,3 +1012,86 @@ fn a_deletion_drops_the_tables_and_whole_paragraphs_it_spans() {
     ));
     assert_eq!(markdown(&(start + &middle + &end)), "a\n\nd\n");
 }
+
+fn master_page(id: &str, kind: &str, page: u32, words: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\"?><masterPage {ns} id=\"{id}\" type=\"{kind}\" pageNumber=\"{page}\">{}</masterPage>",
+        sub_list(&text(words)),
+        ns = crate::hwpx::fixture::namespaces()
+    )
+}
+
+fn with_master_pages(masters: &[(&str, String)], sections: &[String]) -> String {
+    let items: String = masters
+        .iter()
+        .map(|(id, _)| {
+            format!(
+                "<opf:item id=\"{id}\" href=\"Contents/{id}.xml\" media-type=\"application/xml\"/>"
+            )
+        })
+        .collect();
+    let names: Vec<String> = masters
+        .iter()
+        .map(|(id, _)| format!("Contents/{id}.xml"))
+        .collect();
+    let extra: Vec<(&str, &[u8])> = names
+        .iter()
+        .zip(masters)
+        .map(|(name, (_, xml))| (name.as_str(), xml.as_bytes()))
+        .collect();
+    crate::to_markdown(&package(&header(), sections, &items, &extra)).unwrap()
+}
+
+fn master_refs(ids: &[&str]) -> String {
+    let refs: String = ids
+        .iter()
+        .map(|id| format!("<hp:masterPage idRef=\"{id}\"/>"))
+        .collect();
+    format!("<hp:secPr>{refs}</hp:secPr>{}", t("first words"))
+}
+
+fn shown_master_pages(markdown: &str) -> Vec<&str> {
+    markdown
+        .split("<!-- page ")
+        .skip(1)
+        .map(|page| {
+            page.split("<!-- master page -->\n")
+                .nth(1)
+                .map_or("", |rest| rest.split('\n').next().unwrap_or(""))
+        })
+        .collect()
+}
+
+#[test]
+fn master_pages_apply_by_their_type_in_each_section() {
+    let masters = [
+        ("m0", master_page("m0", "EVEN", 0, "even")),
+        ("m1", master_page("m1", "ODD", 0, "odd")),
+        ("m2", master_page("m2", "LAST_PAGE", 0, "last")),
+        ("m3", master_page("m3", "OPTIONAL_PAGE", 1, "first")),
+        ("m4", master_page("m4", "BOTH", 0, "both")),
+    ];
+    let first = section_with(
+        &(section_break_page("two") + &section_break_page("three")),
+        &master_refs(&["m0", "m1", "m2"]),
+    );
+    let second = section_with(&section_break_page("five"), &master_refs(&["m4", "m3"]));
+    let md = with_master_pages(&masters, &[first, second]);
+    assert_eq!(
+        shown_master_pages(&md),
+        ["odd", "even", "last", "first", "both"],
+        "{md}"
+    );
+}
+
+#[test]
+fn a_page_hiding_of_the_master_page_leaves_it_out() {
+    let masters = [("m0", master_page("m0", "BOTH", 0, "back"))];
+    let hide = "<hp:ctrl><hp:pageHiding hideMasterPage=\"1\"/></hp:ctrl>";
+    let body = format!(
+        "<hp:p paraPrIDRef=\"0\" styleIDRef=\"0\" pageBreak=\"1\">{}</hp:p>",
+        run(0, &(hide.to_string() + &t("two")))
+    );
+    let md = with_master_pages(&masters, &[section_with(&body, &master_refs(&["m0"]))]);
+    assert_eq!(shown_master_pages(&md), ["back", ""], "{md}");
+}

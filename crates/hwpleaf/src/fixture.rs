@@ -637,6 +637,27 @@ pub(crate) fn section_definition(level: u16, outline: u16, page_start: u16) -> V
     control_header(level, b"secd", &tail)
 }
 
+pub(crate) fn section_with_master_pages(level: u16, attributes: u32, lists: &[&[Para]]) -> Vec<u8> {
+    let mut tail = attributes.to_le_bytes().to_vec();
+    tail.extend([0u8; 26]);
+    let mut out = control_header(level, b"secd", &tail);
+    for paras in lists {
+        out.extend(list_header(level + 1, paras.len(), &[0u8; 20]));
+        out.extend(paragraphs(level + 1, paras));
+    }
+    out
+}
+
+pub(crate) fn extended_master_page(level: u16, kind: u16, paras: &[Para]) -> Vec<u8> {
+    let mut tail = vec![0u8; 20];
+    tail[0..4].copy_from_slice(&66_612u32.to_le_bytes());
+    tail[4..8].copy_from_slice(&90_846u32.to_le_bytes());
+    tail[10..12].copy_from_slice(&kind.to_le_bytes());
+    let mut out = list_header(level, paras.len(), &tail);
+    out.extend(paragraphs(level, paras));
+    out
+}
+
 pub(crate) fn picture(
     level: u16,
     description: &str,

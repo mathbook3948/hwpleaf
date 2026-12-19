@@ -15,6 +15,7 @@ use crate::error::ErrorKind;
 use crate::limits::Limits;
 use crate::source::BinItem;
 use crate::source::Document;
+use crate::source::MasterPage;
 use crate::source::ole_references;
 use crate::xml::Tree;
 use crate::zip::Archive;
@@ -68,14 +69,43 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
     }
     budget.check()?;
     let charts = read_charts(&mut archive, &mut document, limits, budget)?;
+    let mut masters: HashMap<String, Option<usize>> = HashMap::new();
+    let mut hrefs: HashMap<&str, &str> = HashMap::new();
+    for item in &package.items {
+        if !budget.bytes(MAP_ENTRY) {
+            break;
+        }
+        hrefs.entry(item.id.as_str()).or_insert(item.href.as_str());
+    }
     for name in &package.sections {
         let Some(data) = archive.read(name)? else {
             continue;
         };
         let tree = Tree::parse(&data, limits.max_depth, budget, &KEEP_BLANK)?;
         drop(data);
-        let section = body::read_section(&tree, &refs, &bins, &charts, limits.max_depth, budget);
+        let (mut section, master_refs) =
+            body::read_section(&tree, &refs, &bins, &charts, limits.max_depth, budget);
         drop(tree);
+        for id in master_refs {
+            if !masters.contains_key(&id) {
+                let href = hrefs.get(id.as_str()).copied();
+                let master =
+                    read_master(&mut archive, href, &refs, &bins, &charts, limits, budget)?;
+                if !budget.bytes(MAP_ENTRY.saturating_add(id.len())) {
+                    break;
+                }
+                let index = master.map(|master| {
+                    document.master_pages.push(master);
+                    document.master_pages.len() - 1
+                });
+                masters.insert(id.clone(), index);
+            }
+            if let Some(Some(index)) = masters.get(&id)
+                && budget.bytes(size_of::<usize>())
+            {
+                section.master_pages.push(*index);
+            }
+        }
         budget.check()?;
         document.sections.push(section);
     }
@@ -87,6 +117,30 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
     }
     read_storage_charts(&mut archive, &mut document, limits, budget)?;
     Ok(document)
+}
+
+fn read_master(
+    archive: &mut Archive<'_>,
+    href: Option<&str>,
+    refs: &head::Refs,
+    bins: &HashMap<String, usize>,
+    charts: &HashMap<String, usize>,
+    limits: &Limits,
+    budget: &mut Budget,
+) -> Result<Option<MasterPage>, Error> {
+    let Some(data) = href.map(|href| archive.read(href)).transpose()?.flatten() else {
+        return Ok(None);
+    };
+    let tree = Tree::parse(&data, limits.max_depth, budget, &KEEP_BLANK)?;
+    drop(data);
+    Ok(body::read_master_page(
+        &tree,
+        refs,
+        bins,
+        charts,
+        limits.max_depth,
+        budget,
+    ))
 }
 
 fn read_charts(

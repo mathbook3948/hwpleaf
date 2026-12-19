@@ -24,6 +24,8 @@ pub(crate) struct Document {
     pub(crate) sections: Vec<Section>,
     /// The memos that HWP 5.0 keeps after the last section, which memo fields refer to by number.
     pub(crate) memos: Vec<Memo>,
+    /// The master pages that sections refer to by index.
+    pub(crate) master_pages: Vec<MasterPage>,
 }
 
 /// The text of a memo kept apart from the field it annotates.
@@ -340,6 +342,33 @@ pub(crate) struct Section {
     pub(crate) outline_numbering: Option<usize>,
     /// The number of the section's first page, when it sets one.
     pub(crate) page_start: Option<u32>,
+    /// The indexes in [`Document::master_pages`] of the master pages that the section's pages
+    /// show behind their body.
+    pub(crate) master_pages: Vec<usize>,
+}
+
+/// A master page: content that the pages of a section it applies to show behind the body.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MasterPage {
+    /// The pages it applies to.
+    pub(crate) pages: MasterPages,
+    /// Its content.
+    pub(crate) paragraphs: Vec<Paragraph>,
+}
+
+/// The pages of a section that a master page applies to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MasterPages {
+    /// Every page.
+    Both,
+    /// Pages with an even number.
+    Even,
+    /// Pages with an odd number.
+    Odd,
+    /// The last page of the section, in place of the others.
+    Last,
+    /// The page of the section with this number, counted from 1, in place of the others.
+    Page(u32),
 }
 
 /// A paragraph.
@@ -445,6 +474,8 @@ pub(crate) enum Control {
         header: bool,
         /// Whether the footer is hidden.
         footer: bool,
+        /// Whether the master page is hidden.
+        master_page: bool,
     },
     /// A hidden comment.
     Hidden {

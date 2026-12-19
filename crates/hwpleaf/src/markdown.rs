@@ -110,7 +110,9 @@ fn render_block(block: &Block, lists: &mut Layout, budget: &mut Budget) -> Optio
             let text = render_table(table, budget);
             (!text.is_empty()).then_some((text, Kind::Other))
         }
-        Block::PageBreak | Block::Running { .. } | Block::Hide { .. } => None,
+        Block::PageBreak | Block::Running { .. } | Block::Hide { .. } | Block::MasterPages(_) => {
+            None
+        }
     };
     if let Some((text, _)) = &rendered
         && !budget.bytes(text.len().saturating_mul(COPIES))

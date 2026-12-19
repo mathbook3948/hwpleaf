@@ -121,13 +121,18 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A target of the form `?#N` points at the paragraph whose instance id is N, which is the last field of the paragraph header in HWP 5.0 and the `id` attribute of `p` in HWPX, and the first paragraph in reading order with that id takes the anchor `<a id="para-N"></a>` when a link points at it.
 - A link is written only when it lands: a `#name` target needs a bookmark of that name, a `?#N` target needs a paragraph with that id, and any other target needs an `http`, `https`, `mailto`, `ftp`, or `tel` address, or one that starts with `www.`, which is written with `http://` before it, so `javascript:` targets, bare words, and file paths keep only their text.
 - A page marker is written when a paragraph starts a page by its line layout, its page-break flag, or its paragraph shape, or when a new section begins, and only when the document has more than one page.
-- Master pages are read but not written.
+- A master page is written between `<!-- master page -->` and `<!-- /master page -->` after the page's header, since Hancom prints its text, such as a running title or a notice, on every page it applies to.
+- A master page applies to both pages, even pages, odd pages, the last page of its section, or one numbered page of its section, and a numbered page wins over the last page, which wins over the parity of the page marker's number.
+- A master page of HWP 5.0 is a list under the section definition, one for each of the both, even, and odd flags that bits 29, 30, and 31 of its attributes set, in that order.
+- An extended master page of HWP 5.0 is a list header child of a body paragraph, whose value at byte 18 is 3 for the last page and 3 plus n for page n, as the prints of real files show.
+- A master page of HWPX is the part that a `masterPage` reference of the section properties names, by its `type` and `pageNumber`.
+- The page number of a numbered master page counts the page markers of its section, so it lands where the page markers do.
 - A check box or radio button is written as a ballot box, checked or not, followed by its caption, and a push button as its caption, and an edit box or a combo box as its text.
 - A form control in HWP 5.0 is the `form` control with its form object record, and in HWPX the `btn`, `checkBtn`, `radioBtn`, `edit`, and `comboBox` elements.
 - A header or footer control that sits in the body, and not in a cell, a text box, or another header, sets the header or footer from the page that holds it on, and a later one replaces it for the pages it applies to.
 - A header or footer applies to both pages, even pages, or odd pages, by its apply type, and the parity is that of the page marker's number, since the file's own page numbers are not counted.
 - A header is written between `<!-- header -->` and `<!-- /header -->` after the page marker and a footer between `<!-- footer -->` and `<!-- /footer -->` at the end of the page, and a document of one page writes them too.
-- A page hiding control hides the header, the footer, or both on the page that holds it, and nothing else it can hide is written.
+- A page hiding control hides the header, the footer, or the master page on the page that holds it, and nothing else it can hide is written.
 - An automatic page number in a header or footer shows the number of the page marker it is under, and an automatic page number in the body, and the page number position control, write nothing since the page marker holds the number.
 - A header or footer is converted and rendered once, with its page number left as a slot that each page fills by splicing its digits into the rendered text, so a page costs the size of its output.
 - A code point from U+F020 to U+F0FF is the byte code of a symbol font, and its run's character shape names that font as the first font, in the order of its language slots, that is Wingdings, Symbol, Wingdings 2, Wingdings 3, or Webdings, with Wingdings when it names none, since Hancom Office draws such code points with Wingdings whatever other font the run names.
