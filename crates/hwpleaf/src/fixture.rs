@@ -248,6 +248,7 @@ pub(crate) struct Shapes {
     pub(crate) numberings: Vec<Vec<u8>>,
     pub(crate) bullets: Vec<Vec<u8>>,
     pub(crate) bin_data: Vec<Vec<u8>>,
+    pub(crate) track_changes: Vec<Vec<u8>>,
 }
 
 pub(crate) fn char_shape(attributes: u32) -> Vec<u8> {
@@ -325,6 +326,7 @@ pub(crate) fn doc_info(shapes: &Shapes) -> Vec<u8> {
         (0x18, &shapes.bullets),
         (0x19, &shapes.para_shapes),
         (0x1A, &shapes.styles),
+        (0x60, &shapes.track_changes),
     ] {
         for item in items {
             out.extend(record(tag, 1, item));

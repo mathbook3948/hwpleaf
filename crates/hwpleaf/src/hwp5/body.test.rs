@@ -7,7 +7,7 @@ use crate::source::Frame;
 use crate::source::Inline;
 
 fn read(bytes: &[u8]) -> Section {
-    read_section(bytes, 64, &mut Budget::unlimited()).0
+    read_section(bytes, &[], 64, &mut Budget::unlimited()).0
 }
 
 fn texts(paragraph: &Paragraph) -> Vec<(String, usize)> {
@@ -298,7 +298,7 @@ fn nesting_past_the_depth_limit_is_dropped_without_recursing() {
         inner = Para::new().control(11, b"tbl ", crate::fixture::table(1, 1, 1, &cells, &[]));
     }
     let bytes = inner.bytes(0);
-    let (section, _) = read_section(&bytes, 8, &mut Budget::unlimited());
+    let (section, _) = read_section(&bytes, &[], 8, &mut Budget::unlimited());
     assert_eq!(section.paragraphs.len(), 1);
 }
 
@@ -338,7 +338,7 @@ fn smallest_limit_that_reads(bytes: &[u8]) -> u64 {
             max_memory_bytes: limit,
             ..crate::limits::Limits::default()
         });
-        read_section(bytes, 64, &mut budget);
+        read_section(bytes, &[], 64, &mut budget);
         budget.alive()
     };
     let (mut low, mut high) = (0u64, 1u64 << 24);

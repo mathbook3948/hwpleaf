@@ -61,6 +61,9 @@ const FORM_OBJECT: u16 = 0x5B;
 const CTRL_DATA: u16 = 0x57;
 const EQEDIT: u16 = 0x58;
 const MEMO_LIST: u16 = 0x5D;
+const PARA_RANGE_TAG: u16 = 0x46;
+const RANGE_TAG_SIZE: usize = 12;
+const TRACKED_CHANGE: u32 = 0x10;
 
 const SECTION_DEFINITION: u32 = id(b"secd");
 const TABLE_CONTROL: u32 = id(b"tbl ");
@@ -107,12 +110,14 @@ const fn id(name: &[u8; 4]) -> u32 {
 /// `budget`.
 pub(crate) fn read_section(
     bytes: &[u8],
+    deletions: &[bool],
     max_depth: usize,
     budget: &mut Budget,
 ) -> (Section, Vec<Memo>) {
     let mut reader = Reader {
         cursor: Cursor::new(bytes),
         budget,
+        deletions,
         max_depth: max_depth.min(MAX_DEPTH),
         outline: None,
         page_start: None,
@@ -130,10 +135,34 @@ pub(crate) fn read_section(
 struct Reader<'r, 'a> {
     cursor: Cursor<'a>,
     budget: &'r mut Budget,
+    deletions: &'r [bool],
     max_depth: usize,
     outline: Option<usize>,
     page_start: Option<u32>,
     memos: Vec<Memo>,
+}
+
+#[derive(Default)]
+struct Deleted {
+    ranges: Vec<(u32, u32)>,
+    next: usize,
+}
+
+impl Deleted {
+    fn covers(&mut self, position: usize) -> bool {
+        let position = u32::try_from(position).unwrap_or(u32::MAX);
+        while self
+            .ranges
+            .get(self.next)
+            .is_some_and(|(_, end)| *end <= position)
+        {
+            self.next += 1;
+        }
+        self.ranges[self.next..]
+            .iter()
+            .take_while(|(start, _)| *start <= position)
+            .any(|(_, end)| position < *end)
+    }
 }
 
 type Pending = HashMap<u32, VecDeque<Option<Control>>>;
@@ -217,6 +246,7 @@ impl<'a> Reader<'_, 'a> {
         }
         let mut text: &[u8] = &[];
         let mut runs: Vec<(u32, usize)> = Vec::new();
+        let mut deleted = Deleted::default();
         let mut pending = Pending::new();
         while let Some(record) = self.child(header.level) {
             match record.tag {
@@ -232,6 +262,7 @@ impl<'a> Reader<'_, 'a> {
                     paragraph.starts_page = fields.u32() & FIRST_LINE_OF_PAGE != 0;
                 }
                 MEMO_LIST => self.memo(record, depth),
+                PARA_RANGE_TAG => deleted = self.deleted(record.data),
                 CTRL_HEADER => {
                     let id = Fields::new(record.data).u32();
                     let control = self.control(record, depth);
@@ -243,7 +274,7 @@ impl<'a> Reader<'_, 'a> {
             }
             self.skip_below(record.level);
         }
-        paragraph.content = self.content(text, &runs, pending);
+        paragraph.content = self.content(text, &runs, pending, &mut deleted);
         paragraph
     }
 
@@ -266,7 +297,36 @@ impl<'a> Reader<'_, 'a> {
         }
     }
 
-    fn content(&mut self, text: &[u8], runs: &[(u32, usize)], mut queues: Pending) -> Vec<Inline> {
+    fn deleted(&mut self, tags: &[u8]) -> Deleted {
+        let mut ranges = Vec::new();
+        for tag in tags.as_chunks::<RANGE_TAG_SIZE>().0 {
+            crate::work::add(1);
+            let mut fields = Fields::new(tag);
+            let start = fields.u32();
+            let end = fields.u32();
+            let data = fields.u32();
+            let change = usize::try_from(data & 0x00FF_FFFF).unwrap_or(0);
+            let deletion = data >> 24 == TRACKED_CHANGE
+                && change
+                    .checked_sub(1)
+                    .and_then(|at| self.deletions.get(at))
+                    .copied()
+                    .unwrap_or(false);
+            if deletion && start < end && self.budget.bytes(size_of::<(u32, u32)>()) {
+                ranges.push((start, end));
+            }
+        }
+        ranges.sort_unstable();
+        Deleted { ranges, next: 0 }
+    }
+
+    fn content(
+        &mut self,
+        text: &[u8],
+        runs: &[(u32, usize)],
+        mut queues: Pending,
+        deleted: &mut Deleted,
+    ) -> Vec<Inline> {
         let mut out = Vec::new();
         if !self.budget.bytes(text.len().saturating_mul(2)) {
             return out;
@@ -292,6 +352,17 @@ impl<'a> Reader<'_, 'a> {
                 1..=3 | 11 | 12 | 14..=18 | 21..=23 | 4..=9 | 19 | 20 => UNITS_PER_EXTENDED,
                 _ => 1,
             };
+            if deleted.covers(position) {
+                if matches!(unit, 1..=3 | 11 | 12 | 14..=18 | 21..=23) {
+                    let wanted = embedded_id(&units, position);
+                    let taken = queues.get_mut(&wanted).and_then(VecDeque::pop_front);
+                    if taken.is_none() && unit == FIELD_START {
+                        queues.get_mut(&UNKNOWN_FIELD).and_then(VecDeque::pop_front);
+                    }
+                }
+                position = position.saturating_add(width);
+                continue;
+            }
             if unit >= 32 || matches!(unit, 24 | 30 | 31) {
                 if !buffer.is_empty() && buffer_shape != shape {
                     self.flush(&mut out, &mut buffer, buffer_shape);

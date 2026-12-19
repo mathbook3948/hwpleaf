@@ -34,12 +34,12 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
     let info = streams
         .read(&["DocInfo"])?
         .ok_or_else(|| Error::new(ErrorKind::Damaged, "the document has no DocInfo stream"))?;
-    let mut document = doc_info::read(&info, budget);
+    let (mut document, deletions) = doc_info::read(&info, budget);
     drop(info);
     budget.check()?;
     let mut index = 0usize;
     while let Some(data) = streams.read_section(index)? {
-        let (section, memos) = body::read_section(&data, limits.max_depth, budget);
+        let (section, memos) = body::read_section(&data, &deletions, limits.max_depth, budget);
         budget.check()?;
         document.memos.extend(memos.into_iter().map(|memo| Memo {
             section: document.sections.len(),

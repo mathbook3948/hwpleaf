@@ -21,7 +21,7 @@ use crate::source::NumberFormat;
 
 fn read_shapes(shapes: &Shapes) -> Document {
     let bytes = doc_info(shapes);
-    read(&bytes, &mut Budget::unlimited())
+    read(&bytes, &mut Budget::unlimited()).0
 }
 
 #[test]
@@ -143,7 +143,7 @@ fn binary_items_are_embedded_linked_or_storages() {
     let mut storage = 2u16.to_le_bytes().to_vec();
     storage.extend(7u16.to_le_bytes());
     bytes.extend(record(0x12, 1, &storage));
-    let document = read(&bytes, &mut Budget::unlimited());
+    let (document, _) = read(&bytes, &mut Budget::unlimited());
     assert_eq!(
         document.bin_items,
         [
@@ -169,7 +169,7 @@ fn records_from_older_versions_with_missing_fields_read_with_defaults() {
     }
     bytes.extend(record(0x15, 1, &[1, 0]));
     bytes.extend(record(0x17, 1, &[0; 20]));
-    let document = read(&bytes, &mut Budget::unlimited());
+    let (document, _) = read(&bytes, &mut Budget::unlimited());
     assert_eq!(document.char_shapes.len(), 2);
     assert_eq!(document.numberings.len(), 2);
     assert_eq!(document.para_shapes.len(), 1);
@@ -196,7 +196,7 @@ fn the_hangul_face_name_of_a_character_shape_is_kept() {
     let mut other = char_shape(0);
     other[0] = 2;
     info.extend(record(0x15, 1, &other));
-    let document = read(&info, &mut Budget::unlimited());
+    let (document, _) = read(&info, &mut Budget::unlimited());
     let name = |shape: usize| {
         document.char_shapes[shape]
             .face
@@ -271,7 +271,7 @@ fn the_first_symbol_font_among_the_language_slots_of_a_character_shape_is_kept()
     info.extend(record(0x15, 1, &with_slots(0, 0)));
     info.extend(record(0x15, 1, &with_slots(1, 0)));
     info.extend(record(0x15, 1, &with_slots(0, 5)));
-    let document = read(&info, &mut Budget::unlimited());
+    let (document, _) = read(&info, &mut Budget::unlimited());
     let fonts: Vec<SymbolFont> = document
         .char_shapes
         .iter()

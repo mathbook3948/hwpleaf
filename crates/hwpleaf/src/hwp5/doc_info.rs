@@ -22,6 +22,9 @@ const NUMBERING: u16 = 0x17;
 const BULLET: u16 = 0x18;
 const PARA_SHAPE: u16 = 0x19;
 const STYLE: u16 = 0x1A;
+const TRACK_CHANGE: u16 = 0x60;
+const DELETION: u32 = 1;
+const CHANGE_TYPE: u32 = 0xF;
 
 const STORAGE: u16 = 2;
 const STORAGE_EXTENSION: &str = "OLE";
@@ -35,10 +38,11 @@ const LAST_BASIC_LEVEL: u8 = 6;
 const FIRST_EXTENDED_LEVEL: u8 = 7;
 const LAST_EXTENDED_LEVEL: u8 = 9;
 
-/// Reads the definitions of the DocInfo stream into a document with no sections, charging each
-/// one to `budget`.
-pub(crate) fn read(bytes: &[u8], budget: &mut Budget) -> Document {
+/// Reads the definitions of the DocInfo stream into a document with no sections, and whether
+/// each tracked change it lists, in order, is a deletion, charging each one to `budget`.
+pub(crate) fn read(bytes: &[u8], budget: &mut Budget) -> (Document, Vec<bool>) {
     let mut document = Document::default();
+    let mut deletions = Vec::new();
     let mut cursor = Cursor::new(bytes);
     let mut font_counts = [0usize; FONT_SLOTS];
     while let Some(record) = cursor.take(budget) {
@@ -59,6 +63,11 @@ pub(crate) fn read(bytes: &[u8], budget: &mut Budget) -> Document {
                 };
                 if budget.node::<BinItem>(heap) {
                     document.bin_items.push(item);
+                }
+            }
+            TRACK_CHANGE => {
+                if budget.bytes(1) {
+                    deletions.push(fields.u32() & CHANGE_TYPE == DELETION);
                 }
             }
             FACE_NAME => {
@@ -105,7 +114,7 @@ pub(crate) fn read(bytes: &[u8], budget: &mut Budget) -> Document {
         }
     }
     document.faces.truncate(font_counts[0]);
-    document
+    (document, deletions)
 }
 
 fn bin_item(fields: &mut Fields<'_>) -> BinItem {

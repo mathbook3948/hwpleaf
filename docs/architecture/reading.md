@@ -43,7 +43,9 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A `dutmal` element is a ruby control of its main text and sub text, and a `compose` element is an overlapping-characters control of its compose text and the frame its `circleType` names, the same controls that the ruby and overlap controls of HWP 5.0 give.
 - Content between an HWPX `deleteBegin` and the `deleteEnd` of the same id, text and controls alike and across runs and paragraphs, is left out, and inserted content stays, so the text is the final version that Hancom prints.
 - A `deleteBegin` opens a deletion only when a `deleteEnd` of the same id follows it in document order in the text of the same paragraph list, such as the section body or one cell, so a damaged or reused mark cannot remove the rest of the list.
-- A paragraph end that a deletion removes does not join the two paragraphs, and HWP 5.0 change tracking, which the specification does not lay out, is not read.
+- A paragraph end that a deletion removes does not join the two paragraphs.
+- HWP 5.0 marks tracked text with a paragraph range tag of type `0x10` whose data is the 1-based index of a `TRACK_CHANGE` record in DocInfo, and text and controls in a range whose record's type, its low four bits, is 1 are left out as deleted.
+- The type values of a `TRACK_CHANGE` record follow the HWPX order Insert, Delete, then the shape changes, which the record that the hidden deletions of a real file keep, type 1 with its hide flag set, agrees with.
 - HWPX text art is the text its `text` attribute draws, one line for each U+240D U+240A pair or line feed, written as the content of a text box.
 - HWP 5.0 text art is the `$tat` shape whose `HWPTAG_SHAPE_COMPONENT_TEXTART` record keeps the same text as a counted UTF-16 string after the four corner points, split into lines the same way.
 - An HWP 5.0 file's streams are read through a compound file reader, and its records through one cursor over the stream bytes that bounds every size by the bytes left.

@@ -799,6 +799,40 @@ fn a_memo_is_a_comment_after_the_text_it_marks_with_its_author() {
 }
 
 #[test]
+fn text_that_change_tracking_deleted_is_left_out() {
+    let change = |kind: u32| {
+        let mut data = kind.to_le_bytes().to_vec();
+        data.extend([0u8; 22]);
+        data
+    };
+    let shapes = Shapes {
+        track_changes: vec![change(0x10), change(0x11)],
+        ..Shapes::plain()
+    };
+    let tags: Vec<u8> = [
+        (0u32, 5u32, 0x1000_0001u32),
+        (5, 17, 0x1000_0002),
+        (19, 21, 0x1000_0002),
+    ]
+    .iter()
+    .flat_map(|(start, end, tag)| {
+        [start.to_le_bytes(), end.to_le_bytes(), tag.to_le_bytes()].concat()
+    })
+    .collect();
+    let para = Para::new()
+        .text("kept gone")
+        .control(
+            11,
+            b"tbl ",
+            crate::fixture::table(1, 1, 1, &[crate::fixture::cell(0, 0, "old")], &[]),
+        )
+        .text("ab")
+        .text("cd")
+        .records(crate::fixture::record(0x46, 1, &tags));
+    assert_eq!(markdown(&shapes, &[para]), "kept ab\n");
+}
+
+#[test]
 fn a_hidden_comment_is_a_comment_where_it_sits() {
     let hidden = crate::fixture::note(1, b"tcmt", &[Para::new().text("secret")]);
     let para = Para::new().text("shown").control(15, b"tcmt", hidden);
