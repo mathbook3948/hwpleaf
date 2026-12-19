@@ -4,6 +4,7 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+- Read an equation keyword glued to the word after it, such as `rmCH_3`, `tantheta`, or `itaq`, as Hancom does, instead of writing `rm` and `it` as letters.
 - Leave out a picture that refers to no image and has no description, as Hancom approval forms hold in their logo slots, instead of writing an empty `![]()`.
 - Write a table of one row of short boxes, such as a numbered title box like `붙임 1 | 개요` or the date line of a press release, as one line of text instead of a table with a header and no rows.
 - Leave out the empty columns and rows of a table, which Hancom layouts such as organization charts and boxed forms make by the dozen, so a table keeps only the columns and rows that hold text.

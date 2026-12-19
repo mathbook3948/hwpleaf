@@ -99,7 +99,7 @@ pub(super) enum Word {
     Cmd(Cmd),
 }
 
-const LONGEST_KEYWORD: usize = 16;
+pub(super) const LONGEST_KEYWORD: usize = 16;
 
 pub(super) fn lookup(word: &str) -> Word {
     if let Some(found) = exact(word) {
@@ -125,6 +125,29 @@ pub(super) fn lookup(word: &str) -> Word {
         return Word::Atom(if starts_upper { capital } else { small });
     }
     keyword(lower)
+}
+
+/// The length of the longest keyword that starts `word`, which is not a keyword itself, as the
+/// Hancom equation editor reads `rmCH`, `tantheta`, and `itaq` as `rm CH`, `tan theta`, and
+/// `it aq`. A prefix counts in lower case, upper case, or capitalized, so `triangleDAE` reads as
+/// `triangle DAE` and not as `triangled AE`.
+pub(super) fn keyword_prefix(word: &str) -> Option<usize> {
+    if !matches!(lookup(word), Word::Letters) {
+        return None;
+    }
+    let longest = word.len().saturating_sub(1).min(LONGEST_KEYWORD);
+    (2..=longest).rev().find(|&end| {
+        crate::work::add(1);
+        word.get(..end).is_some_and(|prefix| {
+            prefix.is_ascii() && one_case(prefix) && !matches!(lookup(prefix), Word::Letters)
+        })
+    })
+}
+
+fn one_case(word: &str) -> bool {
+    let rest = word.get(1..).unwrap_or_default();
+    word.bytes().all(|byte| byte.is_ascii_uppercase())
+        || rest.bytes().all(|byte| byte.is_ascii_lowercase())
 }
 
 fn exact(word: &str) -> Option<Word> {

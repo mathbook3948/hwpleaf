@@ -82,3 +82,28 @@ fn non_ascii_letters_form_words() {
     );
     assert_eq!(kinds("\u{d7}"), [Kind::Sym("\u{d7}")]);
 }
+
+#[test]
+fn a_keyword_that_starts_a_longer_word_is_a_word_of_its_own() {
+    assert_eq!(
+        kinds("rmCH_3"),
+        [
+            Kind::Word("rm"),
+            Kind::Word("CH"),
+            Kind::Underscore,
+            Kind::Num("3")
+        ]
+    );
+    assert_eq!(kinds("tantheta"), [Kind::Word("tan"), Kind::Word("theta")]);
+    assert_eq!(
+        kinds("rmbarFF"),
+        [Kind::Word("rm"), Kind::Word("bar"), Kind::Word("FF")]
+    );
+    assert_eq!(
+        kinds("triangleDAE"),
+        [Kind::Word("triangle"), Kind::Word("DAE")]
+    );
+    assert_eq!(kinds("LEQm"), [Kind::Word("LEQ"), Kind::Word("m")]);
+    assert_eq!(kinds("sinh"), [Kind::Word("sinh")]);
+    assert_eq!(kinds("abc"), [Kind::Word("abc")]);
+}

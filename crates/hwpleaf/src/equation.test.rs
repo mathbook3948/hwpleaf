@@ -162,7 +162,7 @@ const CASES: &[(&str, &str)] = &[
         "\\text{hello world}+\\text{50\\% off \\& more\\_\\#}",
     ),
     ("sin x + cos y", "\\sin x+\\cos y"),
-    ("sinx", "sinx"),
+    ("sinx", "\\sin x"),
     (
         "alpha beta gamma delta epsilon",
         "\\alpha\\beta\\gamma\\delta\\epsilon",
@@ -625,7 +625,7 @@ fn arrows_are_double_when_written_in_capitals() {
 #[test]
 fn unknown_words_stay_variables() {
     assert_eq!(latex("abc"), "abc");
-    assert_eq!(latex("sinx"), "sinx");
+    assert_eq!(latex("xsin"), "xsin");
     assert_eq!(latex("xyz^2"), "xyz^{2}");
 }
 
@@ -887,6 +887,8 @@ fn work_grows_linearly_with_long_scripts() {
     assert_linear(|n| "x^a^b_c ".repeat(n));
     assert_linear(|n| "left ( x right ) ".repeat(n));
     assert_linear(|n| "abcdefghij".repeat(n));
+    assert_linear(|n| "rm".repeat(n) + "x");
+    assert_linear(|n| "rmbar".repeat(n) + "PQR");
 }
 
 #[test]
@@ -900,4 +902,15 @@ fn work_grows_linearly_with_deep_scripts() {
     assert_linear(|n| "matrix{".repeat(n) + "x");
     assert_linear(|n| format!("{}b{}", "{a over ".repeat(n), "}".repeat(n)));
     assert_linear(|n| "bar ".repeat(n) + "x");
+}
+
+#[test]
+fn a_keyword_glued_to_the_word_after_it_is_read_on_its_own() {
+    assert_eq!(latex("rmCH_{3}COOH"), "\\mathrm{CH_{3}COOH}");
+    assert_eq!(
+        latex("rmX LEFT ( its RIGHT )"),
+        "\\mathrm{X\\left(s\\right)}"
+    );
+    assert_eq!(latex("1-tantheta"), "1-\\tan\\theta");
+    assert_eq!(latex("rm`triangleDAE"), "\\mathrm{\\,\\triangle DAE}");
 }
