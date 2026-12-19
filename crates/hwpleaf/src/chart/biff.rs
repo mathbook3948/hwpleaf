@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 use crate::budget::Budget;
 use crate::le;
@@ -65,53 +66,54 @@ pub(super) fn read(workbook: &[u8], budget: &mut Budget) -> Option<Chart> {
     if kind != CHART_SHEET {
         return None;
     }
-    let plot = Plot::read(workbook, offset)?;
-    let mut wanted: HashMap<usize, Vec<Area>> = HashMap::new();
+    let plot = Plot::read(workbook, offset, budget)?;
+    let mut points = 0usize;
+    let mut keyed = Vec::new();
     for one in &plot.series {
-        for area in one.name.iter().chain(&one.values).chain(&one.categories) {
-            let sheet = globals.sheet_of(area.extern_index)?;
-            wanted.entry(sheet).or_default().push(*area);
-        }
+        let mut keys = |areas: &[Area]| -> Option<Vec<Key>> {
+            let keys = globals.keys(areas, MAX_POINTS.checked_sub(points)?)?;
+            points = points.checked_add(keys.len())?;
+            budget
+                .node::<Vec<Key>>(keys.len().saturating_mul(size_of::<Key>()))
+                .then_some(keys)
+        };
+        keyed.push([keys(&one.name)?, keys(&one.values)?, keys(&one.categories)?]);
     }
+    let wanted: HashSet<Key> = keyed.iter().flatten().flatten().copied().collect();
+    if !budget.bytes(wanted.len().saturating_mul(size_of::<Key>() * 2)) {
+        return None;
+    }
+    let sheets: HashSet<usize> = wanted.iter().map(|&(sheet, _, _)| sheet).collect();
     let mut cells = HashMap::new();
-    for (sheet, areas) in &wanted {
-        let &(offset, _) = globals.sheets.get(*sheet)?;
+    for sheet in sheets {
+        let &(offset, _) = globals.sheets.get(sheet)?;
         read_cells(
-            workbook, offset, *sheet, areas, &globals, &mut cells, budget,
+            workbook, offset, sheet, &wanted, &globals, &mut cells, budget,
         )?;
     }
-    let mut points = 0usize;
     let mut series = Vec::new();
-    for one in &plot.series {
-        let mut list = |areas: &[Area]| -> Option<Vec<(u64, String)>> {
+    for (one, [name, values, categories]) in plot.series.iter().zip(&keyed) {
+        let mut list = |keys: &[Key]| -> Option<Vec<(u64, String)>> {
             let mut out = Vec::new();
-            for (index, key) in globals.keys(areas)?.into_iter().enumerate() {
+            for (index, key) in keys.iter().enumerate() {
                 crate::work::add(1);
-                points = points.checked_add(1)?;
-                if points > MAX_POINTS {
-                    return None;
-                }
-                if let Some(text) = cells.get(&key) {
+                if let Some(text) = cells.get(key) {
+                    if !budget.node::<(u64, String)>(text.len()) {
+                        return None;
+                    }
                     out.push((u64::try_from(index).ok()?, text.clone()));
                 }
             }
             Some(out)
         };
-        let values = list(&one.values)?;
-        let categories = list(&one.categories)?;
-        let name = list(&one.name)?
+        let values = list(values)?;
+        let categories = list(categories)?;
+        let name = list(name)?
             .into_iter()
             .next()
             .map(|(_, name)| name)
             .unwrap_or_else(|| one.cached_name.clone());
-        let heap = name.capacity().saturating_add(
-            values
-                .iter()
-                .chain(&categories)
-                .map(|(_, text)| text.capacity().saturating_add(size_of::<(u64, String)>()))
-                .sum(),
-        );
-        if !budget.node::<ChartSeries>(heap) {
+        if !budget.node::<ChartSeries>(name.len()) {
             return None;
         }
         series.push(ChartSeries {
@@ -130,6 +132,8 @@ pub(super) fn read(workbook: &[u8], budget: &mut Budget) -> Option<Chart> {
         axes: plot.axes,
     })
 }
+
+type Key = (usize, u16, u16);
 
 #[derive(Clone, Copy)]
 struct Area {
@@ -172,24 +176,38 @@ impl Globals {
                 EOF => return Some(globals),
                 BOUND_SHEET => {
                     let offset = usize::try_from(le::u32_at(data, 0)?).ok()?;
+                    if !budget.node::<(usize, u8)>(0) {
+                        return None;
+                    }
                     globals.sheets.push((offset, *data.get(5)?));
                 }
                 WINDOW => {
                     globals.active = usize::from(le::u16_at(data, ACTIVE_SHEET_AT)?);
                 }
-                SUP_BOOK => globals.books.push(data.get(2..4)? == SELF_REFERENCE),
+                SUP_BOOK => {
+                    if !budget.node::<bool>(0) {
+                        return None;
+                    }
+                    globals.books.push(data.get(2..4)? == SELF_REFERENCE);
+                }
                 EXTERN_SHEET => {
-                    let count = usize::from(le::u16_at(data, 0)?);
-                    for index in 0..count {
-                        let at = 2 + index * 6;
-                        globals.externs.push((
-                            le::u16_at(data, at)?,
-                            le::u16_at(data, at + 2)?,
-                            le::u16_at(data, at + 4)?,
-                        ));
+                    let mut text = Text::new(records.continued(data));
+                    let count = usize::from(text.u16()?);
+                    if !budget.bytes(count.saturating_mul(size_of::<(u16, u16, u16)>())) {
+                        return None;
+                    }
+                    for _ in 0..count {
+                        globals
+                            .externs
+                            .push((text.u16()?, text.u16()?, text.u16()?));
                     }
                 }
-                CELL_FORMAT => globals.cell_formats.push(le::u16_at(data, 2)?),
+                CELL_FORMAT => {
+                    if !budget.node::<u16>(0) {
+                        return None;
+                    }
+                    globals.cell_formats.push(le::u16_at(data, 2)?);
+                }
                 NUMBER_FORMAT => {
                     let code = le::u16_at(data, 0)?;
                     let mut text = Text::new(vec![data.get(2..)?]);
@@ -201,12 +219,7 @@ impl Globals {
                     globals.codes.insert(code, format);
                 }
                 SHARED_STRINGS => {
-                    let mut parts = vec![data];
-                    while let Some((CONTINUE, more)) = records.peek() {
-                        parts.push(more);
-                        records.next();
-                    }
-                    globals.strings = shared_strings(parts, budget)?;
+                    globals.strings = shared_strings(records.continued(data), budget)?;
                 }
                 _ => {}
             }
@@ -222,13 +235,13 @@ impl Globals {
         Some(usize::from(first))
     }
 
-    fn keys(&self, areas: &[Area]) -> Option<Vec<(usize, u16, u16)>> {
+    fn keys(&self, areas: &[Area], limit: usize) -> Option<Vec<Key>> {
         let mut keys = Vec::new();
         for area in areas {
             let sheet = self.sheet_of(area.extern_index)?;
             let rows = usize::from(area.last_row.checked_sub(area.first_row)?) + 1;
             let columns = usize::from(area.last_column.checked_sub(area.first_column)?) + 1;
-            if keys.len().saturating_add(rows.saturating_mul(columns)) > MAX_POINTS {
+            if keys.len().saturating_add(rows.saturating_mul(columns)) > limit {
                 return None;
             }
             for row in area.first_row..=area.last_row {
@@ -264,17 +277,11 @@ fn read_cells(
     workbook: &[u8],
     offset: usize,
     sheet: usize,
-    areas: &[Area],
+    wanted: &HashSet<Key>,
     globals: &Globals,
-    cells: &mut HashMap<(usize, u16, u16), String>,
+    cells: &mut HashMap<Key, String>,
     budget: &mut Budget,
 ) -> Option<()> {
-    let wanted = |row: u16, column: u16| {
-        areas.iter().any(|area| {
-            (area.first_row..=area.last_row).contains(&row)
-                && (area.first_column..=area.last_column).contains(&column)
-        })
-    };
     let mut records = Records::new(workbook, offset);
     let (BOF, _) = records.next()? else {
         return None;
@@ -298,12 +305,12 @@ fn read_cells(
                 }
             }
             LABEL | STRING => {
-                let (start, at) = if kind == LABEL {
-                    (Some(place(data)?), 6)
+                let (start, parts) = if kind == LABEL {
+                    (Some(place(data)?), vec![data.get(6..)?])
                 } else {
-                    (text_formula.take(), 0)
+                    (text_formula.take(), records.continued(data))
                 };
-                let mut text = Text::new(vec![data.get(at..)?]);
+                let mut text = Text::new(parts);
                 if let (Some((row, column)), Some(read)) =
                     (start, text.u16().and_then(|count| text.unicode(count)))
                 {
@@ -344,7 +351,7 @@ fn read_cells(
             _ => {}
         }
         for (row, column, text) in found {
-            if !text.is_empty() && wanted(row, column) {
+            if !text.is_empty() && wanted.contains(&(sheet, row, column)) {
                 if !budget.node::<(usize, u16, u16, String)>(text.capacity()) {
                     return None;
                 }
@@ -391,7 +398,7 @@ struct Label {
 }
 
 impl Plot {
-    fn read(workbook: &[u8], offset: usize) -> Option<Self> {
+    fn read(workbook: &[u8], offset: usize, budget: &mut Budget) -> Option<Self> {
         let mut plot = Self::default();
         let mut records = Records::new(workbook, offset);
         let (BOF, _) = records.next()? else {
@@ -409,6 +416,9 @@ impl Plot {
                 BEGIN => {
                     depth += 1;
                     if text_at.take() == Some(depth - 1) {
+                        if !budget.node::<Label>(0) {
+                            return None;
+                        }
                         labels.push(Label {
                             depth,
                             link: None,
@@ -427,6 +437,9 @@ impl Plot {
                     depth = depth.checked_sub(1)?;
                 }
                 SERIES => {
+                    if !budget.node::<PlotSeries>(0) {
+                        return None;
+                    }
                     plot.series.push(PlotSeries::default());
                     series_depth = Some(depth + 1);
                 }
@@ -439,11 +452,15 @@ impl Plot {
                 SERIES_TEXT => {
                     let mut text = Text::new(vec![data.get(2..)?]);
                     let read = text.byte().and_then(|count| text.unicode(u16::from(count)));
+                    let read = read.unwrap_or_default();
+                    if !budget.bytes(read.len()) {
+                        return None;
+                    }
                     if let Some(label) = labels.last_mut().filter(|label| label.depth == depth) {
-                        label.text = read.unwrap_or_default();
+                        label.text = read;
                     } else if series_depth == Some(depth) && last_link == Some(NAME) {
                         let one = plot.series.last_mut()?;
-                        one.cached_name = read.unwrap_or_default();
+                        one.cached_name = read;
                     }
                 }
                 LINK if series_depth == Some(depth) && labels.is_empty() => {
@@ -455,6 +472,9 @@ impl Plot {
                     } else {
                         Vec::new()
                     };
+                    if !budget.bytes(areas.len().saturating_mul(size_of::<Area>())) {
+                        return None;
+                    }
                     let one = plot.series.last_mut()?;
                     match id {
                         NAME => one.name = areas,
@@ -558,6 +578,16 @@ impl<'b> Records<'b> {
         self.at += 4 + record.1.len();
         Some(record)
     }
+
+    fn continued(&mut self, data: &'b [u8]) -> Vec<&'b [u8]> {
+        let mut parts = vec![data];
+        while let Some((CONTINUE, more)) = self.peek() {
+            crate::work::add(1);
+            parts.push(more);
+            self.next();
+        }
+        parts
+    }
 }
 
 struct Text<'b> {
@@ -607,7 +637,7 @@ impl<'b> Text<'b> {
         let runs = if flags & 0x08 == 0 { 0 } else { self.u16()? };
         let extra = if flags & 0x04 == 0 { 0 } else { self.u32()? };
         let mut wide = flags & 0x01 != 0;
-        let mut units = Vec::with_capacity(usize::from(length));
+        let mut units = Vec::new();
         for _ in 0..length {
             if self.parts.get(self.part)?.len() == self.at {
                 self.part += 1;

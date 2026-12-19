@@ -302,3 +302,39 @@ fn the_chart_counts_against_the_budget() {
     });
     assert_eq!(read(&bytes, &mut small), None);
 }
+
+#[test]
+fn every_point_of_a_cell_referred_to_many_times_counts_against_the_budget() {
+    let repeated = vec![reference(0, 0, 2); 8000].join(&UNION);
+    let series = vec![one_series(&[], "A", &repeated, &[])];
+    let bytes = workbook(&SELF, &series);
+    let chart = read(&bytes, &mut Budget::unlimited()).unwrap();
+    assert_eq!(chart.series[0].values.len(), 8000);
+    let limits = crate::Limits {
+        max_memory_bytes: 64 * 1024,
+        ..crate::Limits::default()
+    };
+    assert!(
+        read(
+            &workbook(&SELF, &sample_series()),
+            &mut Budget::new(&limits)
+        )
+        .is_some()
+    );
+    assert_eq!(read(&bytes, &mut Budget::new(&limits)), None);
+}
+
+#[test]
+fn many_series_records_count_against_the_budget() {
+    let mut sheet = record(BOF, &[0, 6, 0x20, 0, 0, 0, 0, 0]);
+    for _ in 0..20_000 {
+        sheet.extend(record(SERIES, &[]));
+    }
+    sheet.extend(record(EOF, &[]));
+    let limits = crate::Limits {
+        max_memory_bytes: 64 * 1024,
+        ..crate::Limits::default()
+    };
+    assert!(Plot::read(&sheet, 0, &mut Budget::unlimited()).is_some());
+    assert!(Plot::read(&sheet, 0, &mut Budget::new(&limits)).is_none());
+}
