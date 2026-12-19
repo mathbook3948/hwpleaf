@@ -434,6 +434,8 @@ pub(crate) enum Control {
     Note {
         /// Which of the two.
         kind: NoteKind,
+        /// The characters printed around its number.
+        mark: NoteMark,
         /// Its content.
         paragraphs: Vec<Paragraph>,
     },
@@ -548,6 +550,35 @@ pub(crate) enum NoteKind {
     Footnote,
     /// A note at the end of the document or section.
     Endnote,
+}
+
+/// The characters a section prints before and after the number of a note, such as `)` in
+/// `1)`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct NoteMark {
+    /// Printed before the number.
+    pub(crate) prefix: String,
+    /// Printed after the number.
+    pub(crate) suffix: String,
+}
+
+/// The note marks of a section, one for footnotes and one for endnotes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct NoteMarks {
+    /// Around footnote numbers.
+    pub(crate) footnote: NoteMark,
+    /// Around endnote numbers.
+    pub(crate) endnote: NoteMark,
+}
+
+impl NoteMarks {
+    /// The mark around the numbers of notes of `kind`.
+    pub(crate) fn of(&self, kind: NoteKind) -> NoteMark {
+        match kind {
+            NoteKind::Footnote => self.footnote.clone(),
+            NoteKind::Endnote => self.endnote.clone(),
+        }
+    }
 }
 
 /// Header or footer.

@@ -24,6 +24,8 @@ use crate::source::MasterPage;
 use crate::source::MasterPages;
 use crate::source::Memo;
 use crate::source::NoteKind;
+use crate::source::NoteMark;
+use crate::source::NoteMarks;
 use crate::source::PageSet;
 use crate::source::Paragraph;
 use crate::source::Section;
@@ -63,6 +65,7 @@ const FORM_OBJECT: u16 = 0x5B;
 const CTRL_DATA: u16 = 0x57;
 const EQEDIT: u16 = 0x58;
 const MEMO_LIST: u16 = 0x5D;
+const FOOTNOTE_SHAPE: u16 = 0x4A;
 
 const SECTION_DEFINITION: u32 = id(b"secd");
 const COLUMN_DEFINITION: u32 = id(b"cold");
@@ -135,6 +138,7 @@ pub(crate) fn read_section(
         master_pages: Vec::new(),
         lines: LinePositions::default(),
         columns: None,
+        note_marks: NoteMarks::default(),
     };
     let paragraphs = reader.top();
     let section = Section {
@@ -156,6 +160,7 @@ struct Reader<'r, 'a> {
     master_pages: Vec<MasterPage>,
     lines: LinePositions,
     columns: Option<u32>,
+    note_marks: NoteMarks,
 }
 
 type Pending = HashMap<u32, VecDeque<Option<Control>>>;
@@ -435,7 +440,17 @@ impl<'a> Reader<'_, 'a> {
                     .into_iter()
                     .filter(|(bit, _)| attributes & bit != 0)
                     .map(|(_, pages)| pages);
+                let mut shapes = 0usize;
                 while let Some(child) = self.child(record.level) {
+                    if child.tag == FOOTNOTE_SHAPE && child.level == record.level + 1 {
+                        let mark = note_mark(child.data);
+                        match shapes {
+                            0 => self.note_marks.footnote = mark,
+                            1 => self.note_marks.endnote = mark,
+                            _ => {}
+                        }
+                        shapes = shapes.saturating_add(1);
+                    }
                     if child.tag == LIST_HEADER
                         && child.level == record.level + 1
                         && let Some(pages) = kinds.next()
@@ -467,6 +482,7 @@ impl<'a> Reader<'_, 'a> {
                 let paragraphs = self.first_list(record, depth);
                 Some(Control::Note {
                     kind: note,
+                    mark: self.note_marks.of(note),
                     paragraphs,
                 })
             }
@@ -816,6 +832,20 @@ fn parameter_string(data: &[u8]) -> Option<String> {
         }
     }
     None
+}
+
+fn note_mark(data: &[u8]) -> NoteMark {
+    let mut fields = Fields::new(data);
+    fields.skip(6);
+    let mut character = || {
+        char::from_u32(u32::from(fields.u16()))
+            .filter(|c| *c != '\0' && !c.is_control())
+            .map(String::from)
+            .unwrap_or_default()
+    };
+    let prefix = character();
+    let suffix = character();
+    NoteMark { prefix, suffix }
 }
 
 fn overlap(fields: &mut Fields) -> Control {

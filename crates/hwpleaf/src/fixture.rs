@@ -667,6 +667,19 @@ pub(crate) fn section_with_master_pages(level: u16, attributes: u32, lists: &[&[
     out
 }
 
+pub(crate) fn section_with_note_marks(level: u16, marks: [(char, char); 2]) -> Vec<u8> {
+    let mut out = control_header(level, b"secd", &[0u8; 30]);
+    for (prefix, suffix) in marks {
+        let mut shape = vec![0u8; 6];
+        for c in [prefix, suffix] {
+            shape.extend(u16::try_from(u32::from(c)).unwrap_or(0).to_le_bytes());
+        }
+        shape.extend([0u8; 16]);
+        out.extend(record(0x4A, level + 1, &shape));
+    }
+    out
+}
+
 pub(crate) fn column_definition(level: u16, count: u16) -> Vec<u8> {
     let mut tail = (count << 2).to_le_bytes().to_vec();
     tail.extend([0u8; 10]);
