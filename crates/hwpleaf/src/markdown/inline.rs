@@ -57,7 +57,30 @@ pub(super) fn inline_text(inlines: &[Inline], context: Context, line_start: bool
     let mut pieces = Vec::new();
     flatten(inlines, context, &mut pieces);
     trim_edges(&mut pieces);
+    bridge_spaces(&mut pieces);
     render_pieces(&pieces, context, line_start)
+}
+
+fn bridge_spaces(pieces: &mut [Piece<'_>]) {
+    for at in 1..pieces.len().saturating_sub(1) {
+        let (Some(Piece::Text { style: before, .. }), Some(Piece::Text { style: after, .. })) =
+            (pieces.get(at - 1), pieces.get(at + 1))
+        else {
+            continue;
+        };
+        let (bold, italic) = (
+            before.bold && after.bold && !before.code && !after.code,
+            before.italic && after.italic && !before.code && !after.code,
+        );
+        if let Some(Piece::Text { text, style }) = pieces.get_mut(at)
+            && !style.code
+            && !text.is_empty()
+            && text.chars().all(char::is_whitespace)
+        {
+            style.bold |= bold;
+            style.italic |= italic;
+        }
+    }
 }
 
 fn flatten<'t>(inlines: &'t [Inline], context: Context, pieces: &mut Vec<Piece<'t>>) {
