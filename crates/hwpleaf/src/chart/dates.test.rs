@@ -18,6 +18,8 @@ fn a_serial_date_is_written_by_its_format_section() {
         (45_292.75, "h:mm", "18:00"),
         (45_292.75, "h:mm AM/PM", "6:00 PM"),
         (45_292.0, "h:mm A/P", "12:00 A"),
+        (45_292.75, "h:mm am/pm", "6:00 pm"),
+        (45_292.0, "h:mm a/p", "12:00 a"),
         (0.5, "hh:mm:ss", "12:00:00"),
         (
             45_292.999_999_9,
@@ -63,7 +65,13 @@ fn a_section_or_value_that_is_no_date_gives_none() {
     ] {
         assert_eq!(date(45_292.0, section, false), None, "{section}");
     }
-    for value in [-1.0, 2_958_466.0, f64::NAN, f64::INFINITY] {
+    for value in [
+        -1.0,
+        2_958_465.999_999_9,
+        2_958_466.0,
+        f64::NAN,
+        f64::INFINITY,
+    ] {
         assert_eq!(date(value, "yyyy-mm-dd", false), None, "{value}");
     }
 }

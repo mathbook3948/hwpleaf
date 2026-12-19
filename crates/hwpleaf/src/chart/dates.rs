@@ -39,7 +39,7 @@ enum Part {
     Day(usize),
     Hour(usize),
     Second(usize),
-    Noon(bool),
+    Noon { full: bool, lower: bool },
 }
 
 enum Token {
@@ -68,7 +68,7 @@ pub(super) fn date(value: f64, section: &str, from_1904: bool) -> Option<String>
     let moment = moment(value, from_1904)?;
     let twelve = tokens
         .iter()
-        .any(|token| matches!(token, Token::Field(Part::Noon(_))));
+        .any(|token| matches!(token, Token::Field(Part::Noon { .. })));
     let mut text = String::new();
     for token in &tokens {
         match token {
@@ -126,13 +126,14 @@ fn tokens(section: &str) -> Option<Vec<Token>> {
                 at += length + 1;
             }
             'A' | 'a' => {
+                let lower = character == 'a';
                 let rest: String = characters[at - 1..].iter().take(5).collect();
                 let rest = rest.to_ascii_uppercase();
                 if rest.starts_with("AM/PM") {
-                    tokens.push(Token::Field(Part::Noon(true)));
+                    tokens.push(Token::Field(Part::Noon { full: true, lower }));
                     at += 4;
                 } else if rest.starts_with("A/P") {
-                    tokens.push(Token::Field(Part::Noon(false)));
+                    tokens.push(Token::Field(Part::Noon { full: false, lower }));
                     at += 2;
                 } else {
                     return None;
@@ -178,6 +179,9 @@ fn moment(value: f64, from_1904: bool) -> Option<Moment> {
     if seconds >= SECONDS_PER_DAY {
         serial += 1.0;
         seconds -= SECONDS_PER_DAY;
+    }
+    if serial >= LAST_SERIAL {
+        return None;
     }
     let serial = serial as i64;
     let seconds = seconds as i64;
@@ -255,14 +259,19 @@ fn write_part(text: &mut String, part: Part, moment: &Moment, twelve: bool) {
             padded(text, hour, run);
         }
         Part::Second(run) => padded(text, moment.second, run),
-        Part::Noon(full) => {
+        Part::Noon { full, lower } => {
             let morning = moment.hour < 12;
-            text.push_str(match (full, morning) {
+            let mark = match (full, morning) {
                 (true, true) => "AM",
                 (true, false) => "PM",
                 (false, true) => "A",
                 (false, false) => "P",
-            });
+            };
+            if lower {
+                text.push_str(&mark.to_ascii_lowercase());
+            } else {
+                text.push_str(mark);
+            }
         }
     }
 }
