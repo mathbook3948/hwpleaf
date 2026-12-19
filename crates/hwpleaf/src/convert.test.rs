@@ -1637,3 +1637,59 @@ fn a_page_hiding_of_the_master_page_leaves_it_out_of_that_page() {
     assert!(pages[0].contains("back"), "{text}");
     assert!(!pages[1].contains("back"), "{text}");
 }
+
+#[test]
+fn each_section_shows_its_own_last_and_numbered_master_pages() {
+    let section = |last: &str, first: &str| {
+        let opening = Para::new()
+            .page_start()
+            .text("start")
+            .records(crate::fixture::extended_master_page(
+                1,
+                3,
+                &[Para::new().text(last)],
+            ))
+            .records(crate::fixture::extended_master_page(
+                1,
+                4,
+                &[Para::new().text(first)],
+            ));
+        let paras = [opening, Para::new().page_start().text("end")];
+        crate::fixture::paragraphs(0, &paras)
+    };
+    let bytes = crate::fixture::hwp(
+        &Shapes::plain(),
+        &[
+            section("last one", "first one"),
+            section("last two", "first two"),
+        ],
+    );
+    let text = crate::to_markdown(&bytes).unwrap();
+    let shown: Vec<&str> = text
+        .split("<!-- page ")
+        .skip(1)
+        .map(|page| {
+            page.split("<!-- master page -->\n")
+                .nth(1)
+                .and_then(|rest| rest.split('\n').next())
+                .unwrap_or("")
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        ["first one", "last one", "first two", "last two"],
+        "{text}"
+    );
+}
+
+#[test]
+fn a_list_header_without_a_text_area_is_no_master_page() {
+    let mut list = crate::fixture::list_header(1, 1, &{
+        let mut tail = vec![0u8; 20];
+        tail[10..12].copy_from_slice(&3u16.to_le_bytes());
+        tail
+    });
+    list.extend(crate::fixture::paragraphs(1, &[Para::new().text("stray")]));
+    let paras = [Para::new().text("body").records(list)];
+    assert_eq!(plain(&paras), "body\n");
+}

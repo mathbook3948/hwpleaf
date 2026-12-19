@@ -650,6 +650,8 @@ pub(crate) fn section_with_master_pages(level: u16, attributes: u32, lists: &[&[
 
 pub(crate) fn extended_master_page(level: u16, kind: u16, paras: &[Para]) -> Vec<u8> {
     let mut tail = vec![0u8; 20];
+    tail[0..4].copy_from_slice(&66_612u32.to_le_bytes());
+    tail[4..8].copy_from_slice(&90_846u32.to_le_bytes());
     tail[10..12].copy_from_slice(&kind.to_le_bytes());
     let mut out = list_header(level, paras.len(), &tail);
     out.extend(paragraphs(level, paras));

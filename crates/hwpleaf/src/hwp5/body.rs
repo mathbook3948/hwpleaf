@@ -98,6 +98,7 @@ const OLE_BIN_ITEM_AT: usize = 12;
 const COMMON_DESCRIPTION_AT: usize = 44;
 const CELL_COLUMN_AT: usize = 8;
 const CAPTION_DIRECTION_AT: usize = 8;
+const MASTER_PAGE_AREA_AT: usize = 8;
 const MASTER_PAGE_KIND_AT: usize = 18;
 const LAST_MASTER_PAGE: u16 = 3;
 const MASTER_PAGE_BITS: [(u32, MasterPages); 3] = [
@@ -262,10 +263,13 @@ impl<'a> Reader<'_, 'a> {
 
     fn extended_master_page(&mut self, header: Record<'a>) {
         let mut fields = Fields::new(header.data);
+        fields.seek(MASTER_PAGE_AREA_AT);
+        let has_area = fields.u32() > 0 && fields.u32() > 0;
         fields.seek(MASTER_PAGE_KIND_AT);
         let kind = fields.u16();
         let paragraphs = self.list(header, 1);
         let pages = match kind.checked_sub(LAST_MASTER_PAGE) {
+            _ if !has_area => return,
             Some(0) => MasterPages::Last,
             Some(page) => MasterPages::Page(u32::from(page)),
             None => return,
