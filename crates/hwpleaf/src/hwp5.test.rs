@@ -368,4 +368,10 @@ fn text_art_is_the_text_it_draws_one_line_per_line() {
     );
     let file = hwp_with(0, &info(), &[section]);
     assert_eq!(crate::to_markdown(&file).unwrap(), "Logo\n\nBig\\\nnews\n");
+    let ending = paragraphs(
+        0,
+        &[Para::new().control(11, b"gso ", text_art(1, "Big\r\n"))],
+    );
+    let file = hwp_with(0, &info(), &[ending]);
+    assert_eq!(crate::to_markdown(&file).unwrap(), "Big\n");
 }

@@ -192,6 +192,9 @@ pub(crate) enum NumberFormat {
     CircledIdeograph,
 }
 
+/// The character shape of text that no character shape of the document styles, such as the
+/// text of text art, which draws in its own font.
+pub(crate) const NO_CHAR_SHAPE: usize = usize::MAX;
 const TEXT_ART_BREAK: &str = "\u{240D}\u{240A}";
 const NUMBER_FORMATS: [(u32, &str, NumberFormat); 14] = [
     (1, "CIRCLED_DIGIT", NumberFormat::CircledDigit),

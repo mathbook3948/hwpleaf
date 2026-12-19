@@ -560,7 +560,7 @@ impl Reader<'_> {
             if at > 0 {
                 self.push(&mut content, Inline::LineBreak);
             }
-            self.text(&mut content, line, 0);
+            self.text(&mut content, line, crate::source::NO_CHAR_SHAPE);
         }
         self.flush(&mut content);
         vec![Paragraph {

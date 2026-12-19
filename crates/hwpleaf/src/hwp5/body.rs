@@ -580,7 +580,7 @@ impl<'a> Reader<'_, 'a> {
                     &mut content,
                     Inline::Text {
                         text,
-                        char_shape: 0,
+                        char_shape: crate::source::NO_CHAR_SHAPE,
                     },
                 );
             }
