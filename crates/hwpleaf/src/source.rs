@@ -544,6 +544,7 @@ impl Control {
             Self::FieldBegin(field) => match &field.kind {
                 FieldKind::Hyperlink { target } => target.capacity(),
                 FieldKind::Other(code) => code.capacity(),
+                FieldKind::Bookmark { name } => name.capacity(),
                 FieldKind::ClickHere { guide } => guide.as_ref().map_or(0, String::capacity),
                 FieldKind::Memo { author, .. } => author.capacity(),
             },
@@ -666,6 +667,11 @@ pub(crate) enum FieldKind {
         number: Option<u32>,
         /// Its content, when the field itself holds it, as HWPX does.
         paragraphs: Vec<Paragraph>,
+    },
+    /// A bookmark that covers the field's content, which a link of the form `?name` targets.
+    Bookmark {
+        /// Its name.
+        name: String,
     },
     /// Any other field, by its four-letter code.
     Other(String),

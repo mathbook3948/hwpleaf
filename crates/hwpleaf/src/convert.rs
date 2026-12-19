@@ -543,6 +543,12 @@ impl Converter<'_> {
                     Control::FieldBegin(field) => {
                         let target = match &field.kind {
                             FieldKind::Hyperlink { target } => self.links.resolve(target),
+                            FieldKind::Bookmark { name } => {
+                                if !self.in_running && self.links.place(name.trim(), self.budget) {
+                                    self.put(&mut frames, Inline::Anchor(name.trim().to_string()));
+                                }
+                                None
+                            }
                             FieldKind::ClickHere { .. }
                             | FieldKind::Memo { .. }
                             | FieldKind::Other(_) => None,
@@ -733,8 +739,10 @@ impl Converter<'_> {
                 }
             }
             Control::Overlap { text, frame } => plain(&overlap::written(text, *frame)),
-            Control::Bookmark(name) if !self.in_running && self.links.place(name, self.budget) => {
-                vec![Inline::Anchor(name.clone())]
+            Control::Bookmark(name)
+                if !self.in_running && self.links.place(name.trim(), self.budget) =>
+            {
+                vec![Inline::Anchor(name.trim().to_string())]
             }
             Control::AutoNumber {
                 kind: AutoNumberKind::Page,

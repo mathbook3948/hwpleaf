@@ -95,6 +95,7 @@ const HYPERLINK: u32 = id(b"%hlk");
 const CLICK_HERE: u32 = id(b"%clk");
 const FIELD_FILLED: u32 = 1 << 15;
 const CROSS_REFERENCE: u32 = id(b"%xrf");
+const BOOKMARK_FIELD: u32 = id(b"%bmk");
 
 const PICTURE_BIN_ITEM_AT: usize = 71;
 const TEXT_ART_TEXT_AT: usize = 32;
@@ -553,6 +554,9 @@ impl<'a> Reader<'_, 'a> {
                 let kind = match other {
                     HYPERLINK | CROSS_REFERENCE => FieldKind::Hyperlink {
                         target: crate::source::hyperlink_target(&command),
+                    },
+                    BOOKMARK_FIELD => FieldKind::Bookmark {
+                        name: self.bookmark_name(record),
                     },
                     CLICK_HERE => FieldKind::ClickHere {
                         guide: (attributes & FIELD_FILLED == 0)

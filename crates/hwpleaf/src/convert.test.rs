@@ -707,6 +707,19 @@ fn a_bookmark_is_an_anchor_only_when_a_link_targets_it() {
 }
 
 #[test]
+fn a_link_of_the_form_question_name_goes_to_a_bookmark_field() {
+    let target = Para::new()
+        .control(3, b"%bmk", crate::fixture::bookmark_field(1, " Part one"))
+        .text("Part one")
+        .field_end();
+    let text = plain(&[link("? Part one;6;0;1;0;", "1"), target]);
+    assert_eq!(
+        text,
+        "see [1](<#Part one>)\n\n<a id=\"Part one\"></a>Part one\n"
+    );
+}
+
+#[test]
 fn a_click_here_field_keeps_its_text() {
     let para = Para::new()
         .control(3, b"%clk", field(1, b"%clk", "guide"))

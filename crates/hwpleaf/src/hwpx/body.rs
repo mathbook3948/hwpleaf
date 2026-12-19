@@ -699,6 +699,9 @@ impl<'a> Reader<'a> {
                     paragraphs: self.list(element, depth),
                 }
             }
+            "BOOKMARK" => FieldKind::Bookmark {
+                name: element.attribute("name").unwrap_or_default().to_string(),
+            },
             other => FieldKind::Other(other.to_string()),
         };
         Field { kind }

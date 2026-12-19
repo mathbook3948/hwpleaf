@@ -319,6 +319,14 @@ fn a_bookmark_is_an_anchor_only_when_a_link_targets_it() {
 }
 
 #[test]
+fn a_cross_reference_goes_to_a_bookmark_field() {
+    let mark = "<hp:ctrl><hp:fieldBegin type=\"BOOKMARK\" name=\"spot\"/></hp:ctrl><hp:t>x</hp:t><hp:ctrl><hp:fieldEnd/></hp:ctrl>";
+    let reference = "<hp:ctrl><hp:fieldBegin type=\"CROSSREF\"><hp:parameters><hp:stringParam name=\"Command\">?spot;6;0;0;0;</hp:stringParam></hp:parameters></hp:fieldBegin></hp:ctrl><hp:t>1</hp:t><hp:ctrl><hp:fieldEnd/></hp:ctrl>";
+    let body = p(&run(0, reference)) + &p(&run(0, mark));
+    assert_eq!(markdown(&body), "[1](#spot)\n\n<a id=\"spot\"></a>x\n");
+}
+
+#[test]
 fn a_footnote_is_a_note_reference_and_a_note() {
     let note = format!(
         "<hp:ctrl><hp:footNote>{}</hp:footNote></hp:ctrl>",

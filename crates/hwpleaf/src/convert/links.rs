@@ -58,12 +58,15 @@ impl Links {
                 .contains(&id)
                 .then(|| format!("#{}", paragraph_anchor(id)));
         }
-        if let Some(name) = target.strip_prefix('#') {
+        if let Some(name) = target
+            .strip_prefix('#')
+            .or_else(|| target.strip_prefix('?'))
+        {
             return self
                 .index
                 .bookmarks
-                .contains(name)
-                .then(|| target.to_string());
+                .get(name.trim())
+                .map(|anchor| format!("#{anchor}"));
         }
         if !has_safe_address(target) {
             return None;
@@ -100,6 +103,15 @@ fn has_safe_address(target: &str) -> bool {
         .is_some_and(|(scheme, rest)| SCHEMES.contains(&scheme) && !rest.is_empty())
 }
 
+impl Index {
+    fn bookmark(&mut self, name: &str, budget: &mut Budget) {
+        let key = name.trim();
+        if !key.is_empty() && !self.bookmarks.contains(key) && budget.node::<String>(key.len()) {
+            self.bookmarks.insert(key.to_string());
+        }
+    }
+}
+
 fn collect(paragraphs: &[source::Paragraph], index: &mut Index, budget: &mut Budget) {
     for paragraph in paragraphs {
         crate::work::add(1);
@@ -114,22 +126,17 @@ fn collect(paragraphs: &[source::Paragraph], index: &mut Index, budget: &mut Bud
                 continue;
             };
             match &**control {
-                Control::FieldBegin(field) => {
-                    if let FieldKind::Hyperlink { target } = &field.kind
-                        && (target.starts_with('#') || target.starts_with("?#"))
-                        && budget.node::<String>(target.capacity())
+                Control::FieldBegin(field) => match &field.kind {
+                    FieldKind::Hyperlink { target }
+                        if (target.starts_with('#') || target.starts_with('?'))
+                            && budget.node::<String>(target.capacity()) =>
                     {
                         index.requested.push(target.clone());
                     }
-                }
-                Control::Bookmark(name) => {
-                    if !name.is_empty()
-                        && !index.bookmarks.contains(name)
-                        && budget.node::<String>(name.capacity())
-                    {
-                        index.bookmarks.insert(name.clone());
-                    }
-                }
+                    FieldKind::Bookmark { name } => index.bookmark(name, budget),
+                    _ => {}
+                },
+                Control::Bookmark(name) => index.bookmark(name, budget),
                 Control::Table(table) => {
                     for cell in &table.cells {
                         collect(&cell.paragraphs, index, budget);
