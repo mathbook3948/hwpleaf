@@ -18,7 +18,10 @@ HWP stores an equation as a script in Hancom's own equation language, and HWPX s
 - A superscript on an empty or spacing base directly before `sqrt` is the root index.
 - Keywords ignore case, except `lim` and `Lim`, `exp` and `Exp`, and the arrow words, where all capitals mean the double arrow.
 - Greek words take their capital form from the first letter, and capitals that look like Latin letters are written upright in Latin.
-- Words that are not keywords are variables, and a word is never split to search for a keyword inside it.
+- Words that are not keywords are variables.
+- A letter run that is not a keyword but starts with one is that keyword and the rest, longest keyword first, as Hancom prints `rmCH_3 COOH` as upright CH3COOH, `tantheta` as tan θ, and `X(its)` as X(s).
+- A keyword at the start of a run counts only in lower case, upper case, or capitalized, as Hancom prints `triangleDAE` as ∆DAE and not as the keyword `triangled` before AE.
+- A keyword is never searched for inside a run after its first letter, so `abc` and `xsin` stay variables.
 - Functions are upright, and the ones that take limits above and below write them with `\limits`.
 - `deg` is the function and `DEG` is the degree sign.
 - `rm`, `it`, and `bold` last until the next font word or the end of the group.

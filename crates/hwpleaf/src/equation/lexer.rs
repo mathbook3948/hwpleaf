@@ -1,5 +1,7 @@
 use crate::work;
 
+use super::words::keyword_prefix;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind<'s> {
     Word(&'s str),
@@ -114,7 +116,8 @@ pub(super) fn tokenize(src: &str) -> Vec<Token<'_>> {
             let end = number_end(src, at);
             (Kind::Num(&src[at..end]), end)
         } else if is_letter(c) {
-            let end = run_end(src, at, is_letter);
+            let run = run_end(src, at, is_letter);
+            let end = keyword_prefix(&src[at..run]).map_or(run, |prefix| at + prefix);
             (Kind::Word(&src[at..end]), end)
         } else if let Some(compound) = COMPOUND_SYMBOLS
             .iter()
