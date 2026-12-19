@@ -386,9 +386,10 @@ impl<'a> Reader<'_, 'a> {
                     if next.is_none() && unit == FIELD_START && wanted == MEMO_FIELD {
                         next = queues.get_mut(&UNKNOWN_FIELD).and_then(VecDeque::pop_front);
                     }
-                    if let Some(control) = next.flatten()
+                    if let Some(mut control) = next.flatten()
                         && self.budget.node::<Inline>(size_of::<Control>())
                     {
+                        control.placed_in(shape);
                         out.push(Inline::Control(Box::new(control)));
                     }
                 }
@@ -542,6 +543,7 @@ impl<'a> Reader<'_, 'a> {
                 Some(Control::AutoNumber {
                     kind: counted,
                     number,
+                    char_shape: crate::source::NO_CHAR_SHAPE,
                 })
             }
             other if other >> 24 == u32::from(b'%') => {
