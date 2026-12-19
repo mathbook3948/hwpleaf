@@ -332,12 +332,53 @@ fn a_footnote_is_a_note_reference_and_a_note() {
 }
 
 #[test]
-fn a_hidden_comment_is_read_but_not_written() {
+fn a_hidden_comment_is_a_comment_where_it_sits() {
     let ctrl = format!(
         "<hp:ctrl><hp:hiddenComment>{}</hp:hiddenComment></hp:ctrl>",
         sub_list(&text("inside"))
     );
-    assert_eq!(markdown(&p(&run(0, &(t("body") + &ctrl)))), "body\n");
+    assert_eq!(
+        markdown(&p(&run(0, &(t("body") + &ctrl + &t(" more"))))),
+        "body[^c1] more\n\n[^c1]: inside\n"
+    );
+    let empty = format!(
+        "<hp:ctrl><hp:hiddenComment>{}</hp:hiddenComment></hp:ctrl>",
+        sub_list(&text(""))
+    );
+    assert_eq!(markdown(&p(&run(0, &(t("body") + &empty)))), "body\n");
+}
+
+#[test]
+fn a_memo_is_a_comment_after_the_text_it_marks_with_its_author() {
+    let begin = format!(
+        "<hp:ctrl><hp:fieldBegin id=\"5\" type=\"MEMO\"><hp:parameters><hp:stringParam name=\"Command\">MEMO/65535/1/1/1/kim/\\;;</hp:stringParam><hp:stringParam name=\"Author\">Kim</hp:stringParam></hp:parameters>{}</hp:fieldBegin></hp:ctrl>",
+        sub_list(&text("check this"))
+    );
+    let body = t("see ")
+        + &begin
+        + &t("here")
+        + "<hp:ctrl><hp:fieldEnd beginIDRef=\"5\"/></hp:ctrl>"
+        + &t(" now");
+    assert_eq!(
+        markdown(&p(&run(0, &body))),
+        "see here[^c1] now\n\n[^c1]: **Kim** check this\n"
+    );
+}
+
+#[test]
+fn memo_fields_of_one_number_share_one_comment() {
+    let begin = |id: u32| {
+        format!(
+            "<hp:ctrl><hp:fieldBegin id=\"{id}\" type=\"MEMO\"><hp:parameters><hp:stringParam name=\"Command\">MEMO/65535/1/1/1/kim/\\;;</hp:stringParam></hp:parameters>{}</hp:fieldBegin></hp:ctrl>",
+            sub_list(&text("check this"))
+        )
+    };
+    let end = |id: u32| format!("<hp:ctrl><hp:fieldEnd beginIDRef=\"{id}\"/></hp:ctrl>");
+    let body = begin(5) + &t("one") + &end(5) + &t(" ") + &begin(6) + &t("two") + &end(6);
+    assert_eq!(
+        markdown(&p(&run(0, &body))),
+        "one[^c1] two[^c1]\n\n[^c1]: **kim** check this\n"
+    );
 }
 
 fn running(tag: &str, apply: &str, words: &str) -> String {

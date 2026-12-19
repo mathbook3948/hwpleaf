@@ -14,6 +14,7 @@ use crate::error::ErrorKind;
 use crate::limits::Limits;
 use crate::source::BinItem;
 use crate::source::Document;
+use crate::source::Memo;
 use crate::source::ole_references;
 
 use self::stream::Streams;
@@ -38,8 +39,12 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
     budget.check()?;
     let mut index = 0usize;
     while let Some(data) = streams.read_section(index)? {
-        let section = body::read_section(&data, limits.max_depth, budget);
+        let (section, memos) = body::read_section(&data, limits.max_depth, budget);
         budget.check()?;
+        document.memos.extend(memos.into_iter().map(|memo| Memo {
+            section: document.sections.len(),
+            ..memo
+        }));
         document.sections.push(section);
         index = index.saturating_add(1);
     }

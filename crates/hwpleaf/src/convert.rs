@@ -11,6 +11,7 @@ mod toc;
 use std::collections::HashMap;
 
 use crate::budget::Budget;
+use crate::budget::MAP_ENTRY;
 use crate::covering::Covering;
 use crate::error::Error;
 use crate::model;
@@ -41,10 +42,15 @@ pub(crate) fn convert(
     let links = links::Links::build(document, budget);
     let style_levels = levels_by_style(document, budget, outline_level);
     let toc_levels = levels_by_style(document, budget, toc::level);
+    let (memos, memo_sections) = memos_by_number(document, budget);
     let mut converter = Converter {
         source: document,
         budget,
         notes: Vec::new(),
+        comments: Vec::new(),
+        memos,
+        memo_sections,
+        section: 0,
         running: Vec::new(),
         in_body: false,
         in_running: false,
@@ -59,17 +65,20 @@ pub(crate) fn convert(
     let mut blocks = Vec::new();
     for (index, section) in document.sections.iter().enumerate() {
         converter.outline = section.outline_numbering;
+        converter.section = index;
         if index > 0 {
             converter.block(&mut blocks, Block::PageBreak);
         }
         converter.paragraphs(&section.paragraphs, true, &mut blocks);
     }
     let notes = converter.notes;
+    let comments = converter.comments;
     let running = converter.running;
     budget.check()?;
     Ok(model::Document {
         blocks,
         notes,
+        comments,
         running,
     })
 }
@@ -90,6 +99,10 @@ struct Converter<'s> {
     source: &'s source::Document,
     budget: &'s mut Budget,
     notes: Vec<model::Note>,
+    comments: Vec<model::Note>,
+    memos: HashMap<(usize, u32), Memo>,
+    memo_sections: HashMap<u32, usize>,
+    section: usize,
     running: Vec<model::Running>,
     in_body: bool,
     in_running: bool,
@@ -111,7 +124,31 @@ struct Around {
 struct NestingLevel {
     target: Option<String>,
     guide: Option<String>,
+    comment: Option<usize>,
     inlines: Vec<Inline>,
+}
+
+enum Memo {
+    Unread(usize),
+    Comment(Option<usize>),
+}
+
+fn memos_by_number(
+    document: &source::Document,
+    budget: &mut Budget,
+) -> (HashMap<(usize, u32), Memo>, HashMap<u32, usize>) {
+    let mut memos = HashMap::new();
+    let mut sections = HashMap::new();
+    for (index, memo) in document.memos.iter().enumerate() {
+        if !budget.bytes(MAP_ENTRY.saturating_mul(2)) {
+            break;
+        }
+        memos
+            .entry((memo.section, memo.number))
+            .or_insert(Memo::Unread(index));
+        sections.entry(memo.number).or_insert(memo.section);
+    }
+    (memos, sections)
 }
 
 impl Converter<'_> {
@@ -136,6 +173,7 @@ impl Converter<'_> {
         let Some(frame) = frames.pop() else {
             return;
         };
+        let comment = frame.comment;
         match frame.target {
             Some(target) if !frame.inlines.is_empty() => {
                 *links = links.saturating_sub(1);
@@ -156,6 +194,100 @@ impl Converter<'_> {
                 for inline in frame.inlines {
                     push(frames, inline);
                 }
+            }
+        }
+        if let Some(index) = comment {
+            self.put(frames, Inline::CommentRef(index));
+        }
+    }
+
+    fn comment(&mut self, author: &str, paragraphs: &[source::Paragraph]) -> Option<usize> {
+        if !self.budget.node::<model::Note>(0) {
+            return None;
+        }
+        let index = self.comments.len();
+        self.comments.push(model::Note { blocks: Vec::new() });
+        let outer = std::mem::replace(&mut self.in_note, true);
+        let mut blocks = Vec::new();
+        self.paragraphs(paragraphs, false, &mut blocks);
+        self.in_note = outer;
+        if blocks.is_empty() {
+            self.comments.truncate(index);
+            return None;
+        }
+        let author = author.trim();
+        if !author.is_empty() {
+            let name = Inline::Text {
+                text: readable(author),
+                style: TextStyle {
+                    bold: true,
+                    ..TextStyle::default()
+                },
+            };
+            if self.budget.node::<Inline>(name.heap()) && self.budget.node::<Inline>(1) {
+                match blocks.first_mut() {
+                    Some(Block::Paragraph(paragraph)) if paragraph.role == Role::Body => {
+                        paragraph.inlines.splice(0..0, [name, space()]);
+                    }
+                    _ => self.block_at_start(&mut blocks, name),
+                }
+            }
+        }
+        if let Some(comment) = self.comments.get_mut(index) {
+            comment.blocks = blocks;
+        }
+        Some(index)
+    }
+
+    fn block_at_start(&mut self, blocks: &mut Vec<Block>, inline: Inline) {
+        let block = Block::Paragraph(model::Paragraph {
+            role: Role::Body,
+            inlines: vec![inline],
+        });
+        if self.budget.node::<Block>(block.heap()) {
+            blocks.insert(0, block);
+        }
+    }
+
+    fn memo_comment(
+        &mut self,
+        author: &str,
+        number: Option<u32>,
+        paragraphs: &[source::Paragraph],
+    ) -> Option<usize> {
+        let key = number.map(|number| {
+            let here = (self.section, number);
+            match self.memo_sections.get(&number) {
+                Some(section) if !self.memos.contains_key(&here) => (*section, number),
+                _ => here,
+            }
+        });
+        let known = key.and_then(|key| self.memos.get(&key));
+        if !paragraphs.is_empty() {
+            if let Some(Memo::Comment(index)) = known {
+                return *index;
+            }
+            let index = self.comment(author, paragraphs);
+            if let Some(key) = key
+                && self.budget.bytes(MAP_ENTRY)
+            {
+                self.memos.insert(key, Memo::Comment(index));
+            }
+            return index;
+        }
+        let key = key?;
+        match self.memos.get(&key)? {
+            Memo::Comment(index) => *index,
+            Memo::Unread(at) => {
+                let at = *at;
+                self.memos.insert(key, Memo::Comment(None));
+                let source = self.source;
+                let index = source
+                    .memos
+                    .get(at)
+                    .and_then(|memo| self.comment(author, &memo.paragraphs));
+                self.memos.insert(key, Memo::Comment(index));
+                index
             }
         }
     }
@@ -339,6 +471,7 @@ impl Converter<'_> {
         let mut frames = vec![NestingLevel {
             target: None,
             guide: None,
+            comment: None,
             inlines: Vec::new(),
         }];
         let mut box_end = None;
@@ -381,7 +514,9 @@ impl Converter<'_> {
                     Control::FieldBegin(field) => {
                         let target = match &field.kind {
                             FieldKind::Hyperlink { target } => self.links.resolve(target),
-                            FieldKind::ClickHere { .. } | FieldKind::Other(_) => None,
+                            FieldKind::ClickHere { .. }
+                            | FieldKind::Memo { .. }
+                            | FieldKind::Other(_) => None,
                         };
                         let guide = match &field.kind {
                             FieldKind::ClickHere { guide } => guide.clone(),
@@ -391,6 +526,14 @@ impl Converter<'_> {
                             .as_ref()
                             .map_or(0, String::capacity)
                             .saturating_add(guide.as_ref().map_or(0, String::capacity));
+                        let comment = match &field.kind {
+                            FieldKind::Memo {
+                                author,
+                                number,
+                                paragraphs,
+                            } => self.memo_comment(author, *number, paragraphs),
+                            _ => None,
+                        };
                         if self.budget.node::<NestingLevel>(heap) {
                             if target.is_some() {
                                 links = links.saturating_add(1);
@@ -398,6 +541,7 @@ impl Converter<'_> {
                             frames.push(NestingLevel {
                                 target,
                                 guide,
+                                comment,
                                 inlines: Vec::new(),
                             });
                         }
@@ -569,10 +713,12 @@ impl Converter<'_> {
                 };
                 plain(shown.trim())
             }
-            Control::Bookmark(_)
-            | Control::Hidden { .. }
-            | Control::FieldBegin(_)
-            | Control::FieldEnd => Vec::new(),
+            Control::Hidden { paragraphs } => self
+                .comment("", paragraphs)
+                .map(Inline::CommentRef)
+                .into_iter()
+                .collect(),
+            Control::Bookmark(_) | Control::FieldBegin(_) | Control::FieldEnd => Vec::new(),
         }
     }
 }

@@ -22,6 +22,19 @@ pub(crate) struct Document {
     pub(crate) charts: Vec<Chart>,
     /// The sections in reading order.
     pub(crate) sections: Vec<Section>,
+    /// The memos that HWP 5.0 keeps after the last section, which memo fields refer to by number.
+    pub(crate) memos: Vec<Memo>,
+}
+
+/// The text of a memo kept apart from the field it annotates.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Memo {
+    /// The index of the section that keeps it.
+    pub(crate) section: usize,
+    /// The number that its field gives.
+    pub(crate) number: u32,
+    /// Its content.
+    pub(crate) paragraphs: Vec<Paragraph>,
 }
 
 /// How a run of text looks.
@@ -479,6 +492,7 @@ impl Control {
                 FieldKind::Hyperlink { target } => target.capacity(),
                 FieldKind::Other(code) => code.capacity(),
                 FieldKind::ClickHere { guide } => guide.as_ref().map_or(0, String::capacity),
+                FieldKind::Memo { author, .. } => author.capacity(),
             },
             Self::Table(_)
             | Self::Note { .. }
@@ -560,6 +574,16 @@ pub(crate) enum FieldKind {
         /// The guide text that the field shows in place of its content, kept only while the
         /// file marks the field as never filled in.
         guide: Option<String>,
+    },
+    /// A memo the author attached to the field's content.
+    Memo {
+        /// Who wrote it, or empty.
+        author: String,
+        /// The number that ties it to text kept apart, as HWP 5.0 keeps it, when its command
+        /// gives one.
+        number: Option<u32>,
+        /// Its content, when the field itself holds it, as HWPX does.
+        paragraphs: Vec<Paragraph>,
     },
     /// Any other field, by its four-letter code.
     Other(String),
@@ -800,4 +824,14 @@ pub(crate) fn text_art_lines(text: &str) -> impl Iterator<Item = &str> {
     text.split(TEXT_ART_BREAK)
         .flat_map(|piece| piece.split('\n'))
         .map(|line| line.strip_suffix('\r').unwrap_or(line))
+}
+
+/// The author and the number of a memo field from its command, such as
+/// `MEMO/65535/1/3778516224/30984381/user/\;;`, where the third part is the number and the sixth
+/// the author, with no number when the third part is not one.
+pub(crate) fn memo_command(command: &str) -> (String, Option<u32>) {
+    let mut parts = command.split('/');
+    let number = parts.nth(2).and_then(|part| part.parse().ok());
+    let author = parts.nth(2).unwrap_or_default().to_string();
+    (author, number)
 }

@@ -4,6 +4,7 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+- Write memos and hidden comments as footnotes labelled `[^c1]` and on, a memo after the text it marks and opening with its author, instead of leaving them out.
 - Write the text of HWP and HWPX text art, as the text box Hancom draws it in, instead of leaving it out.
 - Leave out a click-here field that still shows its guide text, such as `이곳을 마우스로 누르고 내용을 입력하세요`, as Hancom does not print a field the author never filled in.
 - Leave out the text, tables, and pictures that HWPX change tracking marks as deleted, as Hancom prints the final version, instead of writing the deleted words next to the ones that replaced them.

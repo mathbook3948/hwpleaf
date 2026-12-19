@@ -763,11 +763,46 @@ fn an_empty_equation_leaves_nothing() {
     assert_eq!(plain(&[para]), "x\n");
 }
 
+fn memo_list(number: u32, text: &str) -> Vec<u8> {
+    let mut records = crate::fixture::record(0x5D, 1, &number.to_le_bytes());
+    records.extend(crate::fixture::list_header(1, 1, &[]));
+    records.extend(crate::fixture::paragraphs(1, &[Para::new().text(text)]));
+    records
+}
+
+fn memo_field(number: &str) -> Vec<u8> {
+    let command = format!("MEMO/65535/{number}/0/0/Lee/\\;;");
+    crate::fixture::field_with(1, b"%unk", 0x8001, &command)
+}
+
 #[test]
-fn a_hidden_comment_is_not_rendered() {
+fn a_memo_is_a_comment_after_the_text_it_marks_with_its_author() {
+    let memo = memo_list;
+    let field = |number: u32| memo_field(&number.to_string());
+    let first = Para::new()
+        .text("see ")
+        .control(3, b"%%me", field(1))
+        .text("here")
+        .field_end()
+        .text(" and ")
+        .control(3, b"%%me", field(1))
+        .text("again")
+        .field_end()
+        .control(3, b"%%me", field(9))
+        .text(" now")
+        .field_end();
+    let last = Para::new().text("end").records(memo(1, "check"));
+    assert_eq!(
+        plain(&[first, last]),
+        "see here[^c1] and again[^c1] now\n\nend\n\n[^c1]: **Lee** check\n"
+    );
+}
+
+#[test]
+fn a_hidden_comment_is_a_comment_where_it_sits() {
     let hidden = crate::fixture::note(1, b"tcmt", &[Para::new().text("secret")]);
     let para = Para::new().text("shown").control(15, b"tcmt", hidden);
-    assert_eq!(plain(&[para]), "shown\n");
+    assert_eq!(plain(&[para]), "shown[^c1]\n\n[^c1]: secret\n");
 }
 
 #[test]
@@ -1455,4 +1490,63 @@ fn a_wingdings_code_point_is_written_as_the_symbol_hancom_draws() {
         plain(&[para]),
         "\u{25AA} item <ruby>\u{2713}<rt>done</rt></ruby>\n"
     );
+}
+
+#[test]
+fn a_field_start_without_its_own_header_takes_no_memo_header() {
+    let para = Para::new()
+        .text("a ")
+        .control(3, b"%hlk", Vec::new())
+        .text("link")
+        .field_end()
+        .text(" ")
+        .control(3, b"%%me", memo_field("1"))
+        .text("memo")
+        .field_end();
+    let last = Para::new().text("end").records(memo_list(1, "check"));
+    assert_eq!(
+        plain(&[para, last]),
+        "a link memo[^c1]\n\nend\n\n[^c1]: **Lee** check\n"
+    );
+}
+
+#[test]
+fn a_memo_field_whose_command_gives_no_number_has_no_comment() {
+    let para = Para::new()
+        .control(3, b"%%me", memo_field("x"))
+        .text("memo")
+        .field_end();
+    let last = Para::new().text("end").records(memo_list(0, "zero"));
+    assert_eq!(plain(&[para, last]), "memo\n\nend\n");
+}
+
+#[test]
+fn memo_numbers_count_within_their_section() {
+    let section = |text: &str| {
+        let para = Para::new()
+            .control(3, b"%%me", memo_field("1"))
+            .text("memo")
+            .field_end();
+        let last = Para::new().records(memo_list(1, text));
+        crate::fixture::paragraphs(0, &[para, last])
+    };
+    let bytes = crate::fixture::hwp(&Shapes::plain(), &[section("first"), section("second")]);
+    let text = crate::to_markdown(&bytes).unwrap();
+    assert!(text.contains("[^c1]: **Lee** first"), "{text}");
+    assert!(text.contains("[^c2]: **Lee** second"), "{text}");
+}
+
+#[test]
+fn a_memo_field_finds_its_memo_in_another_section_when_its_own_has_none() {
+    let field = Para::new()
+        .control(3, b"%%me", memo_field("1"))
+        .text("memo")
+        .field_end();
+    let first =
+        crate::fixture::paragraphs(0, &[Para::new().text("one").records(memo_list(1, "kept"))]);
+    let second = crate::fixture::paragraphs(0, &[field]);
+    let bytes = crate::fixture::hwp(&Shapes::plain(), &[first, second]);
+    let text = crate::to_markdown(&bytes).unwrap();
+    assert!(text.contains("memo[^c1]"), "{text}");
+    assert_eq!(text.matches("[^c1]: **Lee** kept").count(), 1, "{text}");
 }

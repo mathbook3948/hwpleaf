@@ -79,6 +79,9 @@ fn flatten<'t>(inlines: &'t [Inline], context: Context, pieces: &mut Vec<Piece<'
             Inline::NoteRef(index) => {
                 pieces.push(Piece::Atom(format!("[^{}]", index.saturating_add(1))));
             }
+            Inline::CommentRef(index) => {
+                pieces.push(Piece::Atom(format!("[^c{}]", index.saturating_add(1))));
+            }
             Inline::Math { latex, display } => {
                 let atom = if *display && context.mode == Mode::Block && !context.in_link {
                     display_atom(latex, context.indent)

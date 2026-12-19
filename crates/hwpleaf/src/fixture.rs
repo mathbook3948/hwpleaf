@@ -409,6 +409,11 @@ impl Para {
         self
     }
 
+    pub(crate) fn records(mut self, records: Vec<u8>) -> Self {
+        self.controls.push(records);
+        self
+    }
+
     pub(crate) fn field_end(self) -> Self {
         self.inline_control(4)
     }

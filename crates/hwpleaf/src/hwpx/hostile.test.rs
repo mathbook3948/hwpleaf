@@ -288,3 +288,14 @@ fn an_ole_object_over_the_part_limit_is_skipped_and_the_text_stays() {
     let text = crate::to_markdown_with(&bytes, &Options::default().limits(limits)).unwrap();
     assert_eq!(text, "a\n");
 }
+
+#[test]
+fn many_memos_cost_work_in_proportion() {
+    assert_linear(|n| {
+        let memo = format!(
+            "<hp:ctrl><hp:fieldBegin id=\"5\" type=\"MEMO\"><hp:parameters><hp:stringParam name=\"Author\">a</hp:stringParam></hp:parameters><hp:subList>{}</hp:subList></hp:fieldBegin></hp:ctrl><hp:t>x</hp:t><hp:ctrl><hp:fieldEnd beginIDRef=\"5\"/></hp:ctrl>",
+            text("note")
+        );
+        p(&run(0, &memo.repeat(n * 10)))
+    });
+}
