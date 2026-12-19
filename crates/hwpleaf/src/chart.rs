@@ -23,6 +23,7 @@ const KEEP_BLANK: [&str; 2] = ["t", "v"];
 const REFERENCES: [&str; 5] = ["strRef", "numRef", "multiLvlStrRef", "strLit", "numLit"];
 const NUMBERS: [&str; 2] = ["numCache", "numLit"];
 const SIGNIFICANT_DIGITS: usize = 15;
+const GROUPING: &str = "#,##";
 
 /// The chart that an OLE storage keeps as DrawingML in its `OOXMLChartContents` stream, as
 /// Hancom Office 2018 and later save one, or else the data sheet of the older chart in its
@@ -250,9 +251,17 @@ fn number(value: &str, format: &str) -> String {
 }
 
 fn formatted(value: f64, format: &str) -> String {
-    match percent_places(format) {
-        Some(places) => format!("{:.places$}%", significant(value * 100.0)),
-        None => significant(value).to_string(),
+    let sections = format.split(';').count();
+    match plain_format(format) {
+        Some(plain) if value >= 0.0 || sections == 1 => {
+            let shown = if plain.percent { value * 100.0 } else { value };
+            let mut text = fixed(shown, plain.places, plain.grouped);
+            if plain.percent {
+                text.push('%');
+            }
+            text
+        }
+        _ => significant(value).to_string(),
     }
 }
 
@@ -262,16 +271,115 @@ fn significant(value: f64) -> f64 {
         .unwrap_or(value)
 }
 
-fn percent_places(format: &str) -> Option<usize> {
-    let digits = format.trim().strip_suffix('%')?.strip_prefix('0')?;
-    if digits.is_empty() {
-        return Some(0);
+struct PlainFormat {
+    places: usize,
+    grouped: bool,
+    percent: bool,
+}
+
+fn plain_format(format: &str) -> Option<PlainFormat> {
+    let section = format.split(';').next()?;
+    let mut kept = String::new();
+    let mut characters = section.chars();
+    while let Some(character) = characters.next() {
+        match character {
+            '_' => {
+                characters.next();
+            }
+            ' ' => {}
+            other => kept.push(other),
+        }
     }
-    let places = digits.strip_prefix('.')?;
-    places
+    let (body, percent) = match kept.strip_suffix('%') {
+        Some(body) => (body, true),
+        None => (kept.as_str(), false),
+    };
+    let (body, grouped) = match body.strip_prefix(GROUPING) {
+        Some(body) => (body, true),
+        None => (body, false),
+    };
+    let places = match body.strip_prefix('0')? {
+        "" => 0,
+        fraction => {
+            let zeros = fraction.strip_prefix('.')?;
+            if zeros.is_empty() || !zeros.bytes().all(|byte| byte == b'0') {
+                return None;
+            }
+            zeros.len()
+        }
+    };
+    Some(PlainFormat {
+        places,
+        grouped,
+        percent,
+    })
+}
+
+fn fixed(value: f64, places: usize, grouped: bool) -> String {
+    let scientific = format!("{:.*e}", SIGNIFICANT_DIGITS - 1, value.abs());
+    let parsed = scientific
+        .split_once('e')
+        .and_then(|(mantissa, exponent)| Some((mantissa, exponent.parse::<i32>().ok()?)));
+    let Some((mantissa, exponent)) = parsed else {
+        return significant(value).to_string();
+    };
+    let mut digits: Vec<u8> = mantissa
         .bytes()
-        .all(|byte| byte == b'0')
-        .then_some(places.len())
+        .filter(u8::is_ascii_digit)
+        .map(|byte| byte - b'0')
+        .collect();
+    let whole = exponent.saturating_add(1);
+    if whole < 0 {
+        let zeros = usize::try_from(whole.unsigned_abs()).unwrap_or(usize::MAX);
+        digits.splice(0..0, std::iter::repeat_n(0, zeros));
+    }
+    let mut whole = usize::try_from(whole.max(0)).unwrap_or(usize::MAX);
+    let keep = whole.saturating_add(places);
+    if digits.len() > keep {
+        let up = digits[keep] >= 5;
+        digits.truncate(keep);
+        if up && increment(&mut digits) {
+            digits.insert(0, 1);
+            whole += 1;
+        }
+    }
+    digits.resize(whole + places, 0);
+    let (integer, fraction) = digits.split_at(whole);
+    let start = integer
+        .iter()
+        .position(|digit| *digit != 0)
+        .unwrap_or(integer.len());
+    let integer = &integer[start..];
+    let mut text = String::new();
+    if value < 0.0 && digits.iter().any(|digit| *digit != 0) {
+        text.push('-');
+    }
+    if integer.is_empty() {
+        text.push('0');
+    }
+    for (index, digit) in integer.iter().enumerate() {
+        if grouped && index > 0 && (integer.len() - index) % 3 == 0 {
+            text.push(',');
+        }
+        text.push(char::from(b'0' + digit));
+    }
+    if !fraction.is_empty() {
+        text.push('.');
+        text.extend(fraction.iter().map(|digit| char::from(b'0' + digit)));
+    }
+    text
+}
+
+fn increment(digits: &mut [u8]) -> bool {
+    for digit in digits.iter_mut().rev() {
+        if *digit == 9 {
+            *digit = 0;
+        } else {
+            *digit += 1;
+            return false;
+        }
+    }
+    true
 }
 
 fn levelled_values(cache: Element<'_>) -> Vec<(u64, String)> {
