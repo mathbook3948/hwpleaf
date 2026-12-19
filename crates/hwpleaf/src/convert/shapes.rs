@@ -50,10 +50,13 @@ impl Converter<'_> {
     fn shape_into(&mut self, shape: &Shape, inlines: &mut Vec<Inline>, around: &mut Around) {
         crate::work::add(1);
         match &shape.kind {
-            ShapeKind::Picture { bin_item } => inlines.push(Inline::Image {
-                alt: alt_text(&shape.description),
-                target: bin_item.and_then(|index| self.bin_target(index)),
-            }),
+            ShapeKind::Picture { bin_item } => {
+                let alt = alt_text(&shape.description);
+                let target = bin_item.and_then(|index| self.bin_target(index));
+                if target.is_some() || !alt.is_empty() {
+                    inlines.push(Inline::Image { alt, target });
+                }
+            }
             ShapeKind::Group(children) => {
                 for child in children {
                     self.shape_into(child, inlines, around);
