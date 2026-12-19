@@ -31,7 +31,9 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A strikethrough with the three-dimensional line shape is no strikethrough in either format, and a character shape that marks both superscript and subscript is a superscript.
 - An outline or numbered paragraph at level 8 to 10 takes its level from the explicit level in HWPX and from the extended level field of its paragraph shape in HWP 5.0.
 - A `dutmal` element is a ruby control of its main text and sub text, and a `compose` element is an overlapping-characters control of its compose text and the frame its `circleType` names, the same controls that the ruby and overlap controls of HWP 5.0 give.
-- Change tracking marks and text art are not read, so deleted text that the file keeps stays in the text.
+- Content between an HWPX `deleteBegin` and the `deleteEnd` of the same id, text and controls alike and across runs and paragraphs, is left out, and inserted content stays, so the text is the final version that Hancom prints.
+- A paragraph end that a deletion removes does not join the two paragraphs, and HWP 5.0 change tracking, which the specification does not lay out, is not read.
+- Text art is not read.
 - An HWP 5.0 file's streams are read through a compound file reader, and its records through one cursor over the stream bytes that bounds every size by the bytes left.
 - A record's children are the records after it with a greater level, and the cursor reads them in one pass with no index of the records.
 - Every node that either format reader, the conversion, and the Markdown writer build, and every id map of the HWPX header, is charged to one memory budget, `Limits::max_memory_bytes`, at its size when it is made.

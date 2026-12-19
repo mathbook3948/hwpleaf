@@ -851,3 +851,31 @@ fn a_chart_case_whose_part_is_missing_gives_the_default_branch() {
         "![](BinData/image1.png)\n"
     );
 }
+
+#[test]
+fn text_that_change_tracking_marks_deleted_is_left_out_and_inserted_text_stays() {
+    let first = run(
+        0,
+        "<hp:t>keep <hp:deleteBegin Id=\"1\" TcId=\"3\"/>gone</hp:t>",
+    );
+    let second = run(
+        0,
+        "<hp:t> also gone<hp:deleteEnd Id=\"1\" TcId=\"3\" paraend=\"0\"/>and <hp:insertBegin Id=\"2\" TcId=\"4\"/>new<hp:insertEnd Id=\"2\" TcId=\"4\" paraend=\"0\"/></hp:t>",
+    );
+    assert_eq!(markdown(&p(&(first + &second))), "keep and new\n");
+}
+
+#[test]
+fn a_deletion_drops_the_tables_and_whole_paragraphs_it_spans() {
+    let inner = table(&[vec![cell(0, 0, 1, 1, "old")]]);
+    let start = p(&run(
+        0,
+        &format!("<hp:t>a<hp:deleteBegin Id=\"7\" TcId=\"1\"/>b</hp:t>{inner}"),
+    ));
+    let middle = text("gone");
+    let end = p(&run(
+        0,
+        "<hp:t>c<hp:deleteEnd Id=\"7\" TcId=\"1\" paraend=\"0\"/>d</hp:t>",
+    ));
+    assert_eq!(markdown(&(start + &middle + &end)), "a\n\nd\n");
+}

@@ -59,6 +59,7 @@ pub(crate) fn read_section(
         max_depth: max_depth.min(MAX_DEPTH),
         outline: None,
         page_start: None,
+        deletions: Vec::new(),
     };
     let mut paragraphs = Vec::new();
     if let Some(root) = tree.root() {
@@ -86,6 +87,7 @@ struct Reader<'a> {
     max_depth: usize,
     outline: Option<usize>,
     page_start: Option<u32>,
+    deletions: Vec<String>,
 }
 
 #[derive(Default)]
@@ -190,6 +192,7 @@ impl Reader<'_> {
             crate::work::add(1);
             match child.name() {
                 "t" if child.ns() == Ns::Paragraph => self.characters(child, shape, content),
+                _ if !self.deletions.is_empty() && child.name() != "secPr" => {}
                 "ctrl" if child.ns() == Ns::Paragraph => {
                     for control in self.expand(child) {
                         if let Some(made) = self.control(control, depth) {
@@ -209,6 +212,19 @@ impl Reader<'_> {
     fn characters(&mut self, element: Element<'_>, shape: usize, content: &mut Content) {
         for child in element.children() {
             match child {
+                Child::Element(inner) if inner.is(Ns::Paragraph, "deleteBegin") => {
+                    let id = inner.attribute("Id").unwrap_or_default().to_string();
+                    if self.budget.node::<String>(id.capacity()) {
+                        self.deletions.push(id);
+                    }
+                }
+                Child::Element(inner) if inner.is(Ns::Paragraph, "deleteEnd") => {
+                    let id = inner.attribute("Id").unwrap_or_default();
+                    if let Some(at) = self.deletions.iter().position(|open| open == id) {
+                        self.deletions.remove(at);
+                    }
+                }
+                _ if !self.deletions.is_empty() => {}
                 Child::Text(text) => self.text(content, text, shape),
                 Child::Element(inner) if inner.ns() == Ns::Paragraph => match inner.name() {
                     "lineBreak" => self.push(content, Inline::LineBreak),
