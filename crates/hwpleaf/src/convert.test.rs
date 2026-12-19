@@ -327,9 +327,11 @@ fn a_table_in_a_cell_is_html() {
     );
     let outer = vec![
         cell(0, 0, "head"),
+        cell(0, 1, "side"),
         cell(1, 0, "").paras(vec![Para::new().text("t"), inner]),
+        cell(1, 1, "u"),
     ];
-    let para = Para::new().control(11, b"tbl ", table(1, 2, 1, &outer, &[]));
+    let para = Para::new().control(11, b"tbl ", table(1, 2, 2, &outer, &[]));
     let text = plain(&[para]);
     assert!(
         text.contains(
@@ -429,6 +431,56 @@ fn a_table_of_empty_cells_around_one_cell_is_written_as_that_cell() {
         Para::new().control(11, b"tbl ", table(1, 2, 1, &form, &[])),
     ]);
     assert_eq!(text, "title\n\nname\n");
+}
+
+#[test]
+fn a_table_that_frames_a_table_one_filled_cell_per_row_stacks_them_as_blocks() {
+    let nested = || {
+        Para::new().control(
+            11,
+            b"tbl ",
+            table(
+                1,
+                2,
+                2,
+                &[
+                    cell(0, 0, "p"),
+                    cell(0, 1, "q"),
+                    cell(1, 0, "r"),
+                    cell(1, 1, "s"),
+                ],
+                &[],
+            ),
+        )
+    };
+    let column = vec![
+        cell(2, 0, "tail"),
+        cell(0, 0, "title"),
+        cell(1, 0, "").paras(vec![Para::new().text("lead"), nested()]),
+    ];
+    let titled = vec![
+        cell(0, 0, " "),
+        cell(0, 1, "box"),
+        cell(1, 0, "").span(1, 2).paras(vec![nested()]),
+    ];
+    let list = vec![cell(0, 0, "one"), cell(1, 0, "two")];
+    let side = vec![
+        cell(0, 0, "label").span(2, 1),
+        cell(1, 1, "").paras(vec![nested()]),
+    ];
+    let text = plain(&[
+        Para::new().control(11, b"tbl ", table(1, 3, 1, &column, &[])),
+        Para::new().control(11, b"tbl ", table(1, 2, 2, &titled, &[])),
+        Para::new().control(11, b"tbl ", table(1, 2, 1, &list, &[])),
+        Para::new().control(11, b"tbl ", table(1, 2, 2, &side, &[])),
+    ]);
+    let grid = "| p | q |\n| --- | --- |\n| r | s |\n";
+    assert!(
+        text.starts_with(&format!(
+            "title\n\nlead\n\n{grid}\ntail\n\nbox\n\n{grid}\n| one |\n| --- |\n| two |\n\n| label |"
+        )),
+        "{text}"
+    );
 }
 
 #[test]

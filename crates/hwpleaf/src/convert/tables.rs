@@ -15,7 +15,9 @@ use crate::source::Table;
 impl Converter<'_> {
     /// Appends a table, with its caption before or after it, to `after`. A table that frames one
     /// cell, its only cell or the one cell that is not empty, is a frame around that cell's
-    /// content, as a text box is, so its content is appended as blocks. A table of one row whose
+    /// content, as a text box is, so its content is appended as blocks. A table that holds a
+    /// table in a cell and fills no two cells that share a row is a frame that stacks its filled
+    /// cells, so their content is appended as blocks in row order. A table of one row whose
     /// filled cells each hold one paragraph of body text is a line of boxes side by side and is
     /// appended as one paragraph of those texts. When the table sits in its line `in_text`, with
     /// text on both sides of it, and its content is one paragraph of body text without a caption,
@@ -35,6 +37,12 @@ impl Converter<'_> {
         let content = if let Some(cell) = framed(table) {
             let mut content = Vec::new();
             self.paragraphs(&cell.paragraphs, false, &mut content);
+            Some(content)
+        } else if let Some(cells) = stacked(table) {
+            let mut content = Vec::new();
+            for cell in cells {
+                self.paragraphs(&cell.paragraphs, false, &mut content);
+            }
             Some(content)
         } else if let Some(mut converted) = self.grid(table) {
             if let Some(line) = line_of_boxes(table, &mut converted) {
@@ -130,6 +138,30 @@ fn framed(table: &Table) -> Option<&Cell> {
         (Some(cell), None) => Some(cell),
         _ => None,
     }
+}
+
+fn stacked(table: &Table) -> Option<Vec<&Cell>> {
+    crate::work::add(table.cells.len());
+    let mut cells: Vec<&Cell> = table.cells.iter().filter(|cell| !is_empty(cell)).collect();
+    if !cells.iter().any(|cell| holds_table(cell)) {
+        return None;
+    }
+    cells.sort_by_key(|cell| (cell.row, cell.col));
+    let shared = cells.windows(2).any(|pair| match pair {
+        [first, second] => second.row < first.row.saturating_add(first.row_span.max(1)),
+        _ => false,
+    });
+    (!shared).then_some(cells)
+}
+
+fn holds_table(cell: &Cell) -> bool {
+    cell.paragraphs.iter().any(|paragraph| {
+        crate::work::add(paragraph.content.len());
+        paragraph.content.iter().any(|inline| match inline {
+            source::Inline::Control(control) => matches!(**control, source::Control::Table(_)),
+            _ => false,
+        })
+    })
 }
 
 fn line_of_boxes(table: &Table, converted: &mut model::Table) -> Option<model::Paragraph> {
