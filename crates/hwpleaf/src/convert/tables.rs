@@ -101,6 +101,7 @@ impl Converter<'_> {
             let spanned = last.saturating_sub(first).max(1);
             let mut blocks = Vec::new();
             self.paragraphs(&cell.paragraphs, false, &mut blocks);
+            blocks.shrink_to_fit();
             if !self.budget.node::<model::Cell>(0) {
                 break;
             }
@@ -111,6 +112,9 @@ impl Converter<'_> {
                     rows: u32::try_from(spanned).unwrap_or(u32::MAX),
                 });
             }
+        }
+        for row in &mut rows {
+            row.cells.shrink_to_fit();
         }
         (!rows.is_empty()).then_some(model::Table { rows })
     }

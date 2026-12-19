@@ -50,6 +50,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A record's children are the records after it with a greater level, and the cursor reads them in one pass with no index of the records.
 - Every node that either format reader, the conversion, and the Markdown writer build, and every id map of the HWPX header, is charged to one memory budget, `Limits::max_memory_bytes`, at its size when it is made.
 - A document that passes the memory budget or the record limit fails with `ErrorKind::LimitExceeded` and no text.
+- A list of paragraphs, inlines, cells, or blocks is shrunk to its length when it is finished, so a document of many small cells holds what the budget charges instead of up to four times as much in spare room.
 - A character shape refers to its font name by index, and a style's outline level is read once per style.
 - A password-protected document, a DRM-protected document, and an HWP 3.x file fail with `ErrorKind::Unsupported`, and so does one that is both a distribution document and password-protected or DRM-protected.
 - An outline paragraph at level L is a Markdown heading of level L plus 1, capped at 6, and a style named for an outline level N gives level N without a label.

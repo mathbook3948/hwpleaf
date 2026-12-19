@@ -417,3 +417,22 @@ fn a_master_page_list_without_its_flag_is_not_a_master_page() {
     let (_, _, masters) = read_section(&para.bytes(0), 64, &mut Budget::unlimited());
     assert!(masters.is_empty());
 }
+
+#[test]
+fn finished_lists_hold_no_room_beyond_their_items() {
+    let cells = vec![
+        crate::fixture::cell(0, 0, "a"),
+        crate::fixture::cell(0, 1, "b"),
+        crate::fixture::cell(1, 0, "c"),
+    ];
+    let para = Para::new().control(11, b"tbl ", crate::fixture::table(1, 2, 2, &cells, &[]));
+    let section = read(&para.bytes(0));
+    let table = only_table(&section);
+    assert_eq!(table.cells.capacity(), table.cells.len());
+    for cell in &table.cells {
+        assert_eq!(cell.paragraphs.capacity(), cell.paragraphs.len());
+        for paragraph in &cell.paragraphs {
+            assert_eq!(paragraph.content.capacity(), paragraph.content.len());
+        }
+    }
+}

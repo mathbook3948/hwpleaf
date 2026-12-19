@@ -1187,3 +1187,54 @@ fn a_note_mark_is_one_character_however_long_its_attribute() {
         "a)[^1])\n\n[^1]: foot\n"
     );
 }
+
+#[test]
+fn finished_lists_hold_no_room_beyond_their_items() {
+    let rows = vec![
+        vec![cell(0, 0, 1, 1, "a"), cell(1, 0, 1, 1, "b")],
+        vec![cell(0, 1, 1, 1, "c")],
+    ];
+    let document = read_document(&one(&p(&run(0, &table(&rows)))));
+    let paragraphs = &document.sections[0].paragraphs;
+    assert_eq!(paragraphs.capacity(), paragraphs.len());
+    let crate::source::Inline::Control(control) = &paragraphs[0].content[0] else {
+        panic!("no control");
+    };
+    let Control::Table(table) = &**control else {
+        panic!("no table");
+    };
+    assert_eq!(table.cells.capacity(), table.cells.len());
+    for cell in &table.cells {
+        assert_eq!(cell.paragraphs.capacity(), cell.paragraphs.len());
+        for paragraph in &cell.paragraphs {
+            assert_eq!(paragraph.content.capacity(), paragraph.content.len());
+        }
+    }
+}
+
+#[test]
+fn a_converted_table_holds_no_room_beyond_its_cells_and_blocks() {
+    let rows = vec![
+        vec![cell(0, 0, 1, 1, "a"), cell(1, 0, 1, 1, "b")],
+        vec![cell(0, 1, 1, 1, "c")],
+    ];
+    let source = read_document(&one(&p(&run(0, &table(&rows)))));
+    let document = crate::convert::convert(&source, &mut Budget::unlimited()).unwrap();
+    let Some(converted) = document.blocks.iter().find_map(|block| match block {
+        crate::model::Block::Table(table) => Some(table),
+        _ => None,
+    }) else {
+        panic!("no table: {:?}", document.blocks);
+    };
+    for row in &converted.rows {
+        assert_eq!(row.cells.capacity(), row.cells.len());
+        for cell in &row.cells {
+            assert_eq!(cell.blocks.capacity(), cell.blocks.len());
+            for block in &cell.blocks {
+                if let crate::model::Block::Paragraph(paragraph) = block {
+                    assert_eq!(paragraph.inlines.capacity(), paragraph.inlines.len());
+                }
+            }
+        }
+    }
+}
