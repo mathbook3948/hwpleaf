@@ -25,6 +25,7 @@ HWP stores an equation as a script in Hancom's own equation language, and HWPX s
 - Functions are upright, and the ones that take limits above and below write them with `\limits`.
 - `deg` is the function and `DEG` is the degree sign.
 - `rm`, `it`, and `bold` last until the next font word or the end of the group.
+- A group keeps the font around it, and a font word inside the group is written as a wrapper of its own, so `it` inside a roman group is `\mathit`.
 - Quoted text becomes `\text`, characters that LaTeX text mode cannot hold are written in math mode beside it, and CJK letters outside quotes are wrapped in `\text`.
 - `#` and `&` outside a matrix or pile become a line break and a space, so no alignment marker reaches a bare formula.
 - A row break never lets a following `[` become its optional argument.

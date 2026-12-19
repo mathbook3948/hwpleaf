@@ -909,8 +909,15 @@ fn a_keyword_glued_to_the_word_after_it_is_read_on_its_own() {
     assert_eq!(latex("rmCH_{3}COOH"), "\\mathrm{CH_{3}COOH}");
     assert_eq!(
         latex("rmX LEFT ( its RIGHT )"),
-        "\\mathrm{X\\left(s\\right)}"
+        "\\mathrm{X\\left(\\mathit{s}\\right)}"
     );
     assert_eq!(latex("1-tantheta"), "1-\\tan\\theta");
     assert_eq!(latex("rm`triangleDAE"), "\\mathrm{\\,\\triangle DAE}");
+}
+
+#[test]
+fn a_group_keeps_the_font_around_it_until_a_font_word_inside_changes_it() {
+    assert_eq!(latex("rm X {it s}"), "\\mathrm{X{\\mathit{s}}}");
+    assert_eq!(latex("rm X {rm Y}"), "\\mathrm{X{Y}}");
+    assert_eq!(latex("bold {rm A} B"), "\\mathbf{{\\mathrm{A}}B}");
 }
