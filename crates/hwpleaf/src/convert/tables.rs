@@ -10,10 +10,10 @@ use crate::source::Table;
 
 impl Converter<'_> {
     /// Appends a table, with its caption before or after it, to `after`. A table that frames one
-    /// cell, its only cell or a filled cell below a first row of empty ones with every other cell
-    /// empty, is a frame around that cell's content, as a text box is, so its content is appended
-    /// as blocks, or, when the table sits in its line `in_text`, with text on both sides of it,
-    /// and frames one paragraph of body text without a caption, returned as inlines for that line.
+    /// cell, its only cell or the one cell that is not empty, is a frame around that cell's
+    /// content, as a text box is, so its content is appended as blocks, or, when the table sits
+    /// in its line `in_text`, with text on both sides of it, and frames one paragraph of body
+    /// text without a caption, returned as inlines for that line.
     pub(super) fn table(
         &mut self,
         table: &Table,
@@ -102,16 +102,17 @@ fn framed(table: &Table) -> Option<&Cell> {
     if let [cell] = table.cells.as_slice() {
         return Some(cell);
     }
+    crate::work::add(table.cells.len());
     let mut filled = table.cells.iter().filter(|cell| !is_empty(cell));
-    let (Some(cell), None) = (filled.next(), filled.next()) else {
-        return None;
-    };
-    let first_row = table.cells.iter().map(|cell| cell.row).min()?;
-    (cell.row > first_row).then_some(cell)
+    match (filled.next(), filled.next()) {
+        (Some(cell), None) => Some(cell),
+        _ => None,
+    }
 }
 
 fn is_empty(cell: &Cell) -> bool {
     cell.paragraphs.iter().all(|paragraph| {
+        crate::work::add(paragraph.content.len());
         paragraph.content.iter().all(|inline| match inline {
             source::Inline::Text { text, .. } => text.trim().is_empty(),
             source::Inline::LineBreak | source::Inline::Tab => true,
