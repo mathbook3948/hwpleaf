@@ -763,3 +763,80 @@ fn a_run_whose_shape_names_the_symbol_font_writes_its_codes_as_symbol_glyphs() {
         "**\u{3B1}** \u{25AA}\n"
     );
 }
+
+fn chart_space(chart: &str) -> String {
+    format!(
+        "<c:chartSpace xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><c:chart>{chart}</c:chart></c:chartSpace>"
+    )
+}
+
+#[test]
+fn a_chart_reads_its_part_once_where_the_switch_falls_back_to_its_ole_copy() {
+    let ser = "<c:ser><c:tx><c:v>A</c:v></c:tx><c:cat><c:strLit><c:pt idx=\"0\"><c:v>x</c:v></c:pt></c:strLit></c:cat><c:val><c:numLit><c:pt idx=\"0\"><c:v>9.5</c:v></c:pt></c:numLit></c:val></c:ser>";
+    let part = chart_space(&format!(
+        "<c:plotArea><c:barChart>{ser}</c:barChart></c:plotArea>"
+    ));
+    let caption = "<hp:caption side=\"BOTTOM\"><hp:subList><hp:p><hp:run><hp:t>Figure 1</hp:t></hp:run></hp:p></hp:subList></hp:caption>";
+    let switch = format!(
+        "<hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/ooxmlchart\"><hp:chart chartIDRef=\"Chart/chart1.xml\">{caption}</hp:chart></hp:case><hp:default><hp:ole binaryItemIDRef=\"ole1\">{caption}</hp:ole></hp:default></hp:switch>"
+    );
+    let items = "<opf:item id=\"ole1\" href=\"BinData/ole1.ole\" isEmbeded=\"1\"/>";
+    let bytes = package(
+        &header(),
+        &[section(&p(&run(0, &(t("Sales") + &switch))))],
+        items,
+        &[("Chart/chart1.xml", part.as_bytes())],
+    );
+    assert_eq!(
+        crate::to_markdown(&bytes).unwrap(),
+        "Sales\n\n|  | A |\n| --- | --- |\n| x | 9.5 |\n\nFigure 1\n"
+    );
+}
+
+#[test]
+fn a_chart_shows_its_title_in_bold_numbers_unnamed_series_and_labels_its_other_axes() {
+    let title = |text: &str| {
+        format!(
+            "<c:title><c:tx><c:rich><a:p><a:r><a:t>{text}</a:t></a:r></a:p></c:rich></c:tx></c:title>"
+        )
+    };
+    let ser = |value: &str| {
+        format!(
+            "<c:ser><c:val><c:numLit><c:pt idx=\"0\"><c:v>{value}</c:v></c:pt></c:numLit></c:val></c:ser>"
+        )
+    };
+    let part = chart_space(&format!(
+        "{}<c:plotArea><c:lineChart>{}{}</c:lineChart><c:catAx>{}</c:catAx><c:valAx>{}</c:valAx></c:plotArea>",
+        title("Trend"),
+        ser("1"),
+        ser("2"),
+        title("Year"),
+        title("Won")
+    ));
+    let bytes = package(
+        &header(),
+        &[section(&p(&run(
+            0,
+            "<hp:chart chartIDRef=\"Chart/chart1.xml\"/>",
+        )))],
+        "",
+        &[("Chart/chart1.xml", part.as_bytes())],
+    );
+    assert_eq!(
+        crate::to_markdown(&bytes).unwrap(),
+        "**Trend**\n\n| Year | Series 1 | Series 2 |\n| --- | --- | --- |\n|  | 1 | 2 |\n\n*Value axis:* Won\n"
+    );
+}
+
+#[test]
+fn a_chart_whose_part_is_missing_or_not_a_chart_adds_nothing() {
+    let chart =
+        "<hp:chart chartIDRef=\"Chart/chart1.xml\"/><hp:chart chartIDRef=\"Chart/chart2.xml\"/>";
+    let bytes = package(
+        &header(),
+        &[section(&p(&run(0, &(t("a") + chart))))],
+        "",
+        &[("Chart/chart2.xml", b"<other/>")],
+    );
+    assert_eq!(crate::to_markdown(&bytes).unwrap(), "a\n");
+}

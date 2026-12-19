@@ -1,0 +1,318 @@
+use crate::budget::Budget;
+use crate::cfb;
+use crate::cfb::Compound;
+use crate::source::Chart;
+use crate::source::ChartAxis;
+use crate::source::ChartSeries;
+use crate::xml::Element;
+use crate::xml::Ns;
+use crate::xml::Tree;
+
+const CHART_STREAM: &str = "OOXMLChartContents";
+const STORAGE_PREFIX: usize = 4;
+const KEEP_BLANK: [&str; 2] = ["t", "v"];
+const REFERENCES: [&str; 5] = ["strRef", "numRef", "multiLvlStrRef", "strLit", "numLit"];
+const NUMBERS: [&str; 2] = ["numCache", "numLit"];
+const SIGNIFICANT_DIGITS: usize = 15;
+
+/// The chart that an OLE storage keeps as DrawingML in its `OOXMLChartContents` stream, as
+/// Hancom Office 2018 and later save one, or `None` when it keeps none or the chart cannot be
+/// read. The storage may start with a four-byte length before the compound file.
+pub(crate) fn from_storage(
+    bytes: &[u8],
+    max_bytes: usize,
+    max_depth: usize,
+    budget: &mut Budget,
+) -> Option<Chart> {
+    let data = if cfb::is_compound(bytes) {
+        bytes
+    } else {
+        bytes.get(STORAGE_PREFIX..)?
+    };
+    let compound = Compound::open(data)?;
+    let index = compound.find(&[CHART_STREAM])?;
+    let xml = compound.read(index, max_bytes)?;
+    if !budget.bytes(xml.len()) {
+        return None;
+    }
+    read(&xml, max_depth, budget)
+}
+
+/// The chart that a DrawingML `chartSpace` part describes, or `None` when the part is not one
+/// or the budget runs out while reading it.
+pub(crate) fn read(xml: &[u8], max_depth: usize, budget: &mut Budget) -> Option<Chart> {
+    let tree = Tree::parse(xml, max_depth, budget, &KEEP_BLANK).ok()?;
+    let root = tree.root()?;
+    if !root.is(Ns::Chart, "chartSpace") {
+        return None;
+    }
+    let chart = root.child(Ns::Chart, "chart")?;
+    let title = chart
+        .child(Ns::Chart, "title")
+        .map(title_text)
+        .unwrap_or_default();
+    let plot_area = chart.child(Ns::Chart, "plotArea");
+    let (across, axes) = axes(plot_area);
+    let mut series = Vec::new();
+    let plotted = plot_area
+        .into_iter()
+        .flat_map(Element::elements)
+        .filter(|plot| plot.ns() == Ns::Chart && plot.name().ends_with("Chart"))
+        .flat_map(Element::elements)
+        .filter(|element| element.is(Ns::Chart, "ser"));
+    for element in plotted {
+        let one = read_series(element);
+        let heap = one.name.capacity().saturating_add(
+            one.categories
+                .iter()
+                .chain(&one.values)
+                .map(|(_, text)| text.capacity())
+                .sum(),
+        );
+        let points = one.categories.len().saturating_add(one.values.len());
+        let point_bytes = points.saturating_mul(size_of::<(u64, String)>());
+        if !budget.node::<ChartSeries>(heap.saturating_add(point_bytes)) {
+            return None;
+        }
+        series.push(one);
+    }
+    let heap = title
+        .capacity()
+        .saturating_add(across.capacity())
+        .saturating_add(axes.iter().map(|(_, text)| text.capacity()).sum());
+    if !budget.node::<Chart>(heap) {
+        return None;
+    }
+    Some(Chart {
+        title,
+        across,
+        series,
+        axes,
+    })
+}
+
+fn axes(plot_area: Option<Element<'_>>) -> (String, Vec<(ChartAxis, String)>) {
+    let shown = plot_area
+        .into_iter()
+        .flat_map(Element::elements)
+        .filter(|axis| axis.ns() == Ns::Chart && axis.name().ends_with("Ax"))
+        .filter(|axis| !axis.child(Ns::Chart, "delete").is_some_and(is_on));
+    let mut across = None;
+    let mut others = Vec::new();
+    let mut values: Vec<(bool, String)> = Vec::new();
+    for axis in shown {
+        let title = axis
+            .child(Ns::Chart, "title")
+            .map(title_text)
+            .unwrap_or_default();
+        match axis.name() {
+            "catAx" | "dateAx" => {
+                if across.is_none() {
+                    across = Some(title);
+                } else if !title.is_empty() {
+                    others.push((ChartAxis::Category, title));
+                }
+            }
+            "serAx" if !title.is_empty() => others.push((ChartAxis::Series, title)),
+            "valAx" => {
+                let horizontal = axis
+                    .child(Ns::Chart, "axPos")
+                    .and_then(|position| position.attribute("val"))
+                    .is_some_and(|position| matches!(position, "b" | "t"));
+                values.push((horizontal, title));
+            }
+            _ => {}
+        }
+    }
+    if across.is_none()
+        && let Some(at) = values.iter().position(|(horizontal, _)| *horizontal)
+    {
+        across = Some(values.remove(at).1);
+    }
+    let mut axes: Vec<(ChartAxis, String)> = values
+        .into_iter()
+        .map(|(_, title)| title)
+        .filter(|title| !title.is_empty())
+        .map(|title| (ChartAxis::Value, title))
+        .collect();
+    axes.append(&mut others);
+    (across.unwrap_or_default(), axes)
+}
+
+fn is_on(element: Element<'_>) -> bool {
+    matches!(element.attribute("val"), None | Some("1" | "true" | "on"))
+}
+
+fn read_series(element: Element<'_>) -> ChartSeries {
+    let name = element
+        .child(Ns::Chart, "tx")
+        .and_then(first_value)
+        .map(|name| collapsed(&name))
+        .unwrap_or_default();
+    let source = |first: &str, second: &str| {
+        element
+            .child(Ns::Chart, first)
+            .or_else(|| element.child(Ns::Chart, second))
+            .map(indexed_values)
+            .unwrap_or_default()
+    };
+    ChartSeries {
+        name,
+        categories: source("cat", "xVal"),
+        values: source("val", "yVal"),
+    }
+}
+
+fn title_text(title: Element<'_>) -> String {
+    let Some(text) = title.child(Ns::Chart, "tx") else {
+        return String::new();
+    };
+    match text.child(Ns::Chart, "rich") {
+        Some(rich) => paragraphs_text(rich),
+        None => first_value(text)
+            .map(|value| collapsed(&value))
+            .unwrap_or_default(),
+    }
+}
+
+fn first_value(container: Element<'_>) -> Option<String> {
+    match indexed_values(container).into_iter().next() {
+        Some((_, value)) => Some(value),
+        None => container.child(Ns::Chart, "v").map(Element::text),
+    }
+}
+
+fn indexed_values(container: Element<'_>) -> Vec<(u64, String)> {
+    let Some(reference) = container
+        .elements()
+        .find(|element| element.ns() == Ns::Chart && REFERENCES.contains(&element.name()))
+    else {
+        return Vec::new();
+    };
+    let cache = match reference.name() {
+        "strLit" | "numLit" => Some(reference),
+        _ => reference
+            .elements()
+            .find(|element| element.ns() == Ns::Chart && element.name().ends_with("Cache")),
+    };
+    match cache {
+        Some(cache) if cache.name() == "multiLvlStrCache" => levelled_values(cache),
+        Some(cache) if NUMBERS.contains(&cache.name()) => {
+            let format = cache
+                .child(Ns::Chart, "formatCode")
+                .map(Element::text)
+                .unwrap_or_default();
+            points_of(cache)
+                .into_iter()
+                .map(|(index, value)| (index, number(&value, &format)))
+                .collect()
+        }
+        other => other.map(points_of).unwrap_or_default(),
+    }
+}
+
+fn number(value: &str, format: &str) -> String {
+    let Some(parsed) = value
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|parsed| parsed.is_finite())
+    else {
+        return value.to_string();
+    };
+    match percent_places(format) {
+        Some(places) => format!("{:.places$}%", significant(parsed * 100.0)),
+        None => significant(parsed).to_string(),
+    }
+}
+
+fn significant(value: f64) -> f64 {
+    format!("{value:.*e}", SIGNIFICANT_DIGITS - 1)
+        .parse()
+        .unwrap_or(value)
+}
+
+fn percent_places(format: &str) -> Option<usize> {
+    let digits = format.trim().strip_suffix('%')?.strip_prefix('0')?;
+    if digits.is_empty() {
+        return Some(0);
+    }
+    let places = digits.strip_prefix('.')?;
+    places
+        .bytes()
+        .all(|byte| byte == b'0')
+        .then_some(places.len())
+}
+
+fn levelled_values(cache: Element<'_>) -> Vec<(u64, String)> {
+    let levels: Vec<Element<'_>> = cache
+        .elements()
+        .filter(|element| element.is(Ns::Chart, "lvl"))
+        .collect();
+    let Some((inner, outer)) = levels.split_first() else {
+        return Vec::new();
+    };
+    let mut leaves = points_of(*inner);
+    leaves.sort_by_key(|(index, _)| *index);
+    let mut prefixes: Vec<Vec<String>> = vec![Vec::new(); leaves.len()];
+    for level in outer.iter().rev() {
+        for (index, label) in points_of(*level) {
+            let first = leaves.partition_point(|(leaf, _)| *leaf < index);
+            if let Some(prefix) = prefixes.get_mut(first) {
+                prefix.push(label);
+            }
+        }
+    }
+    leaves
+        .into_iter()
+        .zip(prefixes)
+        .map(|((index, leaf), mut prefix)| {
+            prefix.push(leaf);
+            (index, prefix.join(" / "))
+        })
+        .collect()
+}
+
+fn points_of(container: Element<'_>) -> Vec<(u64, String)> {
+    container
+        .elements()
+        .filter(|element| element.is(Ns::Chart, "pt"))
+        .filter_map(|point| {
+            let index = point.attribute("idx")?.trim().parse().ok()?;
+            let value = point.child(Ns::Chart, "v")?.text();
+            Some((index, value))
+        })
+        .collect()
+}
+
+fn paragraphs_text(container: Element<'_>) -> String {
+    container
+        .elements()
+        .filter(|element| element.is(Ns::Drawing, "p"))
+        .map(|paragraph| {
+            let mut text = String::new();
+            run_text(paragraph, &mut text);
+            collapsed(&text)
+        })
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn run_text(element: Element<'_>, text: &mut String) {
+    for child in element.elements() {
+        if child.is(Ns::Drawing, "t") {
+            text.push_str(&child.text());
+        } else {
+            run_text(child, text);
+        }
+    }
+}
+
+fn collapsed(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+#[path = "chart.test.rs"]
+mod tests;

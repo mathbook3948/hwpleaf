@@ -18,6 +18,8 @@ pub(crate) struct Document {
     pub(crate) bullets: Vec<Bullet>,
     /// The binary items, such as the data of pictures.
     pub(crate) bin_items: Vec<BinItem>,
+    /// The charts, which a chart shape or an OLE storage refers to by index.
+    pub(crate) charts: Vec<Chart>,
     /// The sections in reading order.
     pub(crate) sections: Vec<Section>,
 }
@@ -269,7 +271,47 @@ pub(crate) enum BinItem {
         path: String,
     },
     /// An OLE storage inside the document.
-    Storage,
+    Storage {
+        /// Where the file holds the storage.
+        path: String,
+        /// The index of the chart it holds, when it holds one this crate reads.
+        chart: Option<usize>,
+    },
+}
+
+/// A chart, as the data cached in it holds it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Chart {
+    /// Its title, or empty.
+    pub(crate) title: String,
+    /// The title of the axis that its categories run along, or empty.
+    pub(crate) across: String,
+    /// Its series in plot order.
+    pub(crate) series: Vec<ChartSeries>,
+    /// The titles of its other shown axes, in the order they are written after it.
+    pub(crate) axes: Vec<(ChartAxis, String)>,
+}
+
+/// One series of a chart.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ChartSeries {
+    /// Its cached name, or empty.
+    pub(crate) name: String,
+    /// The category labels by point index.
+    pub(crate) categories: Vec<(u64, String)>,
+    /// The values by point index.
+    pub(crate) values: Vec<(u64, String)>,
+}
+
+/// The kind of a chart axis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChartAxis {
+    /// An axis of categories or dates.
+    Category,
+    /// An axis of values.
+    Value,
+    /// The depth axis of series.
+    Series,
 }
 
 /// A section of the body.
@@ -591,6 +633,16 @@ pub(crate) enum ShapeKind {
     },
     /// A group of shapes.
     Group(Vec<Shape>),
+    /// A chart.
+    Chart {
+        /// The index of the chart, if the file holds one that was read.
+        chart: Option<usize>,
+    },
+    /// An OLE object, which may hold a chart.
+    Ole {
+        /// The index of its binary item, if the file names one that exists.
+        bin_item: Option<usize>,
+    },
     /// Any other drawing object.
     #[default]
     Other,

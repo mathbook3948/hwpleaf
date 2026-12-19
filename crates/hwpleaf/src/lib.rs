@@ -27,6 +27,7 @@
 mod aes;
 mod budget;
 mod cfb;
+mod chart;
 mod convert;
 mod covering;
 mod equation;

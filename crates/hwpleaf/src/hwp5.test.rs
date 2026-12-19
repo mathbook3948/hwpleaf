@@ -2,10 +2,14 @@ use super::*;
 use crate::fixture::Para;
 use crate::fixture::Shapes;
 use crate::fixture::compound_streams;
+use crate::fixture::compress;
 use crate::fixture::doc_info;
 use crate::fixture::file_header;
 use crate::fixture::hwp_with;
+use crate::fixture::hwp_with_streams;
+use crate::fixture::ole;
 use crate::fixture::paragraphs;
+use crate::fixture::storage_data;
 
 fn body(text: &str) -> Vec<u8> {
     paragraphs(0, &[Para::new().text(text)])
@@ -266,4 +270,57 @@ fn a_decrypted_stream_counts_against_the_limits() {
     };
     let error = read(&file, &small, &mut Budget::unlimited()).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+}
+
+#[test]
+fn an_ole_object_that_keeps_a_chart_is_its_table_whether_its_storage_is_compressed_or_not() {
+    let xml = "<c:chartSpace xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:chart><c:plotArea><c:barChart><c:ser><c:tx><c:v>A</c:v></c:tx><c:cat><c:strLit><c:pt idx=\"0\"><c:v>x</c:v></c:pt></c:strLit></c:cat><c:val><c:numLit><c:pt idx=\"0\"><c:v>1</c:v></c:pt></c:numLit></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>";
+    let storage = compound_streams(&[("OOXMLChartContents", xml.as_bytes())]);
+    let mut prefixed = u32::try_from(storage.len()).unwrap().to_le_bytes().to_vec();
+    prefixed.extend(&storage);
+    let mut shapes = Shapes::plain();
+    shapes.bin_data = vec![storage_data(1)];
+    let section = paragraphs(
+        0,
+        &[Para::new().text("Figure").control(11, b"gso ", ole(1, 1))],
+    );
+    let expected = "Figure\n\n|  | A |\n| --- | --- |\n| x | 1 |\n";
+    let plain = hwp_with_streams(
+        0,
+        &doc_info(&shapes),
+        std::slice::from_ref(&section),
+        &[("BinData/BIN0001.OLE", &prefixed)],
+    );
+    assert_eq!(crate::to_markdown(&plain).unwrap(), expected);
+    let packed_storage = compress(&prefixed);
+    for storage in [&prefixed, &packed_storage] {
+        let packed = hwp_with_streams(
+            1,
+            &doc_info(&shapes),
+            std::slice::from_ref(&section),
+            &[("BinData/BIN0001.OLE", storage)],
+        );
+        assert_eq!(crate::to_markdown(&packed).unwrap(), expected);
+    }
+}
+
+#[test]
+fn an_ole_object_without_a_chart_or_without_its_storage_adds_nothing() {
+    let mut shapes = Shapes::plain();
+    shapes.bin_data = vec![storage_data(1), storage_data(2)];
+    let section = paragraphs(
+        0,
+        &[Para::new()
+            .text("a")
+            .control(11, b"gso ", ole(1, 1))
+            .control(11, b"gso ", ole(1, 2))],
+    );
+    let other = compound_streams(&[("Contents", b"own chart data")]);
+    let file = hwp_with_streams(
+        0,
+        &doc_info(&shapes),
+        &[section],
+        &[("BinData/BIN0001.OLE", &other)],
+    );
+    assert_eq!(crate::to_markdown(&file).unwrap(), "a\n");
 }

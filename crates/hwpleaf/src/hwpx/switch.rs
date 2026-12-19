@@ -3,9 +3,10 @@ use crate::xml::Ns;
 
 const MAX_DEPTH: usize = 8;
 const REQUIRED: &str = "required-namespace";
-const UNDERSTOOD: [&str; 2] = [
+const UNDERSTOOD: [&str; 3] = [
     "http://www.hancom.co.kr/hwpml/2016/paragraph",
     "http://www.hancom.co.kr/hwpml/2016/HwpUnitChar",
+    "http://www.hancom.co.kr/hwpml/2016/ooxmlchart",
 ];
 
 /// The child elements of `parent`, where a `switch` is replaced by the children of the branch

@@ -153,7 +153,10 @@ fn binary_items_are_embedded_linked_or_storages() {
             BinItem::Link {
                 path: "a/bc".to_string()
             },
-            BinItem::Storage,
+            BinItem::Storage {
+                path: "BinData/BIN0007.OLE".to_string(),
+                chart: None
+            },
         ]
     );
 }

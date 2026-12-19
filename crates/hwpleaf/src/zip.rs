@@ -76,6 +76,11 @@ impl<'a> Archive<'a> {
         })
     }
 
+    /// The names of the entries in central directory order.
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.entries.iter().map(|entry| entry.name.as_str())
+    }
+
     /// Whether the archive has an entry of that name, ignoring case and a leading slash.
     pub(crate) fn contains(&self, name: &str) -> bool {
         self.index.contains_key(&key(name))

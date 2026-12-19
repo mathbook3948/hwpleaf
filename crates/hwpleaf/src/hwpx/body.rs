@@ -46,12 +46,14 @@ pub(crate) fn read_section(
     tree: &Tree,
     refs: &Refs,
     bins: &HashMap<String, usize>,
+    charts: &HashMap<String, usize>,
     max_depth: usize,
     budget: &mut Budget,
 ) -> Section {
     let mut reader = Reader {
         refs,
         bins,
+        charts,
         budget,
         max_depth: max_depth.min(MAX_DEPTH),
         outline: None,
@@ -78,6 +80,7 @@ pub(crate) fn read_section(
 struct Reader<'a> {
     refs: &'a Refs,
     bins: &'a HashMap<String, usize>,
+    charts: &'a HashMap<String, usize>,
     budget: &'a mut Budget,
     max_depth: usize,
     outline: Option<usize>,
@@ -391,6 +394,12 @@ impl Reader<'_> {
                     .and_then(|image| image.attribute("binaryItemIDRef"))
                     .and_then(|id| self.bins.get(id).copied());
                 shape.kind = ShapeKind::Picture { bin_item: item };
+            }
+            "chart" => {
+                let chart = element
+                    .attribute("chartIDRef")
+                    .and_then(|path| self.charts.get(&crate::zip::key(path)).copied());
+                shape.kind = ShapeKind::Chart { chart };
             }
             "container" => {
                 let mut children = Vec::new();

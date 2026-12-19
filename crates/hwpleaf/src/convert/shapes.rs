@@ -62,6 +62,23 @@ impl Converter<'_> {
                     self.shape_into(child, inlines, around);
                 }
             }
+            ShapeKind::Chart { chart } => {
+                if let Some(chart) = chart.and_then(|index| self.source.charts.get(index)) {
+                    self.chart(chart, &mut around.after);
+                }
+            }
+            ShapeKind::Ole { bin_item } => {
+                let chart = bin_item
+                    .and_then(|index| self.source.bin_items.get(index))
+                    .and_then(|item| match item {
+                        BinItem::Storage { chart, .. } => *chart,
+                        BinItem::Embedded { .. } | BinItem::Link { .. } => None,
+                    })
+                    .and_then(|index| self.source.charts.get(index));
+                if let Some(chart) = chart {
+                    self.chart(chart, &mut around.after);
+                }
+            }
             ShapeKind::Other => {}
         }
         self.paragraphs(&shape.paragraphs, false, &mut around.after);
@@ -70,7 +87,7 @@ impl Converter<'_> {
     fn bin_target(&self, index: usize) -> Option<String> {
         match self.source.bin_items.get(index)? {
             BinItem::Embedded { path } | BinItem::Link { path } => Some(path.clone()),
-            BinItem::Storage => None,
+            BinItem::Storage { .. } => None,
         }
     }
 }

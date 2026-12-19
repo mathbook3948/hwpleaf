@@ -23,6 +23,8 @@ const BULLET: u16 = 0x18;
 const PARA_SHAPE: u16 = 0x19;
 const STYLE: u16 = 0x1A;
 
+const STORAGE: u16 = 2;
+const STORAGE_EXTENSION: &str = "OLE";
 const FONT_SLOTS: usize = 7;
 const NUMBERING_LEVELS: usize = 7;
 const EXTENDED_LEVELS: usize = 3;
@@ -51,8 +53,9 @@ pub(crate) fn read(bytes: &[u8], budget: &mut Budget) -> Document {
             BIN_DATA => {
                 let item = bin_item(&mut fields);
                 let heap = match &item {
-                    BinItem::Link { path } | BinItem::Embedded { path } => path.len(),
-                    BinItem::Storage => 0,
+                    BinItem::Link { path }
+                    | BinItem::Embedded { path }
+                    | BinItem::Storage { path, .. } => path.len(),
                 };
                 if budget.node::<BinItem>(heap) {
                     document.bin_items.push(item);
@@ -112,16 +115,22 @@ fn bin_item(fields: &mut Fields<'_>) -> BinItem {
             let path = fields.counted_utf16();
             BinItem::Link { path }
         }
-        2 => BinItem::Storage,
-        _ => {
+        kind => {
             let id = u32::from(fields.u16());
-            let extension = fields.counted_utf16();
+            let mut extension = fields.counted_utf16();
+            if kind == STORAGE && extension.is_empty() {
+                extension = STORAGE_EXTENSION.to_string();
+            }
             let path = if extension.is_empty() {
                 format!("BinData/BIN{id:04X}")
             } else {
                 format!("BinData/BIN{id:04X}.{extension}")
             };
-            BinItem::Embedded { path }
+            if kind == STORAGE {
+                BinItem::Storage { path, chart: None }
+            } else {
+                BinItem::Embedded { path }
+            }
         }
     }
 }
