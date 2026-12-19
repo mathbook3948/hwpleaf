@@ -302,7 +302,10 @@ fn section_format(section: &str, negative: bool) -> Option<PlainFormat> {
             '_' => {
                 characters.next();
             }
-            '\\' => kept.extend(characters.next()),
+            '\\' => match characters.next() {
+                Some('-') => kept.push('-'),
+                _ => return None,
+            },
             ' ' => {}
             other => kept.push(other),
         }
