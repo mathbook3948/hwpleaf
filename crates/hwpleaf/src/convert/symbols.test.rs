@@ -96,3 +96,14 @@ fn every_table_is_sorted_for_its_search() {
         assert!(table.windows(2).all(|pair| pair[0].0 < pair[1].0));
     }
 }
+
+#[test]
+fn hancom_quote_marks_become_curly_quotes() {
+    assert_eq!(
+        readable(
+            "\u{F0850}one\u{F0851} \u{F0852}two\u{F0853}",
+            SymbolFont::Other
+        ),
+        "\u{2018}one\u{2019} \u{201C}two\u{201D}"
+    );
+}
