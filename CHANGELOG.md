@@ -4,7 +4,7 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
-- Write the text of HWPX text art, as the text box Hancom draws it in, instead of leaving it out.
+- Write the text of HWP and HWPX text art, as the text box Hancom draws it in, instead of leaving it out.
 - Leave out a click-here field that still shows its guide text, such as `이곳을 마우스로 누르고 내용을 입력하세요`, as Hancom does not print a field the author never filled in.
 - Leave out the text, tables, and pictures that HWPX change tracking marks as deleted, as Hancom prints the final version, instead of writing the deleted words next to the ones that replaced them.
 - Write a chart as its title and a table of its data, one column per series and one row per category, with plain number formats such as `0.0`, `#,##0`, and `0%` applied, instead of leaving it out: HWPX charts from their chart part and HWP charts from the OLE object that Hancom Office 2018 and later save, the data sheet of the older charts saved before 2018, and the chart of an embedded Excel or Hancell workbook.

@@ -28,8 +28,6 @@ use crate::xml::Element;
 use crate::xml::Ns;
 use crate::xml::Tree;
 
-const TEXT_ART_BREAK: &str = "\u{240D}\u{240A}";
-
 const SHAPES: [&str; 11] = [
     "rect",
     "ellipse",
@@ -557,11 +555,7 @@ impl Reader<'_> {
             return Vec::new();
         }
         let mut content = Content::default();
-        let lines = text
-            .split(TEXT_ART_BREAK)
-            .flat_map(|piece| piece.split('\n'))
-            .map(|line| line.strip_suffix('\r').unwrap_or(line));
-        for (at, line) in lines.enumerate() {
+        for (at, line) in crate::source::text_art_lines(text).enumerate() {
             crate::work::add(1);
             if at > 0 {
                 self.push(&mut content, Inline::LineBreak);

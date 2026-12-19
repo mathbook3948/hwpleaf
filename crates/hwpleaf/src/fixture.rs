@@ -658,6 +658,18 @@ pub(crate) fn ole(level: u16, bin_item: u16) -> Vec<u8> {
     out
 }
 
+pub(crate) fn text_art(level: u16, text: &str) -> Vec<u8> {
+    let mut out = control_header(level, b"gso ", &common(""));
+    out.extend(record(0x4C, level + 1, &id(b"$tat")));
+    let mut data = vec![0u8; 32];
+    let units: Vec<u16> = text.encode_utf16().collect();
+    data.extend(u16::try_from(units.len()).unwrap().to_le_bytes());
+    data.extend(units.iter().flat_map(|unit| unit.to_le_bytes()));
+    data.extend([0u8; 2]);
+    out.extend(record(0x5A, level + 2, &data));
+    out
+}
+
 pub(crate) fn storage_data(id: u16) -> Vec<u8> {
     let mut data = 2u16.to_le_bytes().to_vec();
     data.extend(id.to_le_bytes());

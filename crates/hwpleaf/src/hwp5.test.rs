@@ -13,6 +13,7 @@ use crate::fixture::hwp_with_streams;
 use crate::fixture::ole;
 use crate::fixture::paragraphs;
 use crate::fixture::storage_data;
+use crate::fixture::text_art;
 use crate::fixture::vt_chart;
 
 fn body(text: &str) -> Vec<u8> {
@@ -355,4 +356,16 @@ fn an_ole_object_without_a_chart_or_without_its_storage_adds_nothing() {
         &[("BinData/BIN0001.OLE", &other)],
     );
     assert_eq!(crate::to_markdown(&file).unwrap(), "a\n");
+}
+
+#[test]
+fn text_art_is_the_text_it_draws_one_line_per_line() {
+    let section = paragraphs(
+        0,
+        &[Para::new()
+            .text("Logo")
+            .control(11, b"gso ", text_art(1, "Big\r\nnews"))],
+    );
+    let file = hwp_with(0, &info(), &[section]);
+    assert_eq!(crate::to_markdown(&file).unwrap(), "Logo\n\nBig\\\nnews\n");
 }
