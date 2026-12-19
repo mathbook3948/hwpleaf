@@ -292,6 +292,7 @@ impl<'a> Reader<'a> {
         }
         self.flush(&mut content);
         paragraph.content = content.out;
+        paragraph.content.shrink_to_fit();
         if depth == 0 {
             paragraph.columns = self.columns.take();
         }
@@ -533,6 +534,7 @@ impl<'a> Reader<'a> {
             }
         }
         self.deletions = outer;
+        paragraphs.shrink_to_fit();
         paragraphs
     }
 
@@ -581,6 +583,7 @@ impl<'a> Reader<'a> {
                 });
             }
         }
+        table.cells.shrink_to_fit();
         table
     }
 
