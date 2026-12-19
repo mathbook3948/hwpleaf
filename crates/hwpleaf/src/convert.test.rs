@@ -1535,3 +1535,18 @@ fn memo_numbers_count_within_their_section() {
     assert!(text.contains("[^c1]: **Lee** first"), "{text}");
     assert!(text.contains("[^c2]: **Lee** second"), "{text}");
 }
+
+#[test]
+fn a_memo_field_finds_its_memo_in_another_section_when_its_own_has_none() {
+    let field = Para::new()
+        .control(3, b"%%me", memo_field("1"))
+        .text("memo")
+        .field_end();
+    let first =
+        crate::fixture::paragraphs(0, &[Para::new().text("one").records(memo_list(1, "kept"))]);
+    let second = crate::fixture::paragraphs(0, &[field]);
+    let bytes = crate::fixture::hwp(&Shapes::plain(), &[first, second]);
+    let text = crate::to_markdown(&bytes).unwrap();
+    assert!(text.contains("memo[^c1]"), "{text}");
+    assert_eq!(text.matches("[^c1]: **Lee** kept").count(), 1, "{text}");
+}

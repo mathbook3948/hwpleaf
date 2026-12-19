@@ -42,13 +42,14 @@ pub(crate) fn convert(
     let links = links::Links::build(document, budget);
     let style_levels = levels_by_style(document, budget, outline_level);
     let toc_levels = levels_by_style(document, budget, toc::level);
-    let memos = memos_by_number(document, budget);
+    let (memos, memo_sections) = memos_by_number(document, budget);
     let mut converter = Converter {
         source: document,
         budget,
         notes: Vec::new(),
         comments: Vec::new(),
         memos,
+        memo_sections,
         section: 0,
         running: Vec::new(),
         in_body: false,
@@ -100,6 +101,7 @@ struct Converter<'s> {
     notes: Vec<model::Note>,
     comments: Vec<model::Note>,
     memos: HashMap<(usize, u32), Memo>,
+    memo_sections: HashMap<u32, usize>,
     section: usize,
     running: Vec<model::Running>,
     in_body: bool,
@@ -134,17 +136,19 @@ enum Memo {
 fn memos_by_number(
     document: &source::Document,
     budget: &mut Budget,
-) -> HashMap<(usize, u32), Memo> {
+) -> (HashMap<(usize, u32), Memo>, HashMap<u32, usize>) {
     let mut memos = HashMap::new();
+    let mut sections = HashMap::new();
     for (index, memo) in document.memos.iter().enumerate() {
-        if !budget.bytes(MAP_ENTRY) {
+        if !budget.bytes(MAP_ENTRY.saturating_mul(2)) {
             break;
         }
         memos
             .entry((memo.section, memo.number))
             .or_insert(Memo::Unread(index));
+        sections.entry(memo.number).or_insert(memo.section);
     }
-    memos
+    (memos, sections)
 }
 
 impl Converter<'_> {
@@ -251,7 +255,13 @@ impl Converter<'_> {
         number: Option<u32>,
         paragraphs: &[source::Paragraph],
     ) -> Option<usize> {
-        let key = number.map(|number| (self.section, number));
+        let key = number.map(|number| {
+            let here = (self.section, number);
+            match self.memo_sections.get(&number) {
+                Some(section) if !self.memos.contains_key(&here) => (*section, number),
+                _ => here,
+            }
+        });
         let known = key.and_then(|key| self.memos.get(&key));
         if !paragraphs.is_empty() {
             if let Some(Memo::Comment(index)) = known {

@@ -97,7 +97,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - Footnotes and endnotes share one numbering in order of first reference, and a note drops its own automatic number.
 - A memo and a hidden comment are each a footnote definition labelled `[^cN]` after the notes, numbered in the order of first reference, as docxleaf writes Word comments.
 - A memo's reference follows the text its field marks and its definition opens with its author in bold, and a hidden comment's reference stands where its control sits.
-- HWPX keeps a memo's text inside its field, while HWP 5.0 keeps it after the last paragraph of a section, a memo list record of the memo's number followed by its paragraph list, which the field finds by the number in its command.
+- HWPX keeps a memo's text inside its field, while HWP 5.0 keeps it after the last paragraph of a section, a memo list record of the memo's number followed by its paragraph list, which the field finds by the number in its command, in its own section first and else in the first section that keeps that number.
 - An HWP 5.0 memo field whose control header is written as `%unk` while its text names `%%me` takes that header, so only a field start whose text names `%%me` and that has no header of its own takes the next unknown field header.
 - A memo that several fields refer to by one number in one section is defined once, a memo field whose command gives no number refers to no memo, and a comment with no text is left out.
 - A picture is an image whose target is the path of its binary item and whose alt text is its description with whitespace collapsed.
