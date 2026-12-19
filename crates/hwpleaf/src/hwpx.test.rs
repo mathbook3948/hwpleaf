@@ -1095,3 +1095,60 @@ fn a_page_hiding_of_the_master_page_leaves_it_out() {
     let md = with_master_pages(&masters, &[section_with(&body, &master_refs(&["m0"]))]);
     assert_eq!(shown_master_pages(&md), ["back", ""], "{md}");
 }
+
+fn laid_out(words: &str, lines: &[i32]) -> String {
+    let segments: String = lines
+        .iter()
+        .map(|vertical| format!("<hp:lineseg vertpos=\"{vertical}\" flags=\"393216\"/>"))
+        .collect();
+    format!(
+        "<hp:p paraPrIDRef=\"0\" styleIDRef=\"0\">{}<hp:linesegarray>{segments}</hp:linesegarray></hp:p>",
+        run(0, &t(words))
+    )
+}
+
+#[test]
+fn pages_and_columns_come_from_the_vertical_positions_of_the_lines() {
+    let columns = format!(
+        "<hp:p paraPrIDRef=\"0\" styleIDRef=\"0\">{}<hp:linesegarray><hp:lineseg vertpos=\"0\" flags=\"0\"/></hp:linesegarray></hp:p>",
+        run(
+            0,
+            &("<hp:ctrl><hp:colPr type=\"NEWSPAPER\" colCount=\"2\"/></hp:ctrl>".to_string()
+                + &t("left"))
+        )
+    );
+    let body = columns
+        + &laid_out("more", &[3000])
+        + &laid_out("right", &[0, 3000])
+        + &laid_out("next page", &[0])
+        + &laid_out("across", &[2000, 0]);
+    let md = markdown(&body);
+    let pages: Vec<&str> = md
+        .split("<!-- page ")
+        .skip(1)
+        .map(|page| page.lines().nth(2).unwrap_or(""))
+        .collect();
+    assert_eq!(pages, ["left", "next page"], "{md}");
+}
+
+#[test]
+fn a_line_without_a_vertical_position_starts_nothing_and_column_counts_are_bounded() {
+    let unplaced = "<hp:p paraPrIDRef=\"0\" styleIDRef=\"0\"><hp:run charPrIDRef=\"0\"><hp:t>unplaced</hp:t></hp:run><hp:linesegarray><hp:lineseg flags=\"0\"/></hp:linesegarray></hp:p>";
+    let md = markdown(&(laid_out("one", &[0, 5000]) + unplaced + &laid_out("two", &[6000])));
+    assert!(!md.contains("<!-- page "), "{md}");
+    let many = format!(
+        "<hp:p paraPrIDRef=\"0\" styleIDRef=\"0\">{}<hp:linesegarray><hp:lineseg vertpos=\"0\" flags=\"0\"/><hp:lineseg vertpos=\"5000\" flags=\"0\"/></hp:linesegarray></hp:p>",
+        run(
+            0,
+            &("<hp:ctrl><hp:colPr type=\"NEWSPAPER\" colCount=\"4294967295\"/></hp:ctrl>"
+                .to_string()
+                + &t("first"))
+        )
+    );
+    let mut body = many;
+    for _ in 0..255 {
+        body += &laid_out("next", &[0, 5000]);
+    }
+    let md = markdown(&body);
+    assert!(md.contains("<!-- page 2 -->"), "{md}");
+}

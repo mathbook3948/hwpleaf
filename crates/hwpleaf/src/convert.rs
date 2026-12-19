@@ -1,5 +1,6 @@
 mod charts;
 mod circled;
+mod columns;
 mod links;
 mod numbers;
 mod overlap;
@@ -12,6 +13,7 @@ use std::collections::HashMap;
 
 use crate::budget::Budget;
 use crate::budget::MAP_ENTRY;
+use crate::convert::columns::Columns;
 use crate::covering::Covering;
 use crate::error::Error;
 use crate::model;
@@ -61,11 +63,13 @@ pub(crate) fn convert(
         counters: HashMap::new(),
         outline: None,
         in_note: false,
+        columns: Columns::default(),
     };
     let mut blocks = Vec::new();
     for (index, section) in document.sections.iter().enumerate() {
         converter.outline = section.outline_numbering;
         converter.section = index;
+        converter.columns = Columns::default();
         if index > 0 {
             converter.block(&mut blocks, Block::PageBreak);
         }
@@ -114,6 +118,7 @@ struct Converter<'s> {
     counters: HashMap<CounterKey, Counter>,
     outline: Option<usize>,
     in_note: bool,
+    columns: Columns,
 }
 
 #[derive(Debug, Default)]
@@ -311,12 +316,22 @@ impl Converter<'_> {
 
     fn paragraph_in(&mut self, paragraph: &source::Paragraph, top: bool, out: &mut Vec<Block>) {
         let shape = self.source.para_shapes.get(paragraph.para_shape);
-        if top
-            && (paragraph.starts_page
-                || paragraph.page_break
-                || shape.is_some_and(|s| s.page_break_before))
-        {
-            self.block(out, Block::PageBreak);
+        if top {
+            let starts_page = if paragraph.page_break || shape.is_some_and(|s| s.page_break_before)
+            {
+                self.columns.page();
+                true
+            } else {
+                paragraph
+                    .first_line
+                    .is_some_and(|start| self.columns.starts_page(start))
+            };
+            if let Some(count) = paragraph.columns {
+                self.columns.area(count);
+            }
+            if starts_page {
+                self.block(out, Block::PageBreak);
+            }
         }
         let role = self.role(paragraph);
         let entry = matches!(role, Role::ListItem { .. }) && self.toc_level(paragraph).is_some();
@@ -343,6 +358,13 @@ impl Converter<'_> {
             self.block(out, Block::Paragraph(model::Paragraph { role, inlines }));
         }
         out.append(&mut around.after);
+        if top {
+            for start in &paragraph.later_lines {
+                if self.columns.starts_page(*start) {
+                    self.block(out, Block::PageWithin);
+                }
+            }
+        }
     }
 
     fn role(&mut self, paragraph: &source::Paragraph) -> Role {

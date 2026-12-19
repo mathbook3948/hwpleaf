@@ -4,6 +4,7 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+- Mark the pages that Hancom Office lays out without flagging them, from where the vertical positions of the lines restart and the number of columns, so page markers, headers, footers, and master pages follow the printed pages far more closely, such as 20 pages instead of 16 for a two-column exam paper.
 - Write the text of master pages, such as a running title or a notice on the last page, on the pages they apply to, instead of leaving it out.
 - Write chart values under a date or time format, such as `yyyy-mm-dd` or `mmm-yy`, as the dates they show, instead of their serial day numbers.
 - Write memos and hidden comments as footnotes labelled `[^c1]` and on, a memo after the text it marks and opening with its author, instead of leaving them out.

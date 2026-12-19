@@ -51,6 +51,9 @@ pub(crate) enum Block {
     /// The start of a new page, where the file records one. It starts a page only when the page
     /// before it has content.
     PageBreak,
+    /// The start of a page inside the paragraph before it, which counts as a page even when
+    /// nothing of the page is written after it.
+    PageWithin,
     /// From the page that holds it on, the header or footer at this index of
     /// [`Document::running`] shows on the pages it applies to.
     Running {
@@ -106,6 +109,7 @@ impl Block {
             },
             Self::Table(_)
             | Self::PageBreak
+            | Self::PageWithin
             | Self::Running { .. }
             | Self::Hide { .. }
             | Self::MasterPages(_) => 0,

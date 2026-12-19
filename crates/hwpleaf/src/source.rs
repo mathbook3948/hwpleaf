@@ -1,3 +1,5 @@
+use crate::budget::Budget;
+
 /// A document as Hancom's model holds it, whichever file format it was read from.
 ///
 /// Shapes, styles, numberings, bullets, and binary items are referred to by index, and nothing
@@ -384,9 +386,12 @@ pub(crate) struct Paragraph {
     pub(crate) page_break: bool,
     /// Whether the paragraph starts a column.
     pub(crate) column_break: bool,
-    /// Whether the first line of the paragraph is the first line of a page, as the program that
-    /// saved the file laid the page out.
-    pub(crate) starts_page: bool,
+    /// What its first line starts, as the program that saved the file laid the page out.
+    pub(crate) first_line: Option<LineStart>,
+    /// What its later lines start, in order, leaving out the lines that start nothing.
+    pub(crate) later_lines: Vec<LineStart>,
+    /// The number of columns of the column definition that the paragraph holds.
+    pub(crate) columns: Option<u32>,
     /// Its content in reading order.
     pub(crate) content: Vec<Inline>,
 }
@@ -776,6 +781,68 @@ const DIRECTION: &str = "Direction:wstring:";
 
 /// The flag of a line segment that starts a page.
 pub(crate) const FIRST_LINE_OF_PAGE: u32 = 1;
+
+/// The flag of a line segment that starts a column.
+pub(crate) const FIRST_LINE_OF_COLUMN: u32 = 1 << 1;
+
+/// The most columns a column definition holds, as the 8 bits of the HWP 5.0 count allow.
+pub(crate) const MAX_COLUMNS: u32 = 255;
+
+/// What a line of the body starts, as the program that saved the file laid the page out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LineStart {
+    /// The line is flagged as the first line of a page.
+    Page,
+    /// The line is flagged as the first line of a column.
+    Column,
+    /// The line sits higher than the line before it, so it starts a column or a page, which the
+    /// columns of the page tell apart.
+    Higher,
+}
+
+/// The vertical position of the last body line of a section read so far.
+#[derive(Debug, Default)]
+pub(crate) struct LinePositions {
+    last: Option<i32>,
+}
+
+impl LinePositions {
+    /// Reads the lines of a body paragraph, each as its vertical position, when the file gives
+    /// one, and its flags, into the paragraph's first line and later lines.
+    pub(crate) fn lay_out(
+        &mut self,
+        paragraph: &mut Paragraph,
+        lines: impl IntoIterator<Item = (Option<i32>, u32)>,
+        budget: &mut Budget,
+    ) {
+        for (index, (vertical, flags)) in lines.into_iter().enumerate() {
+            let start = self.start(vertical, flags);
+            if index == 0 {
+                paragraph.first_line = start;
+            } else if let Some(start) = start
+                && budget.bytes(size_of::<LineStart>())
+            {
+                paragraph.later_lines.push(start);
+            }
+        }
+    }
+
+    fn start(&mut self, vertical: Option<i32>, flags: u32) -> Option<LineStart> {
+        let last = match vertical {
+            Some(vertical) => self.last.replace(vertical),
+            None => None,
+        };
+        if flags & FIRST_LINE_OF_PAGE != 0 {
+            Some(LineStart::Page)
+        } else if flags & FIRST_LINE_OF_COLUMN != 0 {
+            Some(LineStart::Column)
+        } else {
+            last.zip(vertical)
+                .is_some_and(|(last, vertical)| vertical < last)
+                .then_some(LineStart::Higher)
+        }
+    }
+}
 
 /// Whether a character is a Unicode noncharacter, which carries no text by definition.
 pub(crate) fn is_noncharacter(character: char) -> bool {

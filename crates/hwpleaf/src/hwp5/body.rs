@@ -14,12 +14,12 @@ use crate::source::Caption;
 use crate::source::CaptionSide;
 use crate::source::Cell;
 use crate::source::Control;
-use crate::source::FIRST_LINE_OF_PAGE;
 use crate::source::Field;
 use crate::source::FieldKind;
 use crate::source::Frame;
 use crate::source::HeaderFooterKind;
 use crate::source::Inline;
+use crate::source::LinePositions;
 use crate::source::MasterPage;
 use crate::source::MasterPages;
 use crate::source::Memo;
@@ -65,6 +65,7 @@ const EQEDIT: u16 = 0x58;
 const MEMO_LIST: u16 = 0x5D;
 
 const SECTION_DEFINITION: u32 = id(b"secd");
+const COLUMN_DEFINITION: u32 = id(b"cold");
 const TABLE_CONTROL: u32 = id(b"tbl ");
 const SHAPE_CONTROL: u32 = id(b"gso ");
 const EQUATION: u32 = id(b"eqed");
@@ -107,7 +108,11 @@ const MASTER_PAGE_BITS: [(u32, MasterPages); 3] = [
     (1 << 31, MasterPages::Odd),
 ];
 const UNITS_PER_EXTENDED: usize = 8;
+const LINE_SEGMENT_SIZE: usize = 36;
+const LINE_SEGMENT_VERTICAL_AT: usize = 4;
 const LINE_SEGMENT_FLAGS_AT: usize = 32;
+const COLUMN_COUNT_SHIFT: u16 = 2;
+const COLUMN_COUNT_MASK: u16 = 0xFF;
 
 const fn id(name: &[u8; 4]) -> u32 {
     u32::from_be_bytes(*name)
@@ -128,6 +133,8 @@ pub(crate) fn read_section(
         page_start: None,
         memos: Vec::new(),
         master_pages: Vec::new(),
+        lines: LinePositions::default(),
+        columns: None,
     };
     let paragraphs = reader.top();
     let section = Section {
@@ -147,6 +154,8 @@ struct Reader<'r, 'a> {
     page_start: Option<u32>,
     memos: Vec<Memo>,
     master_pages: Vec<MasterPage>,
+    lines: LinePositions,
+    columns: Option<u32>,
 }
 
 type Pending = HashMap<u32, VecDeque<Option<Control>>>;
@@ -239,10 +248,21 @@ impl<'a> Reader<'_, 'a> {
                         runs = char_shape_runs(record.data);
                     }
                 }
-                PARA_LINE_SEG => {
-                    let mut fields = Fields::new(record.data);
-                    fields.seek(LINE_SEGMENT_FLAGS_AT);
-                    paragraph.starts_page = fields.u32() & FIRST_LINE_OF_PAGE != 0;
+                PARA_LINE_SEG if depth == 0 => {
+                    let lines =
+                        record
+                            .data
+                            .as_chunks::<LINE_SEGMENT_SIZE>()
+                            .0
+                            .iter()
+                            .map(|segment| {
+                                let mut fields = Fields::new(segment);
+                                fields.seek(LINE_SEGMENT_VERTICAL_AT);
+                                let vertical = Some(fields.u32().cast_signed());
+                                fields.seek(LINE_SEGMENT_FLAGS_AT);
+                                (vertical, fields.u32())
+                            });
+                    self.lines.lay_out(&mut paragraph, lines, self.budget);
                 }
                 MEMO_LIST => self.memo(record, depth),
                 LIST_HEADER if depth == 0 => self.extended_master_page(record),
@@ -258,6 +278,9 @@ impl<'a> Reader<'_, 'a> {
             self.skip_below(record.level);
         }
         paragraph.content = self.content(text, &runs, pending);
+        if depth == 0 {
+            paragraph.columns = self.columns.take();
+        }
         paragraph
     }
 
@@ -422,6 +445,13 @@ impl<'a> Reader<'_, 'a> {
                         continue;
                     }
                     self.skip_below(child.level);
+                }
+                None
+            }
+            COLUMN_DEFINITION => {
+                if depth == 0 {
+                    let count = (fields.u16() >> COLUMN_COUNT_SHIFT) & COLUMN_COUNT_MASK;
+                    self.columns = Some(u32::from(count.max(1)));
                 }
                 None
             }

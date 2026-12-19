@@ -92,18 +92,13 @@ fn a_surrogate_pair_is_one_character() {
 
 #[test]
 fn the_header_gives_the_shape_style_and_breaks() {
-    let para = Para::new()
-        .shape(7)
-        .style(3)
-        .divide(0x0C)
-        .page_start()
-        .text("x");
+    let para = Para::new().shape(7).style(3).divide(0x0C).text("x");
     let section = read(&para.bytes(0));
     let paragraph = &section.paragraphs[0];
     assert_eq!((paragraph.para_shape, paragraph.style), (7, 3));
-    assert!(paragraph.page_break && paragraph.column_break && paragraph.starts_page);
+    assert!(paragraph.page_break && paragraph.column_break);
     let plain = read(&Para::new().text("y").bytes(0));
-    assert!(!plain.paragraphs[0].page_break && !plain.paragraphs[0].starts_page);
+    assert!(!plain.paragraphs[0].page_break && !plain.paragraphs[0].column_break);
 }
 
 #[test]

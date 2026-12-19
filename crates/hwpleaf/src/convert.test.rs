@@ -1693,3 +1693,97 @@ fn a_list_header_without_a_text_area_is_no_master_page() {
     let paras = [Para::new().text("body").records(list)];
     assert_eq!(plain(&paras), "body\n");
 }
+
+fn first_words(text: &str) -> Vec<&str> {
+    text.split("<!-- page ")
+        .skip(1)
+        .map(|page| page.lines().nth(2).unwrap_or(""))
+        .collect()
+}
+
+#[test]
+fn a_line_higher_than_the_one_before_starts_a_page_in_one_column() {
+    let paras = vec![
+        Para::new().lines(&[(0, 0), (1000, 0)]).text("one"),
+        Para::new().lines(&[(0, 0)]).text("two"),
+        Para::new().lines(&[(1000, 0)]).text("still two"),
+    ];
+    let text = plain(&paras);
+    assert_eq!(first_words(&text), ["one", "two"], "{text}");
+}
+
+#[test]
+fn a_line_higher_than_the_one_before_starts_the_next_column_before_the_next_page() {
+    let columns = Para::new()
+        .control(2, b"cold", crate::fixture::column_definition(1, 2))
+        .lines(&[(0, 0), (4000, 0)])
+        .text("left");
+    let paras = vec![
+        columns,
+        Para::new().lines(&[(0, 0), (4000, 0)]).text("right"),
+        Para::new().lines(&[(0, 0)]).text("next page"),
+    ];
+    let text = plain(&paras);
+    assert_eq!(first_words(&text), ["left", "next page"], "{text}");
+}
+
+#[test]
+fn a_column_definition_below_a_title_starts_its_columns_on_that_page() {
+    let paras = vec![
+        Para::new().lines(&[(0, 0)]).text("title"),
+        Para::new()
+            .control(2, b"cold", crate::fixture::column_definition(1, 2))
+            .lines(&[(5000, 0), (8000, 0)])
+            .text("left"),
+        Para::new().lines(&[(5000, 0), (8000, 0)]).text("right"),
+        Para::new().lines(&[(0, 0)]).text("next page"),
+    ];
+    let text = plain(&paras);
+    assert_eq!(first_words(&text), ["title", "next page"], "{text}");
+}
+
+#[test]
+fn a_page_that_starts_inside_a_paragraph_is_marked_after_it() {
+    let paras = vec![
+        Para::new().lines(&[(60000, 0), (0, 0)]).text("across"),
+        Para::new().lines(&[(1000, 0)]).text("after"),
+    ];
+    let text = plain(&paras);
+    assert_eq!(first_words(&text), ["across", "after"], "{text}");
+}
+
+#[test]
+fn a_flagged_column_start_moves_to_the_next_column() {
+    let paras = vec![
+        Para::new()
+            .control(2, b"cold", crate::fixture::column_definition(1, 2))
+            .lines(&[(0, 0)])
+            .text("left"),
+        Para::new().lines(&[(0, 2), (4000, 0)]).text("right"),
+        Para::new().lines(&[(0, 0)]).text("next page"),
+    ];
+    let text = plain(&paras);
+    assert_eq!(first_words(&text), ["left", "next page"], "{text}");
+}
+
+#[test]
+fn pages_that_pass_inside_one_paragraph_still_count() {
+    let long = Para::new()
+        .lines(&[(0, 0), (60000, 0), (0, 0), (60000, 0), (0, 0)])
+        .text("long")
+        .records(crate::fixture::extended_master_page(
+            1,
+            6,
+            &[Para::new().text("third")],
+        ));
+    let paras = vec![long, Para::new().lines(&[(1000, 0)]).text("after")];
+    let text = plain(&paras);
+    assert!(text.starts_with("<!-- page 1 -->\n\nlong\n"), "{text}");
+    assert!(
+        text.contains(
+            "<!-- page 3 -->\n\n<!-- master page -->\nthird\n<!-- /master page -->\n\nafter"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("<!-- page 2 -->"), "{text}");
+}
