@@ -24,6 +24,7 @@ const REFERENCES: [&str; 5] = ["strRef", "numRef", "multiLvlStrRef", "strLit", "
 const NUMBERS: [&str; 2] = ["numCache", "numLit"];
 const SIGNIFICANT_DIGITS: usize = 15;
 const GROUPING: &str = "#,##";
+const MAX_PLACES: usize = 30;
 
 /// The chart that an OLE storage keeps as DrawingML in its `OOXMLChartContents` stream, as
 /// Hancom Office 2018 and later save one, or else the data sheet of the older chart in its
@@ -251,17 +252,18 @@ fn number(value: &str, format: &str) -> String {
 }
 
 fn formatted(value: f64, format: &str) -> String {
-    let sections = format.split(';').count();
-    match plain_format(format) {
-        Some(plain) if value >= 0.0 || sections == 1 => {
-            let shown = if plain.percent { value * 100.0 } else { value };
-            let mut text = fixed(shown, plain.places, plain.grouped);
-            if plain.percent {
-                text.push('%');
-            }
-            text
-        }
-        _ => significant(value).to_string(),
+    let mut sections = format.split(';');
+    let Some(first) = sections
+        .next()
+        .and_then(|section| section_format(section, false))
+    else {
+        return significant(value).to_string();
+    };
+    let negative = sections.next().map(|section| section_format(section, true));
+    match negative {
+        Some(Some(own)) if value < 0.0 => own.text(-value),
+        Some(None) if value < 0.0 => significant(value).to_string(),
+        _ => first.text(value),
     }
 }
 
@@ -275,10 +277,24 @@ struct PlainFormat {
     places: usize,
     grouped: bool,
     percent: bool,
+    before: &'static str,
+    after: &'static str,
 }
 
-fn plain_format(format: &str) -> Option<PlainFormat> {
-    let section = format.split(';').next()?;
+impl PlainFormat {
+    fn text(&self, value: f64) -> String {
+        let shown = if self.percent { value * 100.0 } else { value };
+        let mut text = String::from(self.before);
+        text.push_str(&fixed(shown, self.places, self.grouped));
+        if self.percent {
+            text.push('%');
+        }
+        text.push_str(self.after);
+        text
+    }
+}
+
+fn section_format(section: &str, negative: bool) -> Option<PlainFormat> {
     let mut kept = String::new();
     let mut characters = section.chars();
     while let Some(character) = characters.next() {
@@ -286,13 +302,27 @@ fn plain_format(format: &str) -> Option<PlainFormat> {
             '_' => {
                 characters.next();
             }
+            '\\' => kept.extend(characters.next()),
             ' ' => {}
             other => kept.push(other),
         }
     }
-    let (body, percent) = match kept.strip_suffix('%') {
+    let mut body = kept.as_str();
+    let mut before = "";
+    let mut after = "";
+    if negative {
+        if let Some(inner) = body
+            .strip_prefix('(')
+            .and_then(|rest| rest.strip_suffix(')'))
+        {
+            (body, before, after) = (inner, "(", ")");
+        } else if let Some(inner) = body.strip_prefix('-') {
+            (body, before) = (inner, "-");
+        }
+    }
+    let (body, percent) = match body.strip_suffix('%') {
         Some(body) => (body, true),
-        None => (kept.as_str(), false),
+        None => (body, false),
     };
     let (body, grouped) = match body.strip_prefix(GROUPING) {
         Some(body) => (body, true),
@@ -302,7 +332,10 @@ fn plain_format(format: &str) -> Option<PlainFormat> {
         "" => 0,
         fraction => {
             let zeros = fraction.strip_prefix('.')?;
-            if zeros.is_empty() || !zeros.bytes().all(|byte| byte == b'0') {
+            if zeros.is_empty()
+                || zeros.len() > MAX_PLACES
+                || !zeros.bytes().all(|byte| byte == b'0')
+            {
                 return None;
             }
             zeros.len()
@@ -312,6 +345,8 @@ fn plain_format(format: &str) -> Option<PlainFormat> {
         places,
         grouped,
         percent,
+        before,
+        after,
     })
 }
 
@@ -351,7 +386,7 @@ fn fixed(value: f64, places: usize, grouped: bool) -> String {
         .unwrap_or(integer.len());
     let integer = &integer[start..];
     let mut text = String::new();
-    if value < 0.0 && digits.iter().any(|digit| *digit != 0) {
+    if value < 0.0 {
         text.push('-');
     }
     if integer.is_empty() {
