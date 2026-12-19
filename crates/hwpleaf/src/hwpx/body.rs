@@ -19,6 +19,8 @@ use crate::source::LinePositions;
 use crate::source::MasterPage;
 use crate::source::MasterPages;
 use crate::source::NoteKind;
+use crate::source::NoteMark;
+use crate::source::NoteMarks;
 use crate::source::PageSet;
 use crate::source::Paragraph;
 use crate::source::Section;
@@ -108,6 +110,7 @@ struct Reader<'a> {
     master_refs: Vec<String>,
     lines: LinePositions,
     columns: Option<u32>,
+    note_marks: NoteMarks,
 }
 
 #[derive(Default)]
@@ -174,6 +177,7 @@ impl<'a> Reader<'a> {
             master_refs: Vec::new(),
             lines: LinePositions::default(),
             columns: None,
+            note_marks: NoteMarks::default(),
         }
     }
 
@@ -392,14 +396,18 @@ impl<'a> Reader<'a> {
             "pic" | "container" => Some(Control::Shape(self.shape(element, depth))),
             "equation" => Some(self.equation(element, depth)),
             _ if SHAPES.contains(&name) => Some(Control::Shape(self.shape(element, depth))),
-            "footNote" | "endNote" => Some(Control::Note {
-                kind: if name == "footNote" {
+            "footNote" | "endNote" => {
+                let kind = if name == "footNote" {
                     NoteKind::Footnote
                 } else {
                     NoteKind::Endnote
-                },
-                paragraphs: self.list(element, depth),
-            }),
+                };
+                Some(Control::Note {
+                    kind,
+                    mark: self.note_marks.of(kind),
+                    paragraphs: self.list(element, depth),
+                })
+            }
             "header" | "footer" => Some(Control::HeaderFooter {
                 kind: if name == "header" {
                     HeaderFooterKind::Header
@@ -484,6 +492,12 @@ impl<'a> Reader<'a> {
         self.outline = self.refs.numbering(element.number("outlineShapeIDRef"));
         if let Some(start) = element.child(Ns::Paragraph, "startNum") {
             self.page_start = start.number("page").filter(|page| *page > 0);
+        }
+        if let Some(mark) = note_mark(element, "footNotePr") {
+            self.note_marks.footnote = mark;
+        }
+        if let Some(mark) = note_mark(element, "endNotePr") {
+            self.note_marks.endnote = mark;
         }
         for master in element.elements() {
             crate::work::add(1);
@@ -716,4 +730,23 @@ fn comment(element: Element<'_>) -> String {
         .child(Ns::Paragraph, "shapeComment")
         .map(Element::text)
         .unwrap_or_default()
+}
+
+fn note_mark(section: Element<'_>, name: &str) -> Option<NoteMark> {
+    let format = section
+        .child(Ns::Paragraph, name)?
+        .child(Ns::Paragraph, "autoNumFormat")?;
+    let character = |attribute: &str| {
+        format
+            .attribute(attribute)
+            .unwrap_or_default()
+            .chars()
+            .find(|c| !c.is_control())
+            .map(String::from)
+            .unwrap_or_default()
+    };
+    Some(NoteMark {
+        prefix: character("prefixChar"),
+        suffix: character("suffixChar"),
+    })
 }

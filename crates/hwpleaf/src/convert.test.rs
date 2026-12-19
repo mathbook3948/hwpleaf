@@ -1787,3 +1787,30 @@ fn pages_that_pass_inside_one_paragraph_still_count() {
     );
     assert!(!text.contains("<!-- page 2 -->"), "{text}");
 }
+
+#[test]
+fn a_note_reference_carries_the_marks_its_section_prints_around_the_number() {
+    let section = Para::new().control(
+        2,
+        b"secd",
+        crate::fixture::section_with_note_marks(1, [('\0', ')'), ('\u{BB38}', '\u{FF09}')]),
+    );
+    let body = Para::new()
+        .text("a")
+        .control(17, b"fn  ", note(1, b"fn  ", &[Para::new().text("foot")]))
+        .text(" b")
+        .control(17, b"en  ", note(1, b"en  ", &[Para::new().text("end")]));
+    assert_eq!(
+        plain(&[section, body]),
+        "a[^1]) b\u{BB38}[^2]\u{FF09}\n\n[^1]: foot\n[^2]: end\n"
+    );
+}
+
+#[test]
+fn a_note_without_marks_is_a_bare_reference() {
+    let body =
+        Para::new()
+            .text("a")
+            .control(17, b"fn  ", note(1, b"fn  ", &[Para::new().text("foot")]));
+    assert_eq!(plain(&[body]), "a[^1]\n\n[^1]: foot\n");
+}

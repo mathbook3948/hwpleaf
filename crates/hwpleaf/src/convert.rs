@@ -688,7 +688,9 @@ impl Converter<'_> {
                 self.paragraphs(&caption.paragraphs, false, &mut around.after);
                 inlines
             }
-            Control::Note { paragraphs, .. } => {
+            Control::Note {
+                mark, paragraphs, ..
+            } => {
                 let index = self.notes.len();
                 if !self.budget.node::<model::Note>(0) {
                     return Vec::new();
@@ -701,7 +703,10 @@ impl Converter<'_> {
                 if let Some(note) = self.notes.get_mut(index) {
                     note.blocks = blocks;
                 }
-                vec![Inline::NoteRef(index)]
+                let mut inlines = plain(&mark.prefix);
+                inlines.push(Inline::NoteRef(index));
+                inlines.extend(plain(&mark.suffix));
+                inlines
             }
             Control::Ruby { base, reading } => {
                 if reading.trim().is_empty() {

@@ -95,6 +95,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A table with no text in any cell is not written.
 - A caption is written before or after its table or shape by its side, and its automatic number is written as digits.
 - Footnotes and endnotes share one numbering in order of first reference, and a note drops its own automatic number.
+- A note reference is written between the characters its section prints before and after the number, such as `문[^1]）` or `[^1])`, so the text reads as printed, and each of the two is one character, as the format documents type them.
 - A memo and a hidden comment are each a footnote definition labelled `[^cN]` after the notes, numbered in the order of first reference, as docxleaf writes Word comments.
 - A memo's reference follows the text its field marks and its definition opens with its author in bold, and a hidden comment's reference stands where its control sits.
 - HWPX keeps a memo's text inside its field, while HWP 5.0 keeps it after the last paragraph of a section, a memo list record of the memo's number followed by its paragraph list, which the field finds by the number in its command, in its own section first and else in the first section that keeps that number.

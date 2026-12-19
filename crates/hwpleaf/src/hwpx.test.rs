@@ -1152,3 +1152,38 @@ fn a_line_without_a_vertical_position_starts_nothing_and_column_counts_are_bound
     let md = markdown(&body);
     assert!(md.contains("<!-- page 2 -->"), "{md}");
 }
+
+#[test]
+fn a_footnote_reference_carries_the_marks_of_its_section() {
+    let marks = "<hp:secPr><hp:footNotePr><hp:autoNumFormat type=\"DIGIT\" prefixChar=\"\" suffixChar=\")\"/></hp:footNotePr><hp:endNotePr><hp:autoNumFormat type=\"DIGIT\" prefixChar=\"\u{BB38}\" suffixChar=\"\u{FF09}\"/></hp:endNotePr></hp:secPr>";
+    let foot = format!(
+        "<hp:ctrl><hp:footNote>{}</hp:footNote></hp:ctrl>",
+        sub_list(&text("foot"))
+    );
+    let end = format!(
+        "<hp:ctrl><hp:endNote>{}</hp:endNote></hp:ctrl>",
+        sub_list(&text("end"))
+    );
+    let body = section_with(&p(&run(0, &(t("a") + &foot + &t(" b") + &end))), marks);
+    assert_eq!(
+        crate::to_markdown(&build(&[body])).unwrap(),
+        "a[^1]) b\u{BB38}[^2]\u{FF09}\n\n[^1]: foot\n[^2]: end\n"
+    );
+}
+
+#[test]
+fn a_note_mark_is_one_character_however_long_its_attribute() {
+    let long = ")".repeat(10_000);
+    let marks = format!(
+        "<hp:secPr><hp:footNotePr><hp:autoNumFormat prefixChar=\"\u{1}{long}\" suffixChar=\"{long}\"/></hp:footNotePr></hp:secPr>"
+    );
+    let foot = format!(
+        "<hp:ctrl><hp:footNote>{}</hp:footNote></hp:ctrl>",
+        sub_list(&text("foot"))
+    );
+    let body = section_with(&p(&run(0, &(t("a") + &foot))), &marks);
+    assert_eq!(
+        crate::to_markdown(&build(&[body])).unwrap(),
+        "a)[^1])\n\n[^1]: foot\n"
+    );
+}
