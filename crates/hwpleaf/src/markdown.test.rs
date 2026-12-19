@@ -336,6 +336,35 @@ fn a_merged_label_cell_is_repeated_down_its_rows_and_a_long_one_is_not() {
 }
 
 #[test]
+fn a_merged_cell_that_shows_a_picture_is_not_repeated_down_its_rows() {
+    let picture = |alt: &str| Inline::Image {
+        alt: alt.to_string(),
+        target: Some("BinData/BIN0001.bmp".to_string()),
+    };
+    let linked = Inline::Link {
+        target: "https://example.com".to_string(),
+        inlines: vec![picture("")],
+    };
+    let table = Table {
+        rows: vec![
+            Row {
+                cells: vec![
+                    cell(vec![body(vec![picture("")])], 1, 2),
+                    simple("a"),
+                    cell(vec![body(vec![text("logo "), linked])], 1, 2),
+                ],
+            },
+            Row {
+                cells: vec![simple("b")],
+            },
+        ],
+    };
+    let rendered = render_blocks(vec![Block::Table(table)]);
+    assert_eq!(rendered.matches("BIN0001").count(), 2, "{rendered}");
+    assert!(rendered.ends_with("|  | b |\n"), "{rendered}");
+}
+
+#[test]
 fn a_cell_that_holds_a_list_shows_it_as_html() {
     let item = |marker: Marker, label: &str| {
         Block::Paragraph(Paragraph {
