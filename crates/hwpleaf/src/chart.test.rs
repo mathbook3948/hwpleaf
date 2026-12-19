@@ -172,6 +172,33 @@ fn a_plain_number_format_rounds_half_away_from_zero_and_groups_thousands() {
         (1e20, "0", "100000000000000000000"),
     ];
     for (value, format, expected) in cases {
-        assert_eq!(formatted(value, format), expected, "{value} {format}");
+        assert_eq!(
+            formatted(value, format, false),
+            expected,
+            "{value} {format}"
+        );
     }
+}
+
+#[test]
+fn a_date_category_shows_its_format_from_the_chart_epoch_or_its_point() {
+    let categories = "<c:cat><c:numRef><c:numCache><c:formatCode>yyyy\\-mm</c:formatCode><c:pt idx=\"0\"><c:v>45292</c:v></c:pt><c:pt idx=\"1\" formatCode=\"d-mmm\"><c:v>45323</c:v></c:pt></c:numCache></c:numRef></c:cat>";
+    let one = format!(
+        "<c:ser>{categories}<c:val><c:numRef><c:numCache><c:formatCode>General</c:formatCode>{}</c:numCache></c:numRef></c:val></c:ser>",
+        points(&["1", "2"])
+    );
+    let plot = format!("<c:plotArea><c:lineChart>{one}</c:lineChart></c:plotArea>");
+    let labels = |chart: &Chart| -> Vec<String> {
+        chart.series[0]
+            .categories
+            .iter()
+            .map(|(_, label)| label.clone())
+            .collect()
+    };
+    let chart = read_chart(&space(&plot));
+    assert_eq!(labels(&chart), ["2024-01", "1-Feb"]);
+    let from_1904 = format!(
+        "<c:chartSpace {SPACE}><c:date1904 val=\"1\"/><c:chart>{plot}</c:chart></c:chartSpace>"
+    );
+    assert_eq!(labels(&read_chart(&from_1904)), ["2028-01", "2-Feb"]);
 }

@@ -9,6 +9,7 @@ use crate::xml::Ns;
 use crate::xml::Tree;
 
 mod biff;
+mod dates;
 mod legacy;
 
 type StreamReader = fn(&[u8], &mut Budget) -> Option<Chart>;
@@ -73,13 +74,14 @@ pub(crate) fn read(xml: &[u8], max_depth: usize, budget: &mut Budget) -> Option<
     if !root.is(Ns::Chart, "chartSpace") {
         return None;
     }
+    let from_1904 = root.child(Ns::Chart, "date1904").is_some_and(is_on);
     let chart = root.child(Ns::Chart, "chart")?;
     let title = chart
         .child(Ns::Chart, "title")
-        .map(title_text)
+        .map(|title| title_text(title, from_1904))
         .unwrap_or_default();
     let plot_area = chart.child(Ns::Chart, "plotArea");
-    let (across, axes) = axes(plot_area);
+    let (across, axes) = axes(plot_area, from_1904);
     let mut series = Vec::new();
     let plotted = plot_area
         .into_iter()
@@ -88,7 +90,7 @@ pub(crate) fn read(xml: &[u8], max_depth: usize, budget: &mut Budget) -> Option<
         .flat_map(Element::elements)
         .filter(|element| element.is(Ns::Chart, "ser"));
     for element in plotted {
-        let one = read_series(element);
+        let one = read_series(element, from_1904);
         let heap = one.name.capacity().saturating_add(
             one.categories
                 .iter()
@@ -118,7 +120,7 @@ pub(crate) fn read(xml: &[u8], max_depth: usize, budget: &mut Budget) -> Option<
     })
 }
 
-fn axes(plot_area: Option<Element<'_>>) -> (String, Vec<(ChartAxis, String)>) {
+fn axes(plot_area: Option<Element<'_>>, from_1904: bool) -> (String, Vec<(ChartAxis, String)>) {
     let shown = plot_area
         .into_iter()
         .flat_map(Element::elements)
@@ -130,7 +132,7 @@ fn axes(plot_area: Option<Element<'_>>) -> (String, Vec<(ChartAxis, String)>) {
     for axis in shown {
         let title = axis
             .child(Ns::Chart, "title")
-            .map(title_text)
+            .map(|title| title_text(title, from_1904))
             .unwrap_or_default();
         match axis.name() {
             "catAx" | "dateAx" => {
@@ -170,18 +172,18 @@ fn is_on(element: Element<'_>) -> bool {
     matches!(element.attribute("val"), None | Some("1" | "true" | "on"))
 }
 
-fn read_series(element: Element<'_>) -> ChartSeries {
+fn read_series(element: Element<'_>, from_1904: bool) -> ChartSeries {
     crate::work::add(1);
     let name = element
         .child(Ns::Chart, "tx")
-        .and_then(first_value)
+        .and_then(|text| first_value(text, from_1904))
         .map(|name| collapsed(&name))
         .unwrap_or_default();
     let source = |first: &str, second: &str| {
         element
             .child(Ns::Chart, first)
             .or_else(|| element.child(Ns::Chart, second))
-            .map(indexed_values)
+            .map(|values| indexed_values(values, from_1904))
             .unwrap_or_default()
     };
     ChartSeries {
@@ -191,26 +193,26 @@ fn read_series(element: Element<'_>) -> ChartSeries {
     }
 }
 
-fn title_text(title: Element<'_>) -> String {
+fn title_text(title: Element<'_>, from_1904: bool) -> String {
     let Some(text) = title.child(Ns::Chart, "tx") else {
         return String::new();
     };
     match text.child(Ns::Chart, "rich") {
         Some(rich) => paragraphs_text(rich),
-        None => first_value(text)
+        None => first_value(text, from_1904)
             .map(|value| collapsed(&value))
             .unwrap_or_default(),
     }
 }
 
-fn first_value(container: Element<'_>) -> Option<String> {
-    match indexed_values(container).into_iter().next() {
+fn first_value(container: Element<'_>, from_1904: bool) -> Option<String> {
+    match indexed_values(container, from_1904).into_iter().next() {
         Some((_, value)) => Some(value),
         None => container.child(Ns::Chart, "v").map(Element::text),
     }
 }
 
-fn indexed_values(container: Element<'_>) -> Vec<(u64, String)> {
+fn indexed_values(container: Element<'_>, from_1904: bool) -> Vec<(u64, String)> {
     let Some(reference) = container
         .elements()
         .find(|element| element.ns() == Ns::Chart && REFERENCES.contains(&element.name()))
@@ -230,16 +232,19 @@ fn indexed_values(container: Element<'_>) -> Vec<(u64, String)> {
                 .child(Ns::Chart, "formatCode")
                 .map(Element::text)
                 .unwrap_or_default();
-            points_of(cache)
-                .into_iter()
-                .map(|(index, value)| (index, number(&value, &format)))
+            points(cache)
+                .filter_map(|(index, point)| {
+                    let value = point.child(Ns::Chart, "v")?.text();
+                    let format = point.attribute("formatCode").unwrap_or(&format);
+                    Some((index, number(&value, format, from_1904)))
+                })
                 .collect()
         }
         other => other.map(points_of).unwrap_or_default(),
     }
 }
 
-fn number(value: &str, format: &str) -> String {
+fn number(value: &str, format: &str, from_1904: bool) -> String {
     let Some(parsed) = value
         .trim()
         .parse::<f64>()
@@ -248,16 +253,15 @@ fn number(value: &str, format: &str) -> String {
     else {
         return value.to_string();
     };
-    formatted(parsed, format)
+    formatted(parsed, format, from_1904)
 }
 
-fn formatted(value: f64, format: &str) -> String {
+fn formatted(value: f64, format: &str, from_1904: bool) -> String {
     let mut sections = format.split(';');
-    let Some(first) = sections
-        .next()
-        .and_then(|section| section_format(section, false))
-    else {
-        return significant(value).to_string();
+    let first_section = sections.next().unwrap_or_default();
+    let Some(first) = section_format(first_section, false) else {
+        return dates::date(value, first_section, from_1904)
+            .unwrap_or_else(|| significant(value).to_string());
     };
     let negative = sections.next().map(|section| section_format(section, true));
     match negative {
@@ -450,16 +454,19 @@ fn levelled_values(cache: Element<'_>) -> Vec<(u64, String)> {
         .collect()
 }
 
-fn points_of(container: Element<'_>) -> Vec<(u64, String)> {
+fn points<'t>(container: Element<'t>) -> impl Iterator<Item = (u64, Element<'t>)> {
     container
         .elements()
         .filter(|element| element.is(Ns::Chart, "pt"))
         .filter_map(|point| {
             crate::work::add(1);
-            let index = point.attribute("idx")?.trim().parse().ok()?;
-            let value = point.child(Ns::Chart, "v")?.text();
-            Some((index, value))
+            Some((point.attribute("idx")?.trim().parse().ok()?, point))
         })
+}
+
+fn points_of(container: Element<'_>) -> Vec<(u64, String)> {
+    points(container)
+        .filter_map(|(index, point)| Some((index, point.child(Ns::Chart, "v")?.text())))
         .collect()
 }
 

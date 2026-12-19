@@ -12,6 +12,7 @@ const EOF: u16 = 0x000A;
 const CONTINUE: u16 = 0x003C;
 const BOUND_SHEET: u16 = 0x0085;
 const WINDOW: u16 = 0x003D;
+const DATE_MODE: u16 = 0x0022;
 const SHARED_STRINGS: u16 = 0x00FC;
 const EXTERN_SHEET: u16 = 0x0017;
 const SUP_BOOK: u16 = 0x01AE;
@@ -54,13 +55,22 @@ const UNION: u8 = 0x10;
 const PARENTHESES: u8 = 0x15;
 const COLUMN_BITS: u16 = 0x3FFF;
 
-const BUILT_IN_FORMATS: [(u16, &str); 6] = [
+const BUILT_IN_FORMATS: [(u16, &str); 15] = [
     (1, "0"),
     (2, "0.00"),
     (3, "#,##0"),
     (4, "#,##0.00"),
     (9, "0%"),
     (10, "0.00%"),
+    (14, "yyyy-mm-dd"),
+    (15, "d-mmm-yy"),
+    (16, "d-mmm"),
+    (17, "mmm-yy"),
+    (18, "h:mm AM/PM"),
+    (19, "h:mm:ss AM/PM"),
+    (20, "h:mm"),
+    (21, "h:mm:ss"),
+    (22, "yyyy-mm-dd h:mm"),
 ];
 const MAX_POINTS: usize = 100_000;
 
@@ -154,6 +164,7 @@ struct Area {
 struct Globals {
     sheets: Vec<(usize, u8)>,
     active: usize,
+    from_1904: bool,
     strings: Vec<String>,
     books: Vec<bool>,
     externs: Vec<(u16, u16, u16)>,
@@ -166,6 +177,7 @@ impl Globals {
         let mut globals = Self {
             sheets: Vec::new(),
             active: 0,
+            from_1904: false,
             strings: Vec::new(),
             books: Vec::new(),
             externs: Vec::new(),
@@ -191,6 +203,7 @@ impl Globals {
                 WINDOW => {
                     globals.active = usize::from(le::u16_at(data, ACTIVE_SHEET_AT)?);
                 }
+                DATE_MODE => globals.from_1904 = le::u16_at(data, 0)? == 1,
                 SUP_BOOK => {
                     if !budget.node::<bool>(0) {
                         return None;
@@ -276,7 +289,7 @@ impl Globals {
                     })
             })
             .unwrap_or_default();
-        super::formatted(value, code)
+        super::formatted(value, code, self.from_1904)
     }
 }
 

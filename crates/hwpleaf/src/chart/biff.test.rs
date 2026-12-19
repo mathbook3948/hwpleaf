@@ -338,3 +338,29 @@ fn many_series_records_count_against_the_budget() {
     assert!(Plot::read(&sheet, 0, &mut Budget::unlimited()).is_some());
     assert!(Plot::read(&sheet, 0, &mut Budget::new(&limits)).is_none());
 }
+
+#[test]
+fn a_cell_with_a_built_in_date_format_shows_the_date_from_the_workbook_epoch() {
+    let mut globals = Globals {
+        sheets: Vec::new(),
+        active: 0,
+        from_1904: false,
+        strings: Vec::new(),
+        books: Vec::new(),
+        externs: Vec::new(),
+        cell_formats: vec![14, 17],
+        codes: HashMap::new(),
+    };
+    assert_eq!(globals.format(45_292.0, 0), "2024-01-01");
+    assert_eq!(globals.format(45_292.0, 1), "Jan-24");
+    globals.from_1904 = true;
+    assert_eq!(globals.format(45_292.0, 0), "2028-01-02");
+    let mut stream = record(BOF, &[0, 6, 5, 0, 0, 0, 0, 0]);
+    stream.extend(record(DATE_MODE, &1u16.to_le_bytes()));
+    stream.extend(record(EOF, &[]));
+    assert!(
+        Globals::read(&stream, &mut Budget::unlimited())
+            .unwrap()
+            .from_1904
+    );
+}

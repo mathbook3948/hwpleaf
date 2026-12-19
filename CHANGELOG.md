@@ -4,6 +4,7 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+- Write chart values under a date or time format, such as `yyyy-mm-dd` or `mmm-yy`, as the dates they show, instead of their serial day numbers.
 - Write memos and hidden comments as footnotes labelled `[^c1]` and on, a memo after the text it marks and opening with its author, instead of leaving them out.
 - Write the text of HWP and HWPX text art, as the text box Hancom draws it in, instead of leaving it out.
 - Leave out a click-here field that still shows its guide text, such as `이곳을 마우스로 누르고 내용을 입력하세요`, as Hancom does not print a field the author never filled in.
