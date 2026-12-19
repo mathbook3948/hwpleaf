@@ -251,6 +251,41 @@ fn display_math_stands_on_its_own_lines_except_in_a_heading_or_a_cell() {
 }
 
 #[test]
+fn rows_of_one_cell_across_the_top_of_a_table_are_its_title_lines() {
+    let row = |cells: Vec<Cell>| Row { cells };
+    let table = Block::Table(Table {
+        rows: vec![
+            row(vec![cell(vec![body(vec![text("Title")])], 3, 1)]),
+            row(vec![cell(vec![body(vec![text("(unit)")])], 3, 1)]),
+            row(vec![simple("a"), simple("b"), simple("c")]),
+            row(vec![cell(vec![body(vec![text("note")])], 3, 1)]),
+            row(vec![simple("1"), simple("2"), simple("3")]),
+        ],
+    });
+    assert_eq!(
+        render_blocks(vec![table]),
+        "Title\n\n(unit)\n\n| a | b | c |\n| --- | --- | --- |\n| note |\n| 1 | 2 | 3 |\n"
+    );
+    let side = Block::Table(Table {
+        rows: vec![
+            row(vec![
+                cell(vec![body(vec![text("side")])], 1, 2),
+                simple("x"),
+            ]),
+            row(vec![simple("y")]),
+        ],
+    });
+    assert_eq!(
+        render_blocks(vec![side]),
+        "| side | x |\n| --- | --- |\n| side | y |\n"
+    );
+    let single = Block::Table(Table {
+        rows: vec![row(vec![simple("only")])],
+    });
+    assert_eq!(render_blocks(vec![single]), "| only |\n| --- |\n");
+}
+
+#[test]
 fn display_math_in_a_list_item_is_indented_with_its_text() {
     let item = Block::Paragraph(Paragraph {
         role: Role::ListItem {

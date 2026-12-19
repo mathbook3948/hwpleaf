@@ -8,6 +8,8 @@ use crate::model::Document;
 use crate::model::Marker;
 use crate::model::Paragraph;
 use crate::model::Role;
+use crate::model::Row;
+use crate::model::Table;
 
 use self::inline::escape;
 use self::inline::inline_text;
@@ -107,8 +109,23 @@ fn render_block(block: &Block, lists: &mut Layout, budget: &mut Budget) -> Optio
     let rendered = match block {
         Block::Paragraph(paragraph) => render_paragraph(paragraph, lists),
         Block::Table(table) => {
-            let text = render_table(table, budget);
-            (!text.is_empty()).then_some((text, Kind::Other))
+            let (title, rows) = titled(table);
+            let mut parts = Vec::new();
+            for block in title
+                .iter()
+                .flat_map(|row| &row.cells)
+                .flat_map(|cell| &cell.blocks)
+            {
+                if let Some((text, _)) = render_block(block, lists, budget) {
+                    parts.push(text);
+                }
+            }
+            lists.open.clear();
+            let text = render_table(rows, budget);
+            if !text.is_empty() {
+                parts.push(text);
+            }
+            (!parts.is_empty()).then(|| (parts.join("\n\n"), Kind::Other))
         }
         Block::PageBreak
         | Block::PageWithin
@@ -128,6 +145,29 @@ fn render_block(block: &Block, lists: &mut Layout, budget: &mut Budget) -> Optio
         lists.open.clear();
     }
     rendered
+}
+
+fn titled(table: &Table) -> (&[Row], &[Row]) {
+    let width = table
+        .rows
+        .iter()
+        .map(|row| {
+            row.cells
+                .iter()
+                .fold(0u32, |sum, cell| sum.saturating_add(cell.columns))
+        })
+        .max()
+        .unwrap_or(0);
+    let lines = table
+        .rows
+        .iter()
+        .take_while(|row| {
+            width > 1
+                && matches!(row.cells.as_slice(), [cell] if cell.rows <= 1 && cell.columns >= width)
+        })
+        .count()
+        .min(table.rows.len().saturating_sub(1));
+    table.rows.split_at(lines)
 }
 
 fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String, Kind)> {

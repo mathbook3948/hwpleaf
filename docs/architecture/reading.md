@@ -93,6 +93,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - An equation in a box that is written into a line of text is inline math, as the line holds more than the equation.
 - A table placed as a character at the start or the end of its paragraph stays a block, since such a box is most often as wide as the line, such as a title box before a line of text.
 - The first row of a table of more than one cell is its header, and such a table at the top level is always written as a GFM table with a merged cell shown once.
+- The rows of one cell across the whole width at the top of a table written as GFM are its title lines, such as a form's name or a unit line, so their content is written as blocks before the table and the first row below them is the header, while a nested table keeps them as rows since HTML shows their span.
 - A nested table is written as inline HTML with its spans.
 - Cells are ordered by row and column, rows that hold no cell are dropped, and spans are clamped to the table.
 - A GFM table leaves out every column and row where no cell starts with text, since Hancom tables cut their grid at every edge of every cell and pad layouts with empty rows.
