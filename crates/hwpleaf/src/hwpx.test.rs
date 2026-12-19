@@ -1130,3 +1130,25 @@ fn pages_and_columns_come_from_the_vertical_positions_of_the_lines() {
         .collect();
     assert_eq!(pages, ["left", "next page"], "{md}");
 }
+
+#[test]
+fn a_line_without_a_vertical_position_starts_nothing_and_column_counts_are_bounded() {
+    let unplaced = "<hp:p paraPrIDRef=\"0\" styleIDRef=\"0\"><hp:run charPrIDRef=\"0\"><hp:t>unplaced</hp:t></hp:run><hp:linesegarray><hp:lineseg flags=\"0\"/></hp:linesegarray></hp:p>";
+    let md = markdown(&(laid_out("one", &[0, 5000]) + unplaced + &laid_out("two", &[6000])));
+    assert!(!md.contains("<!-- page "), "{md}");
+    let many = format!(
+        "<hp:p paraPrIDRef=\"0\" styleIDRef=\"0\">{}<hp:linesegarray><hp:lineseg vertpos=\"0\" flags=\"0\"/><hp:lineseg vertpos=\"5000\" flags=\"0\"/></hp:linesegarray></hp:p>",
+        run(
+            0,
+            &("<hp:ctrl><hp:colPr type=\"NEWSPAPER\" colCount=\"4294967295\"/></hp:ctrl>"
+                .to_string()
+                + &t("first"))
+        )
+    );
+    let mut body = many;
+    for _ in 0..255 {
+        body += &laid_out("next", &[0, 5000]);
+    }
+    let md = markdown(&body);
+    assert!(md.contains("<!-- page 2 -->"), "{md}");
+}

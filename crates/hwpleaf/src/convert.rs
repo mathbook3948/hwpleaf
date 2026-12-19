@@ -361,7 +361,7 @@ impl Converter<'_> {
         if top {
             for start in &paragraph.later_lines {
                 if self.columns.starts_page(*start) {
-                    self.block(out, Block::PageBreak);
+                    self.block(out, Block::PageWithin);
                 }
             }
         }

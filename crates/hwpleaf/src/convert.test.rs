@@ -1765,3 +1765,25 @@ fn a_flagged_column_start_moves_to_the_next_column() {
     let text = plain(&paras);
     assert_eq!(first_words(&text), ["left", "next page"], "{text}");
 }
+
+#[test]
+fn pages_that_pass_inside_one_paragraph_still_count() {
+    let long = Para::new()
+        .lines(&[(0, 0), (60000, 0), (0, 0), (60000, 0), (0, 0)])
+        .text("long")
+        .records(crate::fixture::extended_master_page(
+            1,
+            6,
+            &[Para::new().text("third")],
+        ));
+    let paras = vec![long, Para::new().lines(&[(1000, 0)]).text("after")];
+    let text = plain(&paras);
+    assert!(text.starts_with("<!-- page 1 -->\n\nlong\n"), "{text}");
+    assert!(
+        text.contains(
+            "<!-- page 3 -->\n\n<!-- master page -->\nthird\n<!-- /master page -->\n\nafter"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("<!-- page 2 -->"), "{text}");
+}

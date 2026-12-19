@@ -280,8 +280,7 @@ impl<'a> Reader<'a> {
                         crate::work::add(1);
                         let vertical = segment
                             .attribute("vertpos")
-                            .and_then(|text| text.trim().parse().ok())
-                            .unwrap_or(0);
+                            .and_then(|text| text.trim().parse().ok());
                         (vertical, segment.number("flags").unwrap_or(0))
                     });
                 self.lines.lay_out(&mut paragraph, lines, self.budget);
@@ -376,7 +375,12 @@ impl<'a> Reader<'a> {
         }
         if name == "colPr" {
             if depth == 0 {
-                self.columns = Some(element.number("colCount").unwrap_or(1).max(1));
+                self.columns = Some(
+                    element
+                        .number("colCount")
+                        .unwrap_or(1)
+                        .clamp(1, crate::source::MAX_COLUMNS),
+                );
             }
             return None;
         }

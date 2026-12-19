@@ -258,7 +258,7 @@ impl<'a> Reader<'_, 'a> {
                             .map(|segment| {
                                 let mut fields = Fields::new(segment);
                                 fields.seek(LINE_SEGMENT_VERTICAL_AT);
-                                let vertical = fields.u32().cast_signed();
+                                let vertical = Some(fields.u32().cast_signed());
                                 fields.seek(LINE_SEGMENT_FLAGS_AT);
                                 (vertical, fields.u32())
                             });

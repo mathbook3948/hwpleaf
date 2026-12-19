@@ -785,6 +785,9 @@ pub(crate) const FIRST_LINE_OF_PAGE: u32 = 1;
 /// The flag of a line segment that starts a column.
 pub(crate) const FIRST_LINE_OF_COLUMN: u32 = 1 << 1;
 
+/// The most columns a column definition holds, as the 8 bits of the HWP 5.0 count allow.
+pub(crate) const MAX_COLUMNS: u32 = 255;
+
 /// What a line of the body starts, as the program that saved the file laid the page out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LineStart {
@@ -804,12 +807,12 @@ pub(crate) struct LinePositions {
 }
 
 impl LinePositions {
-    /// Reads the lines of a body paragraph, each as its vertical position and its flags, into
-    /// the paragraph's first line and later lines.
+    /// Reads the lines of a body paragraph, each as its vertical position, when the file gives
+    /// one, and its flags, into the paragraph's first line and later lines.
     pub(crate) fn lay_out(
         &mut self,
         paragraph: &mut Paragraph,
-        lines: impl IntoIterator<Item = (i32, u32)>,
+        lines: impl IntoIterator<Item = (Option<i32>, u32)>,
         budget: &mut Budget,
     ) {
         for (index, (vertical, flags)) in lines.into_iter().enumerate() {
@@ -824,14 +827,18 @@ impl LinePositions {
         }
     }
 
-    fn start(&mut self, vertical: i32, flags: u32) -> Option<LineStart> {
-        let last = self.last.replace(vertical);
+    fn start(&mut self, vertical: Option<i32>, flags: u32) -> Option<LineStart> {
+        let last = match vertical {
+            Some(vertical) => self.last.replace(vertical),
+            None => None,
+        };
         if flags & FIRST_LINE_OF_PAGE != 0 {
             Some(LineStart::Page)
         } else if flags & FIRST_LINE_OF_COLUMN != 0 {
             Some(LineStart::Column)
         } else {
-            last.is_some_and(|last| vertical < last)
+            last.zip(vertical)
+                .is_some_and(|(last, vertical)| vertical < last)
                 .then_some(LineStart::Higher)
         }
     }

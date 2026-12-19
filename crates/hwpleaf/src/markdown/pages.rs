@@ -65,6 +65,7 @@ struct Page {
     slots: Slots,
     ends_section: bool,
     in_section: usize,
+    passed: usize,
 }
 
 impl Page {
@@ -112,7 +113,7 @@ pub(super) fn render_pages(document: &Document, budget: &mut Budget) -> String {
     let mut showings = Showings::default();
     let mut body = 0usize;
     for page in pages.iter().filter(|page| !page.text.is_empty()) {
-        number = number.saturating_add(1);
+        number = number.saturating_add(1).saturating_add(page.passed);
         if shown > 1 {
             out.push(&format!("<!-- page {number} -->"), Kind::Other);
         }
@@ -243,12 +244,13 @@ fn body_pages<'d>(
     let mut pages = Vec::new();
     let mut masters = Vec::new();
     let mut in_section = 1usize;
+    let mut passed = 0usize;
     let mut current = Blocks::default();
     let mut has_content = false;
     let mut slots = Slots::default();
     for block in &document.blocks {
         match block {
-            Block::PageBreak => {
+            Block::PageBreak | Block::PageWithin => {
                 if has_content {
                     lists.open.clear();
                     pages.push(Page {
@@ -256,12 +258,16 @@ fn body_pages<'d>(
                         slots,
                         ends_section: false,
                         in_section,
+                        passed: std::mem::take(&mut passed),
                     });
                     in_section = in_section.saturating_add(1);
                     slots.hide_header = false;
                     slots.hide_footer = false;
                     slots.hide_master = false;
                     has_content = false;
+                } else if matches!(block, Block::PageWithin) {
+                    in_section = in_section.saturating_add(1);
+                    passed = passed.saturating_add(1);
                 }
                 continue;
             }
@@ -312,6 +318,7 @@ fn body_pages<'d>(
         slots,
         ends_section: true,
         in_section,
+        passed,
     });
     (pages, masters)
 }

@@ -124,7 +124,8 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A body line starts a page or a column when the program that saved the file flagged it so, or when it sits higher on the page than the line before it, since Hancom Office often saves no such flags while the vertical positions of its lines always restart at a new column or page.
 - A line that sits higher than the line before it starts the next column while the page has columns left, counting the columns of the column definition in force, and starts a page otherwise.
 - A column definition starts its columns at the paragraph that holds it, on the page that paragraph starts on.
-- A page that starts inside a paragraph is marked after that paragraph, since a paragraph is written whole.
+- A page that starts inside a paragraph is marked after that paragraph, since a paragraph is written whole, and a page that passes inside it with nothing of its own still counts toward the page numbers.
+- A line with no vertical position starts a page or a column only by its flags, and a column definition holds at most 255 columns, as the HWP 5.0 count allows.
 - A master page is written between `<!-- master page -->` and `<!-- /master page -->` after the page's header, since Hancom prints its text, such as a running title or a notice, on every page it applies to.
 - A master page applies to both pages, even pages, odd pages, the last page of its section, or one numbered page of its section, and a numbered page wins over the last page, which wins over the parity of the page marker's number.
 - A master page of HWP 5.0 is a list under the section definition, one for each of the both, even, and odd flags that bits 29, 30, and 31 of its attributes set, in that order.
