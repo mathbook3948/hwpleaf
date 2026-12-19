@@ -17,9 +17,9 @@ impl Converter<'_> {
     /// cell, its only cell or the one cell that is not empty, is a frame around that cell's
     /// content, as a text box is, so its content is appended as blocks. A table of one row whose
     /// filled cells each hold one paragraph of body text is a line of boxes side by side and is
-    /// appended as one paragraph of those texts. When the table sits in its line
-    /// `in_text`, with text on both sides of it, and its content is one paragraph of body text
-    /// without a caption, that text is returned as inlines for the line.
+    /// appended as one paragraph of those texts. When the table sits in its line `in_text`, with
+    /// text on both sides of it, and its content is one paragraph of body text without a caption,
+    /// that text is returned as inlines for the line.
     pub(super) fn table(
         &mut self,
         table: &Table,
