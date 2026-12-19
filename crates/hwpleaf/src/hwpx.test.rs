@@ -840,3 +840,14 @@ fn a_chart_whose_part_is_missing_or_not_a_chart_adds_nothing() {
     );
     assert_eq!(crate::to_markdown(&bytes).unwrap(), "a\n");
 }
+
+#[test]
+fn a_chart_case_whose_part_is_missing_gives_the_default_branch() {
+    let switch = "<hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/ooxmlchart\"><hp:chart chartIDRef=\"Chart/chart9.xml\"/></hp:case><hp:default><hp:pic><hc:img binaryItemIDRef=\"image1\"/></hp:pic></hp:default></hp:switch>";
+    let items = "<opf:item id=\"image1\" href=\"BinData/image1.png\" isEmbeded=\"1\"/>";
+    let bytes = package(&header(), &[section(&p(&run(0, switch)))], items, &[]);
+    assert_eq!(
+        crate::to_markdown(&bytes).unwrap(),
+        "![](BinData/image1.png)\n"
+    );
+}

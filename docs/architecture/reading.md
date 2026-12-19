@@ -20,7 +20,8 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A ZIP reader and an XML reader of the crate's own bound every entry, byte, node, and nesting depth by the same `Limits` as the HWP 5.0 reader, charging each ZIP entry, XML element, attribute, namespace declaration, and run of text to the record budget and, at its size, to the memory budget.
 - HWPX elements are matched by namespace family and local name, never by prefix, and any year of a Hancom namespace counts as the same family.
 - A part of XML that breaks after its root began keeps the tree up to there, and a document type declaration is refused.
-- A `switch` takes the first case that requires only the 2016 paragraph, unit, or OOXML chart namespaces, and otherwise its default.
+- A `switch` takes the first case that requires only the 2016 paragraph or unit namespaces, or the OOXML chart namespace when every chart in the case names a chart part that was read, and otherwise its default.
+- A chart part that is missing, damaged, or not a chart is skipped without failing the document, so its switch gives the default, as a reader without chart support would.
 - An HWPX chart is read from the DrawingML chart part its `chartIDRef` names, not from the OLE copy in the switch's default, as Hancom prints the part when the two differ.
 - An HWP 5.0 chart is an OLE object whose storage keeps the same DrawingML chart in its `OOXMLChartContents` stream, which Hancom Office 2018 and later write.
 - A chart that only Hancom's own older `Contents` stream holds, and any other OLE object, is not written.

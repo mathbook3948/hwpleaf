@@ -93,8 +93,11 @@ fn read_charts(
         .collect();
     let mut charts = HashMap::new();
     for name in names {
-        let Some(data) = archive.read(&name)? else {
-            continue;
+        let data = match archive.read(&name) {
+            Ok(Some(data)) => data,
+            Ok(None) => continue,
+            Err(error) if error.kind() == ErrorKind::LimitExceeded => return Err(error),
+            Err(_) => continue,
         };
         let read = chart::read(&data, limits.max_depth, budget);
         budget.check()?;

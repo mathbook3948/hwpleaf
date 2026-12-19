@@ -144,6 +144,7 @@ fn is_on(element: Element<'_>) -> bool {
 }
 
 fn read_series(element: Element<'_>) -> ChartSeries {
+    crate::work::add(1);
     let name = element
         .child(Ns::Chart, "tx")
         .and_then(first_value)
@@ -257,6 +258,7 @@ fn levelled_values(cache: Element<'_>) -> Vec<(u64, String)> {
     let mut prefixes: Vec<Vec<String>> = vec![Vec::new(); leaves.len()];
     for level in outer.iter().rev() {
         for (index, label) in points_of(*level) {
+            crate::work::add(1);
             let first = leaves.partition_point(|(leaf, _)| *leaf < index);
             if let Some(prefix) = prefixes.get_mut(first) {
                 prefix.push(label);
@@ -278,6 +280,7 @@ fn points_of(container: Element<'_>) -> Vec<(u64, String)> {
         .elements()
         .filter(|element| element.is(Ns::Chart, "pt"))
         .filter_map(|point| {
+            crate::work::add(1);
             let index = point.attribute("idx")?.trim().parse().ok()?;
             let value = point.child(Ns::Chart, "v")?.text();
             Some((index, value))

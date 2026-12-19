@@ -2,7 +2,8 @@ use std::collections::HashMap;
 
 use crate::budget::Budget;
 use crate::hwpx::head::Refs;
-use crate::hwpx::switch::expanded;
+use crate::hwpx::switch::OOXML_CHART;
+use crate::hwpx::switch::expanded_with;
 use crate::limits::MAX_DEPTH;
 use crate::source::AutoNumberKind;
 use crate::source::Caption;
@@ -61,7 +62,7 @@ pub(crate) fn read_section(
     };
     let mut paragraphs = Vec::new();
     if let Some(root) = tree.root() {
-        for child in expanded(root) {
+        for child in reader.expand(root) {
             if !reader.budget.alive() {
                 break;
             }
@@ -143,7 +144,7 @@ impl Reader<'_> {
             return paragraph;
         }
         let mut content = Content::default();
-        for child in expanded(element) {
+        for child in self.expand(element) {
             if !self.budget.alive() {
                 break;
             }
@@ -161,9 +162,28 @@ impl Reader<'_> {
         paragraph
     }
 
+    fn expand<'t>(&self, parent: Element<'t>) -> Vec<Element<'t>> {
+        expanded_with(parent, &|uri, case| {
+            uri == OOXML_CHART && self.charts_read(case)
+        })
+    }
+
+    fn charts_read(&self, case: Element<'_>) -> bool {
+        let mut charts = case
+            .elements()
+            .filter(|element| element.is(Ns::Paragraph, "chart"))
+            .peekable();
+        charts.peek().is_some()
+            && charts.all(|chart| {
+                chart
+                    .attribute("chartIDRef")
+                    .is_some_and(|path| self.charts.contains_key(&crate::zip::key(path)))
+            })
+    }
+
     fn run(&mut self, run: Element<'_>, depth: usize, content: &mut Content) {
         let shape = self.refs.char_shape(run.number("charPrIDRef"));
-        for child in expanded(run) {
+        for child in self.expand(run) {
             if !self.budget.alive() {
                 break;
             }
@@ -171,7 +191,7 @@ impl Reader<'_> {
             match child.name() {
                 "t" if child.ns() == Ns::Paragraph => self.characters(child, shape, content),
                 "ctrl" if child.ns() == Ns::Paragraph => {
-                    for control in expanded(child) {
+                    for control in self.expand(child) {
                         if let Some(made) = self.control(control, depth) {
                             self.push(content, Inline::Control(Box::new(made)));
                         }
@@ -318,7 +338,7 @@ impl Reader<'_> {
             return Vec::new();
         };
         let mut paragraphs = Vec::new();
-        for child in expanded(list) {
+        for child in self.expand(list) {
             if !self.budget.alive() {
                 break;
             }
@@ -403,7 +423,7 @@ impl Reader<'_> {
             }
             "container" => {
                 let mut children = Vec::new();
-                for child in expanded(element) {
+                for child in self.expand(element) {
                     let known = child.ns() == Ns::Paragraph
                         && (child.name() == "pic"
                             || child.name() == "container"
