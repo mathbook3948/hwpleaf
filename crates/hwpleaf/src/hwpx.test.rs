@@ -887,6 +887,17 @@ fn a_reused_deletion_id_deletes_only_up_to_the_end_that_follows() {
 }
 
 #[test]
+fn a_deletion_ends_only_in_its_own_list() {
+    let inner = table(&[vec![cell(0, 0, 1, 1, "x<hp:deleteEnd Id=\"7\"/>y")]]);
+    let start = p(&run(
+        0,
+        &format!("<hp:t>a<hp:deleteBegin Id=\"7\"/>b</hp:t>{inner}"),
+    ));
+    let rest = text("c");
+    assert_eq!(markdown(&(start + &rest)), "ab\n\nxy\n\nc\n");
+}
+
+#[test]
 fn a_deletion_drops_the_tables_and_whole_paragraphs_it_spans() {
     let inner = table(&[vec![cell(0, 0, 1, 1, "old")]]);
     let start = p(&run(
