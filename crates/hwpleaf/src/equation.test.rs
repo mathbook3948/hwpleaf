@@ -920,4 +920,8 @@ fn a_group_keeps_the_font_around_it_until_a_font_word_inside_changes_it() {
     assert_eq!(latex("rm X {it s}"), "\\mathrm{X{\\mathit{s}}}");
     assert_eq!(latex("rm X {rm Y}"), "\\mathrm{X{Y}}");
     assert_eq!(latex("bold {rm A} B"), "\\mathbf{{\\mathrm{A}}B}");
+    assert_eq!(
+        latex("rm root {it n} of x"),
+        "\\mathrm{\\sqrt[\\mathit{n}]{x}}"
+    );
 }

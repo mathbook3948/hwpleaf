@@ -134,6 +134,7 @@ impl Out {
                 self.push("\\sqrt");
                 if let Some(index) = index {
                     let mut inner = Out::new();
+                    inner.font = self.font;
                     inner.seq(index);
                     if !inner.buffer.is_empty() {
                         self.push("[");
