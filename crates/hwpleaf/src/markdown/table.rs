@@ -6,6 +6,7 @@ use crate::model::Block;
 use crate::model::Cell;
 use crate::model::Inline;
 use crate::model::Marker;
+use crate::model::Paragraph;
 use crate::model::Role;
 use crate::model::Row;
 use crate::model::Table;
@@ -252,7 +253,40 @@ fn cell_text(cell: &Cell) -> String {
     };
     let mut out = String::new();
     let mut list = CellList::default();
-    for block in &cell.blocks {
+    let mut lines: Vec<Inline> = Vec::new();
+    let mut blocks = cell.blocks.iter().peekable();
+    while let Some(block) = blocks.next() {
+        if let Block::Paragraph(paragraph) = block
+            && paragraph.role == Role::Body
+            && !inline_text(&paragraph.inlines, context, false).is_empty()
+            && let Some(Block::Paragraph(next)) = blocks.peek()
+            && next.role == Role::Body
+        {
+            if !lines.is_empty() {
+                lines.push(Inline::LineBreak);
+            }
+            lines.extend(trimmed(&paragraph.inlines).iter().cloned());
+            continue;
+        }
+        let joined;
+        let block = if lines.is_empty() {
+            block
+        } else {
+            let mut last = mem::take(&mut lines);
+            if let Block::Paragraph(paragraph) = block
+                && paragraph.role == Role::Body
+            {
+                last.push(Inline::LineBreak);
+                last.extend(trimmed(&paragraph.inlines).iter().cloned());
+                joined = Block::Paragraph(Paragraph {
+                    role: Role::Body,
+                    inlines: last,
+                });
+                &joined
+            } else {
+                block
+            }
+        };
         let part = match block {
             Block::Paragraph(paragraph) => match &paragraph.role {
                 Role::ListItem { depth, marker } => {
@@ -304,6 +338,18 @@ fn cell_text(cell: &Cell) -> String {
         out.push_str(&list.finish());
     }
     out
+}
+
+fn trimmed(inlines: &[Inline]) -> &[Inline] {
+    let blank = |inline: &Inline| match inline {
+        Inline::LineBreak => true,
+        Inline::Text { text, .. } => text.trim().is_empty(),
+        _ => false,
+    };
+    let start = inlines.iter().take_while(|inline| blank(inline)).count();
+    let rest = inlines.get(start..).unwrap_or_default();
+    let end = rest.len() - rest.iter().rev().take_while(|inline| blank(inline)).count();
+    rest.get(..end).unwrap_or_default()
 }
 
 fn nested_table_html(table: &Table) -> String {

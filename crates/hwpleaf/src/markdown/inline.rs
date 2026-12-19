@@ -203,10 +203,10 @@ fn trim_cow(text: &mut Cow<'_, str>, trim: fn(&str) -> &str) {
     }
 }
 
-fn mark_runs(pieces: &[Piece<'_>]) -> Vec<[u32; MARK_COUNT]> {
+fn mark_runs(pieces: &[Piece<'_>], joins_breaks: bool) -> Vec<[u32; MARK_COUNT]> {
     let mut runs = vec![[0; MARK_COUNT]; pieces.len()];
     let mut carry = [0u32; MARK_COUNT];
-    for (piece, run) in pieces.iter().zip(runs.iter_mut()).rev() {
+    for (at, (piece, run)) in pieces.iter().zip(runs.iter_mut()).enumerate().rev() {
         match piece {
             Piece::Text { text, style } if text.trim().is_empty() => {
                 for (count, marked) in carry.iter_mut().zip(marks_of(*style)) {
@@ -220,6 +220,18 @@ fn mark_runs(pieces: &[Piece<'_>]) -> Vec<[u32; MARK_COUNT]> {
                     *count = if marked { count.saturating_add(1) } else { 0 };
                 }
             }
+            Piece::Break if joins_breaks => {
+                let before = at.checked_sub(1).and_then(|left| pieces.get(left));
+                let marks = match before {
+                    Some(Piece::Text { style, .. }) if !style.code => marks_of(*style),
+                    _ => [false; MARK_COUNT],
+                };
+                for (count, marked) in carry.iter_mut().zip(marks) {
+                    if !marked {
+                        *count = 0;
+                    }
+                }
+            }
             Piece::Text { .. } | Piece::Break | Piece::Atom(_) | Piece::Math(_) => {
                 carry = [0; MARK_COUNT];
             }
@@ -231,7 +243,7 @@ fn mark_runs(pieces: &[Piece<'_>]) -> Vec<[u32; MARK_COUNT]> {
 
 fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> String {
     let in_table = context.mode == Mode::Cell;
-    let runs = mark_runs(pieces);
+    let runs = mark_runs(pieces, context.mode != Mode::Block);
     let mut emphasis = Emphasis::default();
     let mut out = String::new();
     let mut content_end = 0;
@@ -271,7 +283,11 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
                 at_line_start = false;
             }
             Piece::Break => {
-                emphasis.close_all(content_end);
+                if context.mode == Mode::Block {
+                    emphasis.close_all(content_end);
+                } else {
+                    emphasis.apply(run, content_end, None);
+                }
                 if !at_line_start {
                     out.truncate(out.trim_end().len());
                 }
