@@ -107,3 +107,11 @@ fn a_keyword_that_starts_a_longer_word_is_a_word_of_its_own() {
     assert_eq!(kinds("sinh"), [Kind::Word("sinh")]);
     assert_eq!(kinds("abc"), [Kind::Word("abc")]);
 }
+
+#[test]
+fn the_private_bar_of_hancom_equations_is_a_vertical_bar() {
+    assert_eq!(
+        kinds("A\u{E04D}B"),
+        [Kind::Word("A"), Kind::Sym("|"), Kind::Word("B")]
+    );
+}

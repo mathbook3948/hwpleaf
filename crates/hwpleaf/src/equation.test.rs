@@ -925,3 +925,11 @@ fn a_group_keeps_the_font_around_it_until_a_font_word_inside_changes_it() {
         "\\mathrm{\\sqrt[\\mathit{n}]{x}}"
     );
 }
+
+#[test]
+fn a_conditional_bar_written_with_the_private_bar_prints_as_a_bar() {
+    assert_eq!(
+        latex("rm P LEFT ( it A \u{E04D} B RIGHT )"),
+        latex("rm P LEFT ( it A | B RIGHT )")
+    );
+}

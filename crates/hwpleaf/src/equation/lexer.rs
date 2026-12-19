@@ -69,6 +69,13 @@ fn punctuation(c: char) -> Option<Kind<'static>> {
     }
 }
 
+fn private_symbol(c: char) -> Option<&'static str> {
+    match c {
+        '\u{E04D}' => Some("|"),
+        _ => None,
+    }
+}
+
 fn run_end(src: &str, start: usize, accepts: impl Fn(char) -> bool) -> usize {
     let mut end = start;
     for c in src[start..].chars() {
@@ -140,6 +147,8 @@ pub(super) fn tokenize(src: &str) -> Vec<Token<'_>> {
             .find(|compound| src[at..].starts_with(**compound))
         {
             (Kind::Sym(compound), at + compound.len())
+        } else if let Some(symbol) = private_symbol(c) {
+            (Kind::Sym(symbol), at + c.len_utf8())
         } else {
             let end = at + c.len_utf8();
             (Kind::Sym(&src[at..end]), end)
