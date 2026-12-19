@@ -54,7 +54,14 @@ const UNION: u8 = 0x10;
 const PARENTHESES: u8 = 0x15;
 const COLUMN_BITS: u16 = 0x3FFF;
 
-const PERCENT_FORMATS: [(u16, &str); 2] = [(9, "0%"), (10, "0.00%")];
+const BUILT_IN_FORMATS: [(u16, &str); 6] = [
+    (1, "0"),
+    (2, "0.00"),
+    (3, "#,##0"),
+    (4, "#,##0.00"),
+    (9, "0%"),
+    (10, "0.00%"),
+];
 const MAX_POINTS: usize = 100_000;
 
 /// The chart that a BIFF8 `Workbook` stream shows on its active sheet, as Excel and Hancell keep
@@ -262,7 +269,7 @@ impl Globals {
                     .get(number_format)
                     .map(String::as_str)
                     .or_else(|| {
-                        PERCENT_FORMATS
+                        BUILT_IN_FORMATS
                             .iter()
                             .find(|(index, _)| index == number_format)
                             .map(|(_, code)| *code)
