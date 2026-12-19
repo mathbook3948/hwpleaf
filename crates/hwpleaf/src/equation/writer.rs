@@ -11,6 +11,7 @@ struct Out {
     buffer: String,
     after_control_word: bool,
     takes_optional_argument: bool,
+    font: FontKind,
 }
 
 impl Out {
@@ -19,6 +20,7 @@ impl Out {
             buffer: String::new(),
             after_control_word: false,
             takes_optional_argument: false,
+            font: FontKind::Italic,
         }
     }
 
@@ -50,7 +52,8 @@ impl Out {
     }
 
     fn seq(&mut self, seq: &Seq) {
-        let mut font = FontKind::Italic;
+        let inherited = self.font;
+        let mut font = inherited;
         let mut wrapped: Option<FontKind> = None;
         for item in &seq.items {
             work::add(1);
@@ -64,15 +67,18 @@ impl Out {
                     self.node(&item.node);
                 }
                 _ => {
-                    if font != FontKind::Italic && wrapped != Some(font) {
+                    if font != inherited && wrapped != Some(font) {
                         self.close_font(&mut wrapped);
                         self.push(match font {
                             FontKind::Bold => "\\mathbf{",
-                            _ => "\\mathrm{",
+                            FontKind::Roman => "\\mathrm{",
+                            FontKind::Italic => "\\mathit{",
                         });
                         wrapped = Some(font);
                     }
+                    self.font = font;
                     self.node(&item.node);
+                    self.font = inherited;
                 }
             }
         }
@@ -128,6 +134,7 @@ impl Out {
                 self.push("\\sqrt");
                 if let Some(index) = index {
                     let mut inner = Out::new();
+                    inner.font = self.font;
                     inner.seq(index);
                     if !inner.buffer.is_empty() {
                         self.push("[");
