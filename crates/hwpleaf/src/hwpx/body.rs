@@ -597,7 +597,7 @@ fn field(element: Element<'_>) -> Field {
             target: crate::source::hyperlink_target(&command),
         },
         "CLICK_HERE" => FieldKind::ClickHere {
-            guide: matches!(element.attribute("dirty"), Some("0" | "false")).then(|| {
+            guide: matches!(element.attribute("dirty"), None | Some("0" | "false")).then(|| {
                 parameter("Direction").unwrap_or_else(|| crate::source::click_here_guide(&command))
             }),
         },
