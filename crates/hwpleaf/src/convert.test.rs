@@ -849,16 +849,16 @@ fn picture_alt(description: &str) -> String {
 #[test]
 fn the_description_hancom_writes_by_itself_is_not_alt_text() {
     let korean = "\u{ADF8}\u{B9BC}\u{C785}\u{B2C8}\u{B2E4}.";
-    assert_eq!(picture_alt(korean), "![]()\n");
+    assert_eq!(picture_alt(korean), "");
     let with_lines = format!(
         "{korean}\r\n\u{C6D0}\u{BCF8} \u{ADF8}\u{B9BC}\u{C758} \u{C774}\u{B984}: a.jpg\r\nF-stop : 2.8"
     );
-    assert_eq!(picture_alt(&with_lines), "![]()\n");
+    assert_eq!(picture_alt(&with_lines), "");
     let joined = format!("{korean}name: a.bmpsize: 3pixel");
-    assert_eq!(picture_alt(&joined), "![]()\n");
+    assert_eq!(picture_alt(&joined), "");
     assert_eq!(
         picture_alt("This is Picture.\r\nOriginal Picture Name: a.png"),
-        "![]()\n"
+        ""
     );
 }
 

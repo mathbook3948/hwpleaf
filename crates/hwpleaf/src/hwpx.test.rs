@@ -442,9 +442,14 @@ fn a_picture_names_its_package_item_and_describes_itself() {
 }
 
 #[test]
-fn a_picture_that_names_no_item_has_no_target() {
+fn a_picture_that_names_no_item_is_left_out_unless_it_has_a_description() {
     let pic = "<hp:pic><hc:img binaryItemIDRef=\"nothing\"/></hp:pic>";
-    assert_eq!(markdown(&p(&run(0, pic))), "![]()\n");
+    let empty = "<hp:pic><hc:img binaryItemIDRef=\"\"/></hp:pic>";
+    let described =
+        "<hp:pic><hp:shapeComment>logo</hp:shapeComment><hc:img binaryItemIDRef=\"\"/></hp:pic>";
+    assert_eq!(markdown(&p(&run(0, pic))), "");
+    assert_eq!(markdown(&p(&run(0, empty))), "");
+    assert_eq!(markdown(&p(&run(0, described))), "![logo]()\n");
 }
 
 #[test]
