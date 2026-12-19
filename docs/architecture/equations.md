@@ -32,6 +32,7 @@ HWP stores an equation as a script in Hancom's own equation language, and HWPX s
 - Every argument is braced and an empty one is written as `{}`, so `\frac`, `\sqrt`, and scripts never have an empty argument or a missing base.
 - A `\left` without its `\right` is closed with `\right.`, and a `\right` without its `\left` is written as the bare bracket.
 - Control characters, combining marks, and invisible format characters are dropped, and every other Unicode character passes through.
+- The private-use character U+E04D that Hancom's equation editor stores for the vertical bar, as in a conditional probability, is read as `|`, since Hancom prints it as that bar.
 - Nesting beyond 64 levels is written flat, in the lexer, the parser, and every composite the parser builds, so no recursion is deeper than the limit.
 - Output size and work grow linearly with the script, and tests count work with a counter instead of reading a clock.
 
