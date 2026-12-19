@@ -741,8 +741,9 @@ fn note_mark(section: Element<'_>, name: &str) -> Option<NoteMark> {
             .attribute(attribute)
             .unwrap_or_default()
             .chars()
-            .filter(|c| !c.is_control())
-            .collect::<String>()
+            .find(|c| !c.is_control())
+            .map(String::from)
+            .unwrap_or_default()
     };
     Some(NoteMark {
         prefix: character("prefixChar"),
