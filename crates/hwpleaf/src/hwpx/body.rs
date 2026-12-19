@@ -59,18 +59,12 @@ pub(crate) fn read_section(
         max_depth: max_depth.min(MAX_DEPTH),
         outline: None,
         page_start: None,
+        deletions: Deletions::default(),
     };
-    let mut paragraphs = Vec::new();
-    if let Some(root) = tree.root() {
-        for child in reader.expand(root) {
-            if !reader.budget.alive() {
-                break;
-            }
-            if child.is(Ns::Paragraph, "p") {
-                paragraphs.push(reader.paragraph(child, 0));
-            }
-        }
-    }
+    let paragraphs = tree
+        .root()
+        .map(|root| reader.paragraphs(root, 0))
+        .unwrap_or_default();
     Section {
         paragraphs,
         outline_numbering: reader.outline,
@@ -86,6 +80,44 @@ struct Reader<'a> {
     max_depth: usize,
     outline: Option<usize>,
     page_start: Option<u32>,
+    deletions: Deletions,
+}
+
+#[derive(Default)]
+struct Deletions {
+    marks: HashMap<String, Marks>,
+    depth: usize,
+}
+
+#[derive(Default)]
+struct Marks {
+    closed_later: usize,
+    open: usize,
+}
+
+impl Deletions {
+    fn begin(&mut self, id: &str) {
+        if let Some(marks) = self
+            .marks
+            .get_mut(id)
+            .filter(|marks| marks.closed_later > 0)
+        {
+            marks.closed_later -= 1;
+            marks.open += 1;
+            self.depth += 1;
+        }
+    }
+
+    fn end(&mut self, id: &str) {
+        if let Some(marks) = self.marks.get_mut(id).filter(|marks| marks.open > 0) {
+            marks.open -= 1;
+            self.depth -= 1;
+        }
+    }
+
+    fn active(&self) -> bool {
+        self.depth > 0
+    }
 }
 
 #[derive(Default)]
@@ -96,6 +128,47 @@ struct Content {
 }
 
 impl Reader<'_> {
+    fn deletion_marks(&mut self, list: Element<'_>) -> HashMap<String, Marks> {
+        let mut found: HashMap<&str, Marks> = HashMap::new();
+        let texts = self
+            .expand(list)
+            .into_iter()
+            .filter(|element| element.is(Ns::Paragraph, "p"))
+            .flat_map(|paragraph| self.expand(paragraph))
+            .filter(|element| element.is(Ns::Paragraph, "run"))
+            .flat_map(|run| self.expand(run))
+            .filter(|element| element.is(Ns::Paragraph, "t"));
+        for text in texts {
+            for mark in text.elements() {
+                crate::work::add(1);
+                let id = mark.attribute("Id").unwrap_or_default();
+                if mark.is(Ns::Paragraph, "deleteBegin") {
+                    found.entry(id).or_default().open += 1;
+                } else if mark.is(Ns::Paragraph, "deleteEnd")
+                    && let Some(marks) = found.get_mut(id).filter(|marks| marks.open > 0)
+                {
+                    marks.open -= 1;
+                    marks.closed_later += 1;
+                }
+            }
+        }
+        found
+            .into_iter()
+            .filter(|(_, marks)| marks.closed_later > 0)
+            .filter(|(id, _)| self.budget.node::<(String, Marks)>(id.len()))
+            .map(|(id, marks)| {
+                let closed_later = marks.closed_later;
+                (
+                    id.to_string(),
+                    Marks {
+                        closed_later,
+                        open: 0,
+                    },
+                )
+            })
+            .collect()
+    }
+
     fn text(&mut self, content: &mut Content, text: &str, shape: usize) {
         if text.is_empty() {
             return;
@@ -190,6 +263,7 @@ impl Reader<'_> {
             crate::work::add(1);
             match child.name() {
                 "t" if child.ns() == Ns::Paragraph => self.characters(child, shape, content),
+                _ if self.deletions.active() && child.name() != "secPr" => {}
                 "ctrl" if child.ns() == Ns::Paragraph => {
                     for control in self.expand(child) {
                         if let Some(made) = self.control(control, depth) {
@@ -209,6 +283,15 @@ impl Reader<'_> {
     fn characters(&mut self, element: Element<'_>, shape: usize, content: &mut Content) {
         for child in element.children() {
             match child {
+                Child::Element(inner) if inner.is(Ns::Paragraph, "deleteBegin") => {
+                    self.deletions
+                        .begin(inner.attribute("Id").unwrap_or_default());
+                }
+                Child::Element(inner) if inner.is(Ns::Paragraph, "deleteEnd") => {
+                    self.deletions
+                        .end(inner.attribute("Id").unwrap_or_default());
+                }
+                _ if self.deletions.active() => {}
                 Child::Text(text) => self.text(content, text, shape),
                 Child::Element(inner) if inner.ns() == Ns::Paragraph => match inner.name() {
                     "lineBreak" => self.push(content, Inline::LineBreak),
@@ -337,15 +420,25 @@ impl Reader<'_> {
         let Some(list) = owner.child(Ns::Paragraph, "subList") else {
             return Vec::new();
         };
+        self.paragraphs(list, depth.saturating_add(1))
+    }
+
+    fn paragraphs(&mut self, list: Element<'_>, depth: usize) -> Vec<Paragraph> {
+        let deletions = Deletions {
+            marks: self.deletion_marks(list),
+            depth: 0,
+        };
+        let outer = std::mem::replace(&mut self.deletions, deletions);
         let mut paragraphs = Vec::new();
         for child in self.expand(list) {
             if !self.budget.alive() {
                 break;
             }
             if child.is(Ns::Paragraph, "p") {
-                paragraphs.push(self.paragraph(child, depth.saturating_add(1)));
+                paragraphs.push(self.paragraph(child, depth));
             }
         }
+        self.deletions = outer;
         paragraphs
     }
 
