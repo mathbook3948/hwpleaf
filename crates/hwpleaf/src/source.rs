@@ -474,7 +474,7 @@ impl Control {
             Self::FieldBegin(field) => match &field.kind {
                 FieldKind::Hyperlink { target } => target.capacity(),
                 FieldKind::Other(code) => code.capacity(),
-                FieldKind::ClickHere => 0,
+                FieldKind::ClickHere { guide } => guide.as_ref().map_or(0, String::capacity),
             },
             Self::Table(_)
             | Self::Note { .. }
@@ -552,7 +552,11 @@ pub(crate) enum FieldKind {
         target: String,
     },
     /// A place to fill in text.
-    ClickHere,
+    ClickHere {
+        /// The guide text that the field shows in place of its content, kept only while the
+        /// file marks the field as never filled in.
+        guide: Option<String>,
+    },
     /// Any other field, by its four-letter code.
     Other(String),
 }
@@ -674,6 +678,42 @@ pub(crate) fn hyperlink_target(command: &str) -> String {
     }
     address.trim().to_string()
 }
+
+/// The guide text of a click-here field command: the `Direction` value of a `Clickhere:set:`
+/// command, such as `Clickhere:set:45:Direction:wstring:3:안건명 HelpState:wstring:0:`, where the
+/// number before the text counts its UTF-16 units, or else the text before the first semicolon of
+/// an older command, such as `계급;발신명의자 계급;`, where a backslash escapes the character
+/// after it.
+pub(crate) fn click_here_guide(command: &str) -> String {
+    if let Some(at) = command.find(DIRECTION) {
+        let rest = &command[at + DIRECTION.len()..];
+        let Some((length, text)) = rest.split_once(':') else {
+            return String::new();
+        };
+        let mut units = length.trim().parse::<usize>().unwrap_or(0);
+        let mut guide = String::new();
+        for character in text.chars() {
+            let Some(left) = units.checked_sub(character.len_utf16()) else {
+                break;
+            };
+            units = left;
+            guide.push(character);
+        }
+        return guide;
+    }
+    let mut guide = String::new();
+    let mut characters = command.chars();
+    while let Some(character) = characters.next() {
+        match character {
+            '\\' => guide.extend(characters.next()),
+            ';' => break,
+            other => guide.push(other),
+        }
+    }
+    guide
+}
+
+const DIRECTION: &str = "Direction:wstring:";
 
 /// The flag of a line segment that starts a page.
 pub(crate) const FIRST_LINE_OF_PAGE: u32 = 1;

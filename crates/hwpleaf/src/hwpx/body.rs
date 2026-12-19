@@ -583,18 +583,24 @@ fn comment(element: Element<'_>) -> String {
 }
 
 fn field(element: Element<'_>) -> Field {
-    let command = element
-        .child(Ns::Paragraph, "parameters")
-        .into_iter()
-        .flat_map(Element::elements)
-        .find(|param| param.attribute("name") == Some("Command"))
-        .map(Element::text)
-        .unwrap_or_default();
+    let parameter = |name: &str| {
+        element
+            .child(Ns::Paragraph, "parameters")
+            .into_iter()
+            .flat_map(Element::elements)
+            .find(|param| param.attribute("name") == Some(name))
+            .map(Element::text)
+    };
+    let command = parameter("Command").unwrap_or_default();
     let kind = match element.attribute("type").unwrap_or_default() {
         "HYPERLINK" | "CROSSREF" => FieldKind::Hyperlink {
             target: crate::source::hyperlink_target(&command),
         },
-        "CLICK_HERE" => FieldKind::ClickHere,
+        "CLICK_HERE" => FieldKind::ClickHere {
+            guide: matches!(element.attribute("dirty"), Some("0" | "false")).then(|| {
+                parameter("Direction").unwrap_or_else(|| crate::source::click_here_guide(&command))
+            }),
+        },
         other => FieldKind::Other(other.to_string()),
     };
     Field { kind }
