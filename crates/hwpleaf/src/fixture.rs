@@ -343,6 +343,7 @@ pub(crate) struct Para {
     units: Vec<u16>,
     runs: Vec<(u32, u32)>,
     controls: Vec<Vec<u8>>,
+    lines: Vec<(i32, u32)>,
 }
 
 impl Para {
@@ -367,6 +368,11 @@ impl Para {
 
     pub(crate) fn id(mut self, instance: u32) -> Self {
         self.instance = instance;
+        self
+    }
+
+    pub(crate) fn lines(mut self, lines: &[(i32, u32)]) -> Self {
+        self.lines = lines.to_vec();
         self
     }
 
@@ -444,11 +450,24 @@ impl Para {
             .flat_map(|(at, shape)| [at.to_le_bytes(), shape.to_le_bytes()].concat())
             .collect();
         out.extend(record(0x44, level + 1, &shapes));
-        let mut segment = vec![0u8; 36];
-        if self.first_of_page {
-            segment[32] = 1;
-        }
-        out.extend(record(0x45, level + 1, &segment));
+        let segments: Vec<u8> = if self.lines.is_empty() {
+            let mut segment = vec![0u8; 36];
+            if self.first_of_page {
+                segment[32] = 1;
+            }
+            segment
+        } else {
+            self.lines
+                .iter()
+                .flat_map(|(vertical, flags)| {
+                    let mut segment = vec![0u8; 36];
+                    segment[4..8].copy_from_slice(&vertical.to_le_bytes());
+                    segment[32..36].copy_from_slice(&flags.to_le_bytes());
+                    segment
+                })
+                .collect()
+        };
+        out.extend(record(0x45, level + 1, &segments));
         for control in &self.controls {
             out.extend(shift(control, level));
         }
@@ -646,6 +665,12 @@ pub(crate) fn section_with_master_pages(level: u16, attributes: u32, lists: &[&[
         out.extend(paragraphs(level + 1, paras));
     }
     out
+}
+
+pub(crate) fn column_definition(level: u16, count: u16) -> Vec<u8> {
+    let mut tail = (count << 2).to_le_bytes().to_vec();
+    tail.extend([0u8; 10]);
+    control_header(level, b"cold", &tail)
 }
 
 pub(crate) fn extended_master_page(level: u16, kind: u16, paras: &[Para]) -> Vec<u8> {

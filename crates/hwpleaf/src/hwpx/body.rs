@@ -10,12 +10,12 @@ use crate::source::Caption;
 use crate::source::CaptionSide;
 use crate::source::Cell;
 use crate::source::Control;
-use crate::source::FIRST_LINE_OF_PAGE;
 use crate::source::Field;
 use crate::source::FieldKind;
 use crate::source::Frame;
 use crate::source::HeaderFooterKind;
 use crate::source::Inline;
+use crate::source::LinePositions;
 use crate::source::MasterPage;
 use crate::source::MasterPages;
 use crate::source::NoteKind;
@@ -106,6 +106,8 @@ struct Reader<'a> {
     page_start: Option<u32>,
     deletions: Deletions,
     master_refs: Vec<String>,
+    lines: LinePositions,
+    columns: Option<u32>,
 }
 
 #[derive(Default)]
@@ -170,6 +172,8 @@ impl<'a> Reader<'a> {
             page_start: None,
             deletions: Deletions::default(),
             master_refs: Vec::new(),
+            lines: LinePositions::default(),
+            columns: None,
         }
     }
 
@@ -268,15 +272,26 @@ impl<'a> Reader<'a> {
             }
             if child.is(Ns::Paragraph, "run") {
                 self.run(child, depth, &mut content);
-            } else if child.is(Ns::Paragraph, "linesegarray") {
-                paragraph.starts_page = child
-                    .child(Ns::Paragraph, "lineseg")
-                    .and_then(|segment| segment.number("flags"))
-                    .is_some_and(|flags| flags & FIRST_LINE_OF_PAGE != 0);
+            } else if child.is(Ns::Paragraph, "linesegarray") && depth == 0 {
+                let lines = child
+                    .elements()
+                    .filter(|segment| segment.is(Ns::Paragraph, "lineseg"))
+                    .map(|segment| {
+                        crate::work::add(1);
+                        let vertical = segment
+                            .attribute("vertpos")
+                            .and_then(|text| text.trim().parse().ok())
+                            .unwrap_or(0);
+                        (vertical, segment.number("flags").unwrap_or(0))
+                    });
+                self.lines.lay_out(&mut paragraph, lines, self.budget);
             }
         }
         self.flush(&mut content);
         paragraph.content = content.out;
+        if depth == 0 {
+            paragraph.columns = self.columns.take();
+        }
         paragraph
     }
 
@@ -357,6 +372,12 @@ impl<'a> Reader<'a> {
         let name = element.name();
         if name == "secPr" {
             self.section_properties(element);
+            return None;
+        }
+        if name == "colPr" {
+            if depth == 0 {
+                self.columns = Some(element.number("colCount").unwrap_or(1).max(1));
+            }
             return None;
         }
         if depth >= self.max_depth {
