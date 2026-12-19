@@ -530,6 +530,8 @@ impl<'t, 's> Parser<'t, 's> {
         let token = self.peek()?;
         let found = match token.kind {
             Kind::Sym(symbol) => delimiter_of(symbol)?,
+            Kind::OpenBrace => "\\{",
+            Kind::CloseBrace => "\\}",
             Kind::Word(word) => match lookup(word) {
                 Word::Atom(tex) => DELIMITERS.iter().copied().find(|d| *d == tex)?,
                 _ => return None,

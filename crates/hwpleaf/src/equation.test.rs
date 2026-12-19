@@ -96,6 +96,9 @@ const CASES: &[(&str, &str)] = &[
     ("LEFT ( a over b RIGHT )", "\\left(\\frac{a}{b}\\right)"),
     ("LEFT [ a RIGHT ]", "\\left[a\\right]"),
     ("LEFT lbrace x RIGHT rbrace", "\\left\\{x\\right\\}"),
+    ("LEFT { a _{n} RIGHT }", "\\left\\{a_{n}\\right\\}"),
+    ("LEFT { x", "\\left\\{x\\right."),
+    ("x RIGHT }", "x\\}"),
     ("LEFT | x RIGHT |", "\\left|x\\right|"),
     ("LEFT || x RIGHT ||", "\\left\\|x\\right\\|"),
     ("LEFT < x RIGHT >", "\\left\\langle x\\right\\rangle"),
@@ -446,8 +449,9 @@ fn well_formed(tex: &str) -> Result<(), String> {
             }
             '^' | '_' => {
                 let before = i.checked_sub(1).map(|k| chars[k]);
+                let escaped = i.checked_sub(2).is_some_and(|k| chars[k] == '\\');
                 let after = chars.get(i + 1).copied();
-                if matches!(before, None | Some('{' | '^' | '_')) {
+                if !escaped && matches!(before, None | Some('{' | '^' | '_')) {
                     return Err(format!("script without base at {i}"));
                 }
                 if matches!(after, None | Some('}' | '^' | '_')) {
