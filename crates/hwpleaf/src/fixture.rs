@@ -626,14 +626,24 @@ pub(crate) fn auto_number(level: u16, kind: u32, number: u16) -> Vec<u8> {
 
 pub(crate) fn bookmark(level: u16, name: &str) -> Vec<u8> {
     let mut out = control_header(level, b"bokm", &[]);
+    out.extend(bookmark_name(level, name));
+    out
+}
+
+pub(crate) fn bookmark_field(level: u16, name: &str) -> Vec<u8> {
+    let mut out = field(level, b"%bmk", "");
+    out.extend(bookmark_name(level, name));
+    out
+}
+
+fn bookmark_name(level: u16, name: &str) -> Vec<u8> {
     let mut data = 0x021Bu16.to_le_bytes().to_vec();
     data.extend(1u16.to_le_bytes());
     data.extend([0u8; 2]);
     data.extend(0x4000u16.to_le_bytes());
     data.extend(1u16.to_le_bytes());
     data.extend(counted(name));
-    out.extend(record(0x57, level + 1, &data));
-    out
+    record(0x57, level + 1, &data)
 }
 
 pub(crate) fn form(level: u16, kind: &[u8; 4], properties: &str) -> Vec<u8> {
