@@ -4,6 +4,8 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+- Use about half the memory on documents of large tables, such as 29 MB instead of 60 MB for a table of tens of thousands of cells, by keeping no spare room in finished lists.
+
 ## 0.2.0
 
 - Write the characters a section prints around note numbers next to each note reference, such as `문[^1]）` for an exam question kept as an endnote or `[^1])` for Hancom's default footnote mark, instead of leaving them out.

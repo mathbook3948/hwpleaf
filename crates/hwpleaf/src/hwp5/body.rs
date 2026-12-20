@@ -220,6 +220,7 @@ impl<'a> Reader<'_, 'a> {
             self.take();
             paragraphs.push(self.paragraph(next, depth));
         }
+        paragraphs.shrink_to_fit();
         paragraphs
     }
 
@@ -283,6 +284,7 @@ impl<'a> Reader<'_, 'a> {
             self.skip_below(record.level);
         }
         paragraph.content = self.content(text, &runs, pending);
+        paragraph.content.shrink_to_fit();
         if depth == 0 {
             paragraph.columns = self.columns.take();
         }
@@ -622,6 +624,7 @@ impl<'a> Reader<'_, 'a> {
             }
             self.skip_below(record.level);
         }
+        table.cells.shrink_to_fit();
         table
     }
 

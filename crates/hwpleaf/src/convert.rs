@@ -595,7 +595,9 @@ impl Converter<'_> {
         while frames.len() > 1 {
             self.close(&mut frames, &mut links);
         }
-        frames.pop().map(|frame| frame.inlines).unwrap_or_default()
+        let mut inlines = frames.pop().map(|frame| frame.inlines).unwrap_or_default();
+        inlines.shrink_to_fit();
+        inlines
     }
 
     fn running(&mut self, paragraphs: &[source::Paragraph]) -> Option<usize> {
