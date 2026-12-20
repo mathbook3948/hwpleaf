@@ -64,6 +64,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A label that is only a number and a period becomes a plain number marker, and any other label is written as text.
 - A bulleted paragraph is a bullet item whatever its bullet character.
 - Bold, italic, underline, strikethrough, superscript, and subscript come from the character shape, and links carry no underline.
+- A run of only spaces between two bold runs, or two italic runs, takes their bold or italic, since a space shows neither, so `**(a)** **b**` is written `**(a) b**`, while underline and strikethrough, which show on a space, stay as they are.
 - A heading drops each of bold, italic, and underline that covers all of its text where the renderer writes the heading mark, since every format in HWP is direct and the heading role already shows it, while strikethrough and baseline shifts stay and so does emphasis over only part of the heading, and a heading in a table cell, where no mark is written, keeps all its emphasis.
 - A ruby control is written as `<ruby>` with its main text and its sub text in `<rt>`, and one with only one of the two is written as that text.
 - An overlapping-characters control keeps its frame, which is none, a circle, a square, either of those reversed, or another shape.

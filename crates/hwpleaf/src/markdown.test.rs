@@ -118,6 +118,32 @@ fn emphasis_moves_spaces_outside_its_delimiters() {
 }
 
 #[test]
+fn a_plain_space_between_two_bold_runs_joins_them() {
+    let bold = TextStyle {
+        bold: true,
+        ..TextStyle::default()
+    };
+    let underline = TextStyle {
+        underline: true,
+        ..TextStyle::default()
+    };
+    let block = body(vec![
+        styled("(a)", bold),
+        text(" "),
+        styled("b", bold),
+        text(" c "),
+        styled("d", bold),
+    ]);
+    assert_eq!(render_blocks(vec![block]), "**(a) b** c **d**\n");
+    let lined = body(vec![
+        styled("a", underline),
+        text(" "),
+        styled("b", underline),
+    ]);
+    assert_eq!(render_blocks(vec![lined]), "<u>a</u> <u>b</u>\n");
+}
+
+#[test]
 fn bold_and_italic_over_the_same_text_use_three_stars() {
     let both = TextStyle {
         bold: true,
