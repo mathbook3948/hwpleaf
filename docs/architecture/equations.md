@@ -17,4 +17,6 @@ HWP stores an equation as a script in Hancom's own equation language, and HWPX s
 
 ## Open
 
-None
+- `lsub` and `lsup` are written as empty-base scripts before the base, and the equation document gives only one unclear example.
+- `ladder` and `sladder` are written as plain arrays, without their division brackets or carry lines.
+- Symbols named in the document without a known glyph, such as `att`, `hund`, `thou`, `well`, `base`, and `benzene`, stay variables.
