@@ -177,6 +177,28 @@ fn bold_lines_of_a_cell_are_one_bold_span() {
 }
 
 #[test]
+fn an_empty_paragraph_between_lines_of_a_cell_leaves_one_break() {
+    let lines = cell(
+        vec![
+            body(vec![text("a"), Inline::LineBreak]),
+            body(Vec::new()),
+            body(vec![text("b")]),
+        ],
+        1,
+        1,
+    );
+    let table = Block::Table(Table {
+        rows: vec![
+            Row { cells: vec![lines] },
+            Row {
+                cells: vec![simple("x")],
+            },
+        ],
+    });
+    assert_eq!(render_blocks(vec![table]), "| a<br>b |\n| --- |\n| x |\n");
+}
+
+#[test]
 fn bold_and_italic_over_the_same_text_use_three_stars() {
     let both = TextStyle {
         bold: true,

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::mem;
 
 use crate::budget::Budget;
@@ -253,41 +254,8 @@ fn cell_text(cell: &Cell) -> String {
     };
     let mut out = String::new();
     let mut list = CellList::default();
-    let mut lines: Vec<Inline> = Vec::new();
-    let mut blocks = cell.blocks.iter().peekable();
-    while let Some(block) = blocks.next() {
-        if let Block::Paragraph(paragraph) = block
-            && paragraph.role == Role::Body
-            && !inline_text(&paragraph.inlines, context, false).is_empty()
-            && let Some(Block::Paragraph(next)) = blocks.peek()
-            && next.role == Role::Body
-        {
-            if !lines.is_empty() {
-                lines.push(Inline::LineBreak);
-            }
-            lines.extend(trimmed(&paragraph.inlines).iter().cloned());
-            continue;
-        }
-        let joined;
-        let block = if lines.is_empty() {
-            block
-        } else {
-            let mut last = mem::take(&mut lines);
-            if let Block::Paragraph(paragraph) = block
-                && paragraph.role == Role::Body
-            {
-                last.push(Inline::LineBreak);
-                last.extend(trimmed(&paragraph.inlines).iter().cloned());
-                joined = Block::Paragraph(Paragraph {
-                    role: Role::Body,
-                    inlines: last,
-                });
-                &joined
-            } else {
-                block
-            }
-        };
-        let part = match block {
+    for block in &joined_lines(&cell.blocks, context) {
+        let part = match &**block {
             Block::Paragraph(paragraph) => match &paragraph.role {
                 Role::ListItem { depth, marker } => {
                     let text = inline_text(&paragraph.inlines, context, false);
@@ -338,6 +306,48 @@ fn cell_text(cell: &Cell) -> String {
         out.push_str(&list.finish());
     }
     out
+}
+
+fn joined_lines(blocks: &[Block], context: Context) -> Vec<Cow<'_, Block>> {
+    let mut out = Vec::with_capacity(blocks.len());
+    let mut run: Vec<&Block> = Vec::new();
+    for block in blocks {
+        if let Block::Paragraph(paragraph) = block
+            && paragraph.role == Role::Body
+            && !inline_text(&paragraph.inlines, context, false).is_empty()
+        {
+            run.push(block);
+            continue;
+        }
+        flush_lines(&mut run, &mut out);
+        out.push(Cow::Borrowed(block));
+    }
+    flush_lines(&mut run, &mut out);
+    out
+}
+
+fn flush_lines<'a>(run: &mut Vec<&'a Block>, out: &mut Vec<Cow<'a, Block>>) {
+    match run.as_slice() {
+        [] => {}
+        [only] => out.push(Cow::Borrowed(*only)),
+        blocks => {
+            let mut inlines = Vec::new();
+            for block in blocks {
+                let Block::Paragraph(paragraph) = block else {
+                    continue;
+                };
+                if !inlines.is_empty() {
+                    inlines.push(Inline::LineBreak);
+                }
+                inlines.extend(trimmed(&paragraph.inlines).iter().cloned());
+            }
+            out.push(Cow::Owned(Block::Paragraph(Paragraph {
+                role: Role::Body,
+                inlines,
+            })));
+        }
+    }
+    run.clear();
 }
 
 fn trimmed(inlines: &[Inline]) -> &[Inline] {
