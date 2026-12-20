@@ -739,7 +739,11 @@ impl Converter<'_> {
                 self.numbered = true;
                 vec![Inline::PageNumber]
             }
-            Control::AutoNumber { kind, number } => {
+            Control::AutoNumber {
+                kind,
+                number,
+                char_shape,
+            } => {
                 if matches!(
                     kind,
                     AutoNumberKind::Figure
@@ -749,7 +753,7 @@ impl Converter<'_> {
                 ) {
                     vec![Inline::Text {
                         text: number.to_string(),
-                        style: TextStyle::default(),
+                        style: self.style_of(*char_shape, false),
                     }]
                 } else {
                     Vec::new()

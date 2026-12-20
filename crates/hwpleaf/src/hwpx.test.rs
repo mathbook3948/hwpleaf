@@ -612,6 +612,15 @@ fn automatic_numbers_of_figures_and_tables_are_written_and_pages_are_not() {
 }
 
 #[test]
+fn an_automatic_number_takes_the_emphasis_of_its_run() {
+    let body = p(&run(
+        1,
+        "<hp:t>Table </hp:t><hp:ctrl><hp:autoNum num=\"7\" numType=\"TABLE\"/></hp:ctrl><hp:t> title</hp:t>",
+    ));
+    assert_eq!(markdown(&body), "**Table 7 title**\n");
+}
+
+#[test]
 fn a_page_marker_is_written_for_each_way_a_paragraph_can_start_a_page() {
     let flagged = "<hp:p paraPrIDRef=\"0\" styleIDRef=\"0\"><hp:run charPrIDRef=\"0\"><hp:t>b</hp:t></hp:run><hp:linesegarray><hp:lineseg flags=\"393217\"/></hp:linesegarray></hp:p>";
     let unflagged = "<hp:p paraPrIDRef=\"0\" styleIDRef=\"0\"><hp:run charPrIDRef=\"0\"><hp:t>b</hp:t></hp:run><hp:linesegarray><hp:lineseg flags=\"393216\"/></hp:linesegarray></hp:p>";

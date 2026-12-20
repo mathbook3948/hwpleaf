@@ -593,6 +593,16 @@ fn a_caption_number_is_written_as_digits() {
 }
 
 #[test]
+fn a_caption_number_takes_the_emphasis_of_its_place() {
+    let para = Para::new()
+        .run(1)
+        .text("Table ")
+        .control(18, b"atno", crate::fixture::auto_number(1, 4, 7))
+        .text(" title");
+    assert_eq!(styled(&[0, BOLD], &[para]), "**Table 7 title**\n");
+}
+
+#[test]
 fn notes_are_numbered_in_order_of_reference_and_defined_at_the_end() {
     let first = Para::new()
         .text("one")

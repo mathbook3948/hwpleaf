@@ -56,6 +56,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - An outline paragraph at level L is a Markdown heading of level L plus 1, capped at 6, and a style named for an outline level N gives level N without a label.
 - A style named for an outline level makes a heading only of a paragraph laid out on at most two lines, or with no layout, since documents that keep the style but drop its outline numbering use it for whole paragraphs of body text.
 - A heading takes its label from the outline numbering of its section.
+- A counted number, such as the number in a table caption, takes the emphasis of the character shape at the point where it is placed, as the text around it does.
 - A numbered paragraph is a list item at its level, with a label built from the format string of its numbering and the number format of each level.
 - Each numbering counts apart from the others, a level restarts when a shallower level advances, and a level starts at its start number.
 - An unknown number format falls back to digits.

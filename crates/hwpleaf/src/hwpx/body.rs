@@ -330,13 +330,15 @@ impl<'a> Reader<'a> {
                 _ if self.deletions.active() && child.name() != "secPr" => {}
                 "ctrl" if child.ns() == Ns::Paragraph => {
                     for control in self.expand(child) {
-                        if let Some(made) = self.control(control, depth) {
+                        if let Some(mut made) = self.control(control, depth) {
+                            made.placed_in(shape);
                             self.push(content, Inline::Control(Box::new(made)));
                         }
                     }
                 }
                 _ => {
-                    if let Some(made) = self.control(child, depth) {
+                    if let Some(mut made) = self.control(child, depth) {
+                        made.placed_in(shape);
                         self.push(content, Inline::Control(Box::new(made)));
                     }
                 }
@@ -444,6 +446,7 @@ impl<'a> Reader<'a> {
                     _ => AutoNumberKind::Other,
                 },
                 number: element.number("num").unwrap_or(0),
+                char_shape: crate::source::NO_CHAR_SHAPE,
             }),
             "dutmal" => Some(Control::Ruby {
                 base: part(element, "mainText"),

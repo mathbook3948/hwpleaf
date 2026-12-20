@@ -399,6 +399,16 @@ pub(crate) struct Paragraph {
     pub(crate) content: Vec<Inline>,
 }
 
+impl Control {
+    /// Gives a control that shows text, such as a counted number, the character shape at the
+    /// point where it is placed.
+    pub(crate) fn placed_in(&mut self, shape: usize) {
+        if let Self::AutoNumber { char_shape, .. } = self {
+            *char_shape = shape;
+        }
+    }
+}
+
 /// A piece of the content of a paragraph.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Inline {
@@ -463,6 +473,8 @@ pub(crate) enum Control {
         kind: AutoNumberKind,
         /// The number it showed when the file was saved.
         number: u32,
+        /// The index of the character shape it shows in, or [`NO_CHAR_SHAPE`] until it is placed.
+        char_shape: usize,
     },
     /// Text with a reading guide beside it, such as furigana.
     Ruby {
