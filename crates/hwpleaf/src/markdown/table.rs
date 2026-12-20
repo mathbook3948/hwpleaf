@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::mem;
 
 use crate::budget::Budget;
@@ -6,6 +7,7 @@ use crate::model::Block;
 use crate::model::Cell;
 use crate::model::Inline;
 use crate::model::Marker;
+use crate::model::Paragraph;
 use crate::model::Role;
 use crate::model::Row;
 use crate::model::Table;
@@ -252,8 +254,8 @@ fn cell_text(cell: &Cell) -> String {
     };
     let mut out = String::new();
     let mut list = CellList::default();
-    for block in &cell.blocks {
-        let part = match block {
+    for block in &joined_lines(&cell.blocks, context) {
+        let part = match &**block {
             Block::Paragraph(paragraph) => match &paragraph.role {
                 Role::ListItem { depth, marker } => {
                     let text = inline_text(&paragraph.inlines, context, false);
@@ -304,6 +306,60 @@ fn cell_text(cell: &Cell) -> String {
         out.push_str(&list.finish());
     }
     out
+}
+
+fn joined_lines(blocks: &[Block], context: Context) -> Vec<Cow<'_, Block>> {
+    let mut out = Vec::with_capacity(blocks.len());
+    let mut run: Vec<&Block> = Vec::new();
+    for block in blocks {
+        if let Block::Paragraph(paragraph) = block
+            && paragraph.role == Role::Body
+            && !inline_text(&paragraph.inlines, context, false).is_empty()
+        {
+            run.push(block);
+            continue;
+        }
+        flush_lines(&mut run, &mut out);
+        out.push(Cow::Borrowed(block));
+    }
+    flush_lines(&mut run, &mut out);
+    out
+}
+
+fn flush_lines<'a>(run: &mut Vec<&'a Block>, out: &mut Vec<Cow<'a, Block>>) {
+    match run.as_slice() {
+        [] => {}
+        [only] => out.push(Cow::Borrowed(*only)),
+        blocks => {
+            let mut inlines = Vec::new();
+            for block in blocks {
+                let Block::Paragraph(paragraph) = block else {
+                    continue;
+                };
+                if !inlines.is_empty() {
+                    inlines.push(Inline::LineBreak);
+                }
+                inlines.extend(trimmed(&paragraph.inlines).iter().cloned());
+            }
+            out.push(Cow::Owned(Block::Paragraph(Paragraph {
+                role: Role::Body,
+                inlines,
+            })));
+        }
+    }
+    run.clear();
+}
+
+fn trimmed(inlines: &[Inline]) -> &[Inline] {
+    let blank = |inline: &Inline| match inline {
+        Inline::LineBreak => true,
+        Inline::Text { text, .. } => text.trim().is_empty(),
+        _ => false,
+    };
+    let start = inlines.iter().take_while(|inline| blank(inline)).count();
+    let rest = inlines.get(start..).unwrap_or_default();
+    let end = rest.len() - rest.iter().rev().take_while(|inline| blank(inline)).count();
+    rest.get(..end).unwrap_or_default()
 }
 
 fn nested_table_html(table: &Table) -> String {
