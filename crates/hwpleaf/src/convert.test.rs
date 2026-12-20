@@ -901,6 +901,38 @@ fn a_table_split_between_rows_passes_the_pages_its_rows_fill() {
     );
 }
 
+fn rows_laid_out(count: u16, line_height: i32) -> Vec<crate::fixture::Cell> {
+    (0..count)
+        .map(|row| {
+            cell(row, 0, "").height(1000).paras(vec![
+                Para::new()
+                    .text(&format!("r{row}"))
+                    .line_height(line_height),
+            ])
+        })
+        .collect()
+}
+
+#[test]
+fn a_row_whose_lines_reach_below_its_stored_height_takes_the_height_of_its_lines() {
+    assert_eq!(
+        page_of_after(&table_over_pages(&rows_laid_out(6, 4000), 2)),
+        "<!-- page 3 -->"
+    );
+}
+
+#[test]
+fn a_cell_with_its_own_margins_adds_them_to_the_height_of_its_lines() {
+    let cells: Vec<_> = rows_laid_out(6, 3000)
+        .into_iter()
+        .map(|cell| cell.margins(500, 500))
+        .collect();
+    assert_eq!(
+        page_of_after(&table_over_pages(&cells, 2)),
+        "<!-- page 3 -->"
+    );
+}
+
 #[test]
 fn a_table_that_repeats_its_header_rows_fills_fewer_rows_on_each_later_page() {
     let mut cells = rows_of(6, 4000);

@@ -36,6 +36,7 @@ use crate::source::Shape;
 use crate::source::ShapeKind;
 use crate::source::Table;
 use crate::source::TableSplit;
+use crate::source::lines_bottom;
 
 const OVERLAP_FRAMES: [(char, Frame); 14] = [
     ('\u{3000}', Frame::None),
@@ -83,6 +84,7 @@ const PAGE_ATTRIBUTES_AT: usize = 36;
 const LANDSCAPE: u32 = 1;
 const TABLE_SPLIT_BITS: u32 = 3;
 const TABLE_REPEATS_HEADER: u32 = 1 << 2;
+const TABLE_TOP_PADDING_AT: usize = 14;
 const COLUMN_DEFINITION: u32 = id(b"cold");
 const TABLE_CONTROL: u32 = id(b"tbl ");
 const SHAPE_CONTROL: u32 = id(b"gso ");
@@ -118,7 +120,9 @@ const OLE_BIN_ITEM_AT: usize = 12;
 const COMMON_DESCRIPTION_AT: usize = 44;
 const CELL_ATTRIBUTES_AT: usize = 4;
 const CELL_COLUMN_AT: usize = 8;
+const CELL_TOP_MARGIN_AT: usize = 28;
 const HEADER_CELL: u32 = 1 << 18;
+const OWN_MARGINS: u32 = 1 << 16;
 const CAPTION_DIRECTION_AT: usize = 8;
 const MASTER_PAGE_AREA_AT: usize = 8;
 const MASTER_PAGE_KIND_AT: usize = 18;
@@ -275,21 +279,24 @@ impl<'a> Reader<'_, 'a> {
                         runs = char_shape_runs(record.data);
                     }
                 }
-                PARA_LINE_SEG if depth == 0 => {
-                    let lines =
-                        record
-                            .data
-                            .as_chunks::<LINE_SEGMENT_SIZE>()
-                            .0
-                            .iter()
-                            .map(|segment| {
-                                let mut fields = Fields::new(segment);
-                                fields.seek(LINE_SEGMENT_VERTICAL_AT);
-                                let vertical = Some(fields.u32().cast_signed());
-                                fields.seek(LINE_SEGMENT_FLAGS_AT);
-                                (vertical, fields.u32())
-                            });
-                    self.lines.lay_out(&mut paragraph, lines, self.budget);
+                PARA_LINE_SEG => {
+                    let segments = record.data.as_chunks::<LINE_SEGMENT_SIZE>().0;
+                    paragraph.bottom = lines_bottom(segments.iter().map(|segment| {
+                        let mut fields = Fields::new(segment);
+                        fields.seek(LINE_SEGMENT_VERTICAL_AT);
+                        let vertical = fields.u32().cast_signed();
+                        (vertical, fields.u32().cast_signed())
+                    }));
+                    if depth == 0 {
+                        let lines = segments.iter().map(|segment| {
+                            let mut fields = Fields::new(segment);
+                            fields.seek(LINE_SEGMENT_VERTICAL_AT);
+                            let vertical = Some(fields.u32().cast_signed());
+                            fields.seek(LINE_SEGMENT_FLAGS_AT);
+                            (vertical, fields.u32())
+                        });
+                        self.lines.lay_out(&mut paragraph, lines, self.budget);
+                    }
                 }
                 MEMO_LIST => self.memo(record, depth),
                 LIST_HEADER if depth == 0 => self.extended_master_page(record),
@@ -616,6 +623,7 @@ impl<'a> Reader<'_, 'a> {
             ..Table::default()
         };
         let mut seen_table = false;
+        let mut padding = 0;
         while let Some(record) = self.child(control.level) {
             match record.tag {
                 TABLE => {
@@ -629,6 +637,8 @@ impl<'a> Reader<'_, 'a> {
                     table.repeats_header = attributes & TABLE_REPEATS_HEADER != 0;
                     table.rows = u32::from(fields.u16());
                     table.cols = u32::from(fields.u16());
+                    fields.seek(TABLE_TOP_PADDING_AT);
+                    padding = i32::from(fields.u16()).saturating_add(i32::from(fields.u16()));
                     seen_table = true;
                 }
                 LIST_HEADER if !seen_table => {
@@ -638,15 +648,24 @@ impl<'a> Reader<'_, 'a> {
                 LIST_HEADER => {
                     let mut fields = Fields::new(record.data);
                     fields.seek(CELL_ATTRIBUTES_AT);
-                    let header = fields.u32() & HEADER_CELL != 0;
+                    let attributes = fields.u32();
+                    let header = attributes & HEADER_CELL != 0;
                     fields.seek(CELL_COLUMN_AT);
                     let col = u32::from(fields.u16());
                     let row = u32::from(fields.u16());
                     let col_span = u32::from(fields.u16()).max(1);
                     let row_span = u32::from(fields.u16()).max(1);
                     fields.skip(4);
-                    let height = fields.u32().cast_signed().max(0);
+                    let stored = fields.u32().cast_signed();
+                    fields.seek(CELL_TOP_MARGIN_AT);
+                    let own = i32::from(fields.u16()).saturating_add(i32::from(fields.u16()));
+                    let margins = if attributes & OWN_MARGINS == 0 {
+                        padding
+                    } else {
+                        own
+                    };
                     let paragraphs = self.list(record, depth.saturating_add(1));
+                    let height = Cell::laid_out(stored, margins, &paragraphs);
                     if self.budget.node::<Cell>(0) {
                         table.cells.push(Cell {
                             row,

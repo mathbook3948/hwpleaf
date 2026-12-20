@@ -344,6 +344,7 @@ pub(crate) struct Para {
     runs: Vec<(u32, u32)>,
     controls: Vec<Vec<u8>>,
     lines: Vec<(i32, u32)>,
+    line_height: i32,
 }
 
 impl Para {
@@ -373,6 +374,11 @@ impl Para {
 
     pub(crate) fn lines(mut self, lines: &[(i32, u32)]) -> Self {
         self.lines = lines.to_vec();
+        self
+    }
+
+    pub(crate) fn line_height(mut self, height: i32) -> Self {
+        self.line_height = height;
         self
     }
 
@@ -452,6 +458,7 @@ impl Para {
         out.extend(record(0x44, level + 1, &shapes));
         let segments: Vec<u8> = if self.lines.is_empty() {
             let mut segment = vec![0u8; 36];
+            segment[8..12].copy_from_slice(&self.line_height.to_le_bytes());
             if self.first_of_page {
                 segment[32] = 1;
             }
@@ -462,6 +469,7 @@ impl Para {
                 .flat_map(|(vertical, flags)| {
                     let mut segment = vec![0u8; 36];
                     segment[4..8].copy_from_slice(&vertical.to_le_bytes());
+                    segment[8..12].copy_from_slice(&self.line_height.to_le_bytes());
                     segment[32..36].copy_from_slice(&flags.to_le_bytes());
                     segment
                 })
@@ -511,6 +519,7 @@ pub(crate) fn caption(level: u16, direction: u32, paras: &[Para]) -> Vec<u8> {
 }
 
 const HEADER_CELL: u32 = 1 << 18;
+const OWN_MARGINS: u32 = 1 << 16;
 
 pub(crate) struct Cell {
     pub(crate) row: u16,
@@ -519,6 +528,7 @@ pub(crate) struct Cell {
     pub(crate) col_span: u16,
     pub(crate) header: bool,
     pub(crate) height: u32,
+    pub(crate) margins: Option<(u16, u16)>,
     pub(crate) paras: Vec<Para>,
 }
 
@@ -530,6 +540,7 @@ pub(crate) fn cell(row: u16, col: u16, text: &str) -> Cell {
         col_span: 1,
         header: false,
         height: 0,
+        margins: None,
         paras: vec![Para::new().text(text)],
     }
 }
@@ -548,6 +559,11 @@ impl Cell {
 
     pub(crate) fn header(mut self) -> Self {
         self.header = true;
+        self
+    }
+
+    pub(crate) fn margins(mut self, top: u16, bottom: u16) -> Self {
+        self.margins = Some((top, bottom));
         self
     }
 
@@ -602,7 +618,15 @@ fn table_placed(
         tail.extend(cell.row_span.to_le_bytes());
         tail.extend(0u32.to_le_bytes());
         tail.extend(cell.height.to_le_bytes());
-        let attributes = if cell.header { HEADER_CELL } else { 0 };
+        let mut attributes = if cell.header { HEADER_CELL } else { 0 };
+        if let Some((top, bottom)) = cell.margins {
+            attributes |= OWN_MARGINS;
+            tail.extend(
+                [0u16, 0, top, bottom]
+                    .iter()
+                    .flat_map(|margin| margin.to_le_bytes()),
+            );
+        }
         out.extend(list_header_with(
             level + 1,
             cell.paras.len(),

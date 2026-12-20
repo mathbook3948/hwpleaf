@@ -1326,3 +1326,37 @@ fn a_table_split_between_rows_passes_the_pages_its_rows_fill() {
     let at = markdown.find("\n\nafter").unwrap();
     assert!(markdown[..at].ends_with("<!-- page 3 -->"), "{markdown}");
 }
+
+#[test]
+fn a_row_whose_lines_reach_below_its_stored_height_takes_the_height_of_its_lines() {
+    let rows: Vec<Vec<String>> = (0..6)
+        .map(|row| {
+            vec![cell(0, row, 1, 1, &format!("r{row}"))
+                .replace(
+                    "<hp:cellAddr",
+                    "<hp:cellSz width=\"100\" height=\"1000\"/><hp:cellAddr",
+                )
+                .replace(
+                    "</hp:run></hp:p>",
+                    "</hp:run><hp:linesegarray><hp:lineseg vertpos=\"0\" vertsize=\"3000\"/></hp:linesegarray></hp:p>",
+                )
+                .replace("<hp:tc>", "<hp:tc hasMargin=\"1\">")
+                .replace(
+                    "<hp:cellAddr",
+                    "<hp:cellMargin left=\"0\" right=\"0\" top=\"500\" bottom=\"500\"/><hp:cellAddr",
+                )]
+        })
+        .collect();
+    let split = table(&rows).replace("<hp:tbl ", "<hp:tbl pageBreak=\"CELL\" ");
+    let page = "<hp:secPr><hp:pagePr width=\"8000\" height=\"10000\"><hp:margin top=\"0\" header=\"0\" bottom=\"0\" footer=\"0\"/></hp:pagePr></hp:secPr>";
+    let line = |vertical: u32| {
+        format!(
+            "<hp:linesegarray><hp:lineseg vertpos=\"{vertical}\" flags=\"393216\"/></hp:linesegarray>"
+        )
+    };
+    let body = p(&(run(0, &(page.to_string() + &split)) + &line(1000)))
+        + &p(&(run(0, &t("after")) + &line(500)));
+    let markdown = markdown(&body);
+    let at = markdown.find("\n\nafter").unwrap();
+    assert!(markdown[..at].ends_with("<!-- page 3 -->"), "{markdown}");
+}

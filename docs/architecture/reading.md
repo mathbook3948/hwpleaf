@@ -142,6 +142,8 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A column definition starts its columns at the paragraph that holds it, on the page that paragraph starts on.
 - A page that starts inside a paragraph is marked after that paragraph, since a paragraph is written whole, and a page that passes inside it with nothing of its own still counts toward the page numbers.
 - A table that may be split where a page ends, in a body paragraph of a page with one column, passes the pages its rows fill from the paragraph's first line down pages of the body's height, since the file saves a table's height only for its first page while each cell keeps its own height.
+- A cell takes the height the file gives it, or the height of its laid-out lines and its top and bottom margins when those reach lower, since Hancom grows a cell to fit its text while the file keeps the height the cell was drawn at.
+- A cell's margins are its own when its list header sets bit 16, or `hasMargin` in HWPX, and the table's inner margins otherwise.
 - A table split only between rows keeps the rows that a merged cell spans together, a table split anywhere splits a row too, and a table that repeats its leading header rows starts each later page below them.
 - A table passes no more pages than the lines of its cells, one row's tallest cell counting for that row, so a cell height in the file cannot pass pages that hold nothing.
 - The count leaves out the table's caption, outer margins, and cell spacing, and a group of rows that is taller than a page and split only between rows stays on one page, so a table can pass a few pages more or fewer than the print.

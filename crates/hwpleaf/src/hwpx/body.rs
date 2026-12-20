@@ -31,6 +31,7 @@ use crate::source::Shape;
 use crate::source::ShapeKind;
 use crate::source::Table;
 use crate::source::TableSplit;
+use crate::source::lines_bottom;
 use crate::xml::Child;
 use crate::xml::Element;
 use crate::xml::Ns;
@@ -283,18 +284,31 @@ impl<'a> Reader<'a> {
             }
             if child.is(Ns::Paragraph, "run") {
                 self.run(child, depth, &mut content);
-            } else if child.is(Ns::Paragraph, "linesegarray") && depth == 0 {
-                let lines = child
-                    .elements()
-                    .filter(|segment| segment.is(Ns::Paragraph, "lineseg"))
-                    .map(|segment| {
-                        crate::work::add(1);
+            } else if child.is(Ns::Paragraph, "linesegarray") {
+                let segments = || {
+                    child
+                        .elements()
+                        .filter(|segment| segment.is(Ns::Paragraph, "lineseg"))
+                };
+                paragraph.bottom = lines_bottom(segments().map(|segment| {
+                    crate::work::add(1);
+                    let at = |name: &str| {
+                        segment
+                            .attribute(name)
+                            .and_then(|text| text.trim().parse().ok())
+                            .unwrap_or(0)
+                    };
+                    (at("vertpos"), at("vertsize"))
+                }));
+                if depth == 0 {
+                    let lines = segments().map(|segment| {
                         let vertical = segment
                             .attribute("vertpos")
                             .and_then(|text| text.trim().parse().ok());
                         (vertical, segment.number("flags").unwrap_or(0))
                     });
-                self.lines.lay_out(&mut paragraph, lines, self.budget);
+                    self.lines.lay_out(&mut paragraph, lines, self.budget);
+                }
             }
         }
         self.flush(&mut content);
@@ -582,6 +596,7 @@ impl<'a> Reader<'a> {
             repeats_header: element.attribute("repeatHeader") == Some("1"),
             ..Table::default()
         };
+        let padding = vertical_margins(element.child(Ns::Paragraph, "inMargin"));
         for row in element.elements().filter(|e| e.is(Ns::Paragraph, "tr")) {
             for cell in row.elements().filter(|e| e.is(Ns::Paragraph, "tc")) {
                 crate::work::add(1);
@@ -592,15 +607,22 @@ impl<'a> Reader<'a> {
                 let span = cell.child(Ns::Paragraph, "cellSpan");
                 let at =
                     |element: Option<Element<'_>>, name: &str| element.and_then(|e| e.number(name));
+                let stored =
+                    at(cell.child(Ns::Paragraph, "cellSz"), "height").map_or(0, u32::cast_signed);
+                let margins = if cell.attribute("hasMargin") == Some("1") {
+                    vertical_margins(cell.child(Ns::Paragraph, "cellMargin"))
+                } else {
+                    padding
+                };
+                let paragraphs = self.list(cell, depth);
                 table.cells.push(Cell {
                     row: at(address, "rowAddr").unwrap_or(0),
                     col: at(address, "colAddr").unwrap_or(0),
                     row_span: at(span, "rowSpan").unwrap_or(1).max(1),
                     col_span: at(span, "colSpan").unwrap_or(1).max(1),
                     header: cell.attribute("header") == Some("1"),
-                    height: at(cell.child(Ns::Paragraph, "cellSz"), "height")
-                        .map_or(0, |height: u32| height.cast_signed().max(0)),
-                    paragraphs: self.list(cell, depth),
+                    height: Cell::laid_out(stored, margins, &paragraphs),
+                    paragraphs,
                 });
             }
         }
@@ -820,4 +842,9 @@ fn note_mark(section: Element<'_>, name: &str) -> Option<NoteMark> {
         prefix: character("prefixChar"),
         suffix: character("suffixChar"),
     })
+}
+
+fn vertical_margins(margin: Option<Element<'_>>) -> i32 {
+    let at = |name: &str| margin.and_then(|e| e.number(name)).unwrap_or(0);
+    at("top").saturating_add(at("bottom")).cast_signed()
 }
