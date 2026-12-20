@@ -7,6 +7,7 @@ use crate::model::Cell;
 use crate::model::Inline;
 use crate::model::Marker;
 use crate::model::Role;
+use crate::model::Row;
 use crate::model::Table;
 
 use super::COPIES;
@@ -37,11 +38,11 @@ struct Content {
     label: bool,
 }
 
-fn placements(table: &Table, budget: &mut Budget) -> (Vec<Placement>, Vec<Content>) {
+fn placements(rows: &[Row], budget: &mut Budget) -> (Vec<Placement>, Vec<Content>) {
     let mut placements = Vec::new();
     let mut contents = Vec::new();
     let mut below: Vec<Option<(usize, usize)>> = Vec::new();
-    for (row, cells) in table.rows.iter().enumerate() {
+    for (row, cells) in rows.iter().enumerate() {
         crate::work::add(below.len().saturating_add(1));
         let occupied: Vec<bool> = below.iter().map(Option::is_some).collect();
         let mut previous = None;
@@ -118,7 +119,7 @@ struct Grid {
 }
 
 impl Grid {
-    fn of(table: &Table, budget: &mut Budget) -> Self {
+    fn of(table: &[Row], budget: &mut Budget) -> Self {
         let (placements, mut contents) = placements(table, budget);
         let has_text = |placement: &Placement| {
             placement.origin
@@ -126,7 +127,7 @@ impl Grid {
                     .get(placement.content)
                     .is_some_and(|content| !content.text.is_empty())
         };
-        let mut own = vec![false; table.rows.len()];
+        let mut own = vec![false; table.len()];
         let mut starts = Vec::new();
         for placement in placements.iter().filter(|placement| has_text(placement)) {
             starts.push(placement.column);
@@ -142,7 +143,7 @@ impl Grid {
                 .saturating_sub(1)
                 .min(MAX_COLUMNS - 1)
         };
-        let mut rows: Vec<Vec<String>> = vec![Vec::new(); table.rows.len()];
+        let mut rows: Vec<Vec<String>> = vec![Vec::new(); table.len()];
         for placement in &placements {
             let Some(content) = contents.get_mut(placement.content) else {
                 continue;
@@ -190,8 +191,8 @@ impl Grid {
     }
 }
 
-pub(super) fn render_table(table: &Table, budget: &mut Budget) -> String {
-    let grid = Grid::of(table, budget);
+pub(super) fn render_table(rows: &[Row], budget: &mut Budget) -> String {
+    let grid = Grid::of(rows, budget);
     if grid.columns == 0 {
         return String::new();
     }
