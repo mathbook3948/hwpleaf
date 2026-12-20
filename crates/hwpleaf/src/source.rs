@@ -347,6 +347,9 @@ pub(crate) struct Section {
     /// The indexes in [`Document::master_pages`] of the master pages that the section's pages
     /// show behind their body.
     pub(crate) master_pages: Vec<usize>,
+    /// How far below the top of the paper its pages' body starts, or 0 when the file gives no
+    /// page layout.
+    pub(crate) body_top: i32,
 }
 
 /// A master page: content that the pages of a section it applies to show behind the body.
@@ -393,6 +396,9 @@ pub(crate) struct Paragraph {
     /// The number of lines the program that saved the file laid it out on, or 0 when the file
     /// gives no layout.
     pub(crate) lines: usize,
+    /// The vertical position of its first line below the top of the page's body, as the
+    /// program that saved the file laid it out, when the file gives one.
+    pub(crate) top: Option<i32>,
     /// The number of columns of the column definition that the paragraph holds.
     pub(crate) columns: Option<u32>,
     /// Its content in reading order.
@@ -690,6 +696,45 @@ pub(crate) struct Table {
     pub(crate) caption: Caption,
     /// Whether the table sits in its line as a character does.
     pub(crate) in_line: bool,
+    /// Where its top is when it floats over the text, set down from an edge.
+    pub(crate) float: Option<Float>,
+}
+
+/// Where an object that floats over the text has its top, set down from an edge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Float {
+    /// The edge it is set down from.
+    pub(crate) from: FloatEdge,
+    /// How far below that edge its top is.
+    pub(crate) offset: i32,
+    /// Its height.
+    pub(crate) height: i32,
+}
+
+/// The edge a floating object is set down from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FloatEdge {
+    /// The top of the paper.
+    Paper,
+    /// The top of the page's body.
+    Page,
+    /// The top of the paragraph that holds it.
+    Paragraph,
+}
+
+impl Float {
+    /// Whether it ends above the first line of the paragraph that holds it, when that line is
+    /// `line` below the top of the page's body and the body starts `body_top` below the top of
+    /// the paper. One the file gives no height is never above.
+    pub(crate) fn above(self, line: i32, body_top: i32) -> bool {
+        let bottom = self.offset.saturating_add(self.height);
+        self.height > 0
+            && match self.from {
+                FloatEdge::Paper => bottom <= line.saturating_add(body_top),
+                FloatEdge::Page => bottom <= line,
+                FloatEdge::Paragraph => bottom <= 0,
+            }
+    }
 }
 
 /// A cell of a table.
@@ -745,6 +790,8 @@ pub(crate) struct Shape {
     pub(crate) caption: Caption,
     /// Whether the shape sits in its line as a character does.
     pub(crate) in_line: bool,
+    /// Where its top is when it floats over the text, set down from an edge.
+    pub(crate) float: Option<Float>,
 }
 
 /// What a shape is.
@@ -875,6 +922,7 @@ impl LinePositions {
             paragraph.lines = index.saturating_add(1);
             let start = self.start(vertical, flags);
             if index == 0 {
+                paragraph.top = vertical;
                 paragraph.first_line = start;
             } else if let Some(start) = start
                 && budget.bytes(size_of::<LineStart>())

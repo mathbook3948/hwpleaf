@@ -14,6 +14,7 @@ use crate::fixture::cell;
 use crate::fixture::char_shape;
 use crate::fixture::equation;
 use crate::fixture::field;
+use crate::fixture::floating_text_box;
 use crate::fixture::form;
 use crate::fixture::group;
 use crate::fixture::in_line_table;
@@ -28,6 +29,7 @@ use crate::fixture::picture_component;
 use crate::fixture::rectangle_component;
 use crate::fixture::ruby;
 use crate::fixture::section_definition;
+use crate::fixture::section_with_page;
 use crate::fixture::style;
 use crate::fixture::table;
 use crate::fixture::text_box;
@@ -816,6 +818,37 @@ fn the_text_of_a_text_box_follows_the_paragraph_that_holds_it() {
         text_box(1, &[Para::new().text("inside"), Para::new().text("more")]),
     );
     assert_eq!(plain(&[para]), "before\n\ninside\n\nmore\n");
+}
+
+#[test]
+fn a_box_that_floats_above_the_first_line_of_its_paragraph_comes_before_the_paragraph() {
+    let holder = |edge: u32, offset: i32| {
+        Para::new().text("body").lines(&[(5000, 0)]).control(
+            11,
+            b"gso ",
+            floating_text_box(1, &[Para::new().text("box")], edge, offset, 1000),
+        )
+    };
+    assert_eq!(plain(&[holder(1, 4000)]), "box\n\nbody\n");
+    assert_eq!(plain(&[holder(1, 4500)]), "body\n\nbox\n");
+    assert_eq!(plain(&[holder(2, -1000)]), "box\n\nbody\n");
+    assert_eq!(plain(&[holder(2, 0)]), "body\n\nbox\n");
+}
+
+#[test]
+fn a_box_set_down_from_the_paper_counts_the_margins_above_the_body() {
+    let holder = |offset: i32| {
+        vec![
+            Para::new().control(2, b"secd", section_with_page(1, 2000, 1000)),
+            Para::new().text("body").lines(&[(5000, 0)]).control(
+                11,
+                b"gso ",
+                floating_text_box(1, &[Para::new().text("box")], 0, offset, 1000),
+            ),
+        ]
+    };
+    assert_eq!(plain(&holder(7000)), "box\n\nbody\n");
+    assert_eq!(plain(&holder(7500)), "body\n\nbox\n");
 }
 
 #[test]

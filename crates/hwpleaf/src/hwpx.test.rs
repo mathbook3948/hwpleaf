@@ -1281,3 +1281,24 @@ fn a_converted_table_holds_no_room_beyond_its_cells_and_blocks() {
         }
     }
 }
+
+fn floating(edge: &str, offset: u32) -> String {
+    let rect = format!(
+        "<hp:rect><hp:sz width=\"100\" height=\"1000\"/><hp:pos treatAsChar=\"0\" vertRelTo=\"{edge}\" vertAlign=\"TOP\" vertOffset=\"{offset}\"/><hp:drawText>{}</hp:drawText></hp:rect>",
+        sub_list(&text("box"))
+    );
+    let page =
+        "<hp:secPr><hp:pagePr><hp:margin top=\"2000\" header=\"1000\"/></hp:pagePr></hp:secPr>";
+    format!(
+        "<hp:p paraPrIDRef=\"0\" styleIDRef=\"0\">{}<hp:linesegarray><hp:lineseg vertpos=\"5000\" flags=\"393216\"/></hp:linesegarray></hp:p>",
+        run(0, &(page.to_string() + &t("body") + &rect))
+    )
+}
+
+#[test]
+fn a_shape_that_floats_above_the_first_line_of_its_paragraph_comes_before_the_paragraph() {
+    assert_eq!(markdown(&floating("PAGE", 4000)), "box\n\nbody\n");
+    assert_eq!(markdown(&floating("PAGE", 4500)), "body\n\nbox\n");
+    assert_eq!(markdown(&floating("PAPER", 7000)), "box\n\nbody\n");
+    assert_eq!(markdown(&floating("PAPER", 7500)), "body\n\nbox\n");
+}

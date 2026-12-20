@@ -12,6 +12,7 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 - Write the number of a table, figure, or equation caption with the emphasis of the text around it, such as `**[표 1] 대상 업종**` instead of `**[표** 1<strong>] 대상 업종</strong>`.
 - Write the rows of one cell across the top of a table, such as a form's name or a `(단위 : 명)` line, as paragraphs before the table, so the table's header is the row of column names below them instead of a title padded with empty cells.
 - Write the text of a drawn box that sits in a line of text as a character, such as a boxed word in an exam passage, in that line, as a table of one cell in a line already is, instead of after the paragraph with a gap left in the sentence.
+- Write a table, text box, or picture that floats above the paragraph it is anchored to, such as an exam paper's title block above its first passage or a figure at the top of a page, before that paragraph, where the print shows it, instead of after it.
 - Write links and cross references that go to a bookmark by the form `?name`, such as the page numbers of a table of contents, as links to an anchor at that bookmark, bookmark fields included, instead of plain text.
 - Write emphasis over the lines of a table cell as one span, such as `**금융<br>보험업**` instead of `**금융**<br>**보험업**`.
 - Write two bold or italic runs with only plain spaces between them as one span, such as `**(규모별) 300인 미만**` instead of `**(규모별)** **300인 미만**`.

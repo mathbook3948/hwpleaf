@@ -12,6 +12,8 @@ use crate::source::Cell;
 use crate::source::Control;
 use crate::source::Field;
 use crate::source::FieldKind;
+use crate::source::Float;
+use crate::source::FloatEdge;
 use crate::source::Frame;
 use crate::source::HeaderFooterKind;
 use crate::source::Inline;
@@ -67,6 +69,7 @@ pub(crate) fn read_section(
         outline_numbering: reader.outline,
         page_start: reader.page_start,
         master_pages: Vec::new(),
+        body_top: reader.body_top,
     };
     (section, reader.master_refs)
 }
@@ -106,6 +109,7 @@ struct Reader<'a> {
     max_depth: usize,
     outline: Option<usize>,
     page_start: Option<u32>,
+    body_top: i32,
     deletions: Deletions,
     master_refs: Vec<String>,
     lines: LinePositions,
@@ -173,6 +177,7 @@ impl<'a> Reader<'a> {
             max_depth: max_depth.min(MAX_DEPTH),
             outline: None,
             page_start: None,
+            body_top: 0,
             deletions: Deletions::default(),
             master_refs: Vec::new(),
             lines: LinePositions::default(),
@@ -493,6 +498,9 @@ impl<'a> Reader<'a> {
     }
 
     fn section_properties(&mut self, element: Element<'_>) {
+        if let Some(top) = body_top(element) {
+            self.body_top = top;
+        }
         self.outline = self.refs.numbering(element.number("outlineShapeIDRef"));
         if let Some(start) = element.child(Ns::Paragraph, "startNum") {
             self.page_start = start.number("page").filter(|page| *page > 0);
@@ -563,6 +571,7 @@ impl<'a> Reader<'a> {
             cols: element.number("colCnt").unwrap_or(0),
             caption: self.caption(element, depth),
             in_line: treated_as_char(element),
+            float: float(element),
             ..Table::default()
         };
         for row in element.elements().filter(|e| e.is(Ns::Paragraph, "tr")) {
@@ -594,6 +603,7 @@ impl<'a> Reader<'a> {
         shape.description = comment(element);
         shape.caption = self.caption(element, depth);
         shape.in_line = treated_as_char(element);
+        shape.float = float(element);
         shape
     }
 
@@ -739,6 +749,34 @@ fn comment(element: Element<'_>) -> String {
         .child(Ns::Paragraph, "shapeComment")
         .map(Element::text)
         .unwrap_or_default()
+}
+
+fn float(element: Element<'_>) -> Option<Float> {
+    let pos = element.child(Ns::Paragraph, "pos")?;
+    if pos.attribute("treatAsChar") != Some("0") || pos.attribute("vertAlign") != Some("TOP") {
+        return None;
+    }
+    let from = match pos.attribute("vertRelTo")? {
+        "PAPER" => FloatEdge::Paper,
+        "PAGE" => FloatEdge::Page,
+        "PARA" => FloatEdge::Paragraph,
+        _ => return None,
+    };
+    let height = element.child(Ns::Paragraph, "sz")?.number("height")?;
+    Some(Float {
+        from,
+        offset: pos.number("vertOffset")?.cast_signed(),
+        height: height.cast_signed(),
+    })
+}
+
+fn body_top(section: Element<'_>) -> Option<i32> {
+    let margin = section
+        .child(Ns::Paragraph, "pagePr")?
+        .child(Ns::Paragraph, "margin")?;
+    let top = margin.number("top").unwrap_or(0);
+    let header = margin.number("header").unwrap_or(0);
+    Some(top.saturating_add(header).cast_signed())
 }
 
 fn treated_as_char(element: Element<'_>) -> bool {
