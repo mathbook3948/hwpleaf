@@ -31,7 +31,7 @@ HWP stores an equation as a script in Hancom's own equation language, and HWPX s
 - A row break never lets a following `[` become its optional argument.
 - Every argument is braced and an empty one is written as `{}`, so `\frac`, `\sqrt`, and scripts never have an empty argument or a missing base.
 - A `\left` without its `\right` is closed with `\right.`, and a `\right` without its `\left` is written as the bare bracket.
-- A brace right after `LEFT` or `RIGHT` is the bracket itself, written `\{` or `\}`, since Hancom prints `LEFT { a_n RIGHT }` with braces around the body.
+- A brace right after `LEFT` is the bracket `\{` when it pairs with a brace right after `RIGHT` or has no partner, and likewise for `RIGHT }`, a rule taken from Hancom-saved files since the equation spec does not define it.
 - Control characters, combining marks, and invisible format characters are dropped, and every other Unicode character passes through.
 - The private-use character U+E04D that Hancom's equation editor stores for the vertical bar, as in a conditional probability, is read as `|`, since Hancom prints it as that bar.
 - Nesting beyond 64 levels is written flat, in the lexer, the parser, and every composite the parser builds, so no recursion is deeper than the limit.

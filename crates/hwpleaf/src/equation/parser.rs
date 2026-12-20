@@ -51,6 +51,7 @@ struct Parser<'t, 's> {
     tokens: &'t [Token<'s>],
     pos: usize,
     skipped_open: usize,
+    brace_brackets: Vec<bool>,
 }
 
 pub(super) fn parse(tokens: &[Token<'_>]) -> Seq {
@@ -58,6 +59,7 @@ pub(super) fn parse(tokens: &[Token<'_>]) -> Seq {
         tokens,
         pos: 0,
         skipped_open: 0,
+        brace_brackets: brace_brackets(tokens),
     };
     let mut items = Vec::new();
     loop {
@@ -104,6 +106,42 @@ fn sym_tex(text: &str) -> Cow<'static, str> {
         "/" => "/",
         _ => return Cow::Owned(text.to_string()),
     })
+}
+
+fn follows(tokens: &[Token<'_>], index: usize, wanted: Cmd) -> bool {
+    index
+        .checked_sub(1)
+        .and_then(|before| tokens.get(before))
+        .is_some_and(
+            |token| matches!(token.kind, Kind::Word(word) if lookup(word) == Word::Cmd(wanted)),
+        )
+}
+
+fn brace_brackets(tokens: &[Token<'_>]) -> Vec<bool> {
+    let mut brackets = vec![false; tokens.len()];
+    let mut open = Vec::new();
+    for (index, token) in tokens.iter().enumerate() {
+        work::add(1);
+        match token.kind {
+            Kind::OpenBrace => {
+                open.push(index);
+                brackets[index] = follows(tokens, index, Cmd::Left);
+            }
+            Kind::CloseBrace => {
+                let after_right = follows(tokens, index, Cmd::Right);
+                match open.pop() {
+                    Some(partner) => {
+                        let fence = brackets[partner] && after_right;
+                        brackets[partner] = fence;
+                        brackets[index] = fence;
+                    }
+                    None => brackets[index] = after_right,
+                }
+            }
+            _ => {}
+        }
+    }
+    brackets
 }
 
 fn delimiter_of(symbol: &str) -> Option<&'static str> {
@@ -530,8 +568,8 @@ impl<'t, 's> Parser<'t, 's> {
         let token = self.peek()?;
         let found = match token.kind {
             Kind::Sym(symbol) => delimiter_of(symbol)?,
-            Kind::OpenBrace => "\\{",
-            Kind::CloseBrace => "\\}",
+            Kind::OpenBrace if self.brace_brackets.get(self.pos) == Some(&true) => "\\{",
+            Kind::CloseBrace if self.brace_brackets.get(self.pos) == Some(&true) => "\\}",
             Kind::Word(word) => match lookup(word) {
                 Word::Atom(tex) => DELIMITERS.iter().copied().find(|d| *d == tex)?,
                 _ => return None,
