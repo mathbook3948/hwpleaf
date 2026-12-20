@@ -407,6 +407,9 @@ pub(crate) struct Paragraph {
     /// The vertical position of its first line below the top of the page's body, as the
     /// program that saved the file laid it out, when the file gives one.
     pub(crate) top: Option<i32>,
+    /// The lowest edge of its lines below the top of the list that holds it, as the program
+    /// that saved the file laid it out, or 0 when the file gives no layout.
+    pub(crate) bottom: i32,
     /// The number of columns of the column definition that the paragraph holds.
     pub(crate) columns: Option<u32>,
     /// Its content in reading order.
@@ -778,6 +781,32 @@ pub(crate) struct Cell {
     pub(crate) height: i32,
     /// Its content.
     pub(crate) paragraphs: Vec<Paragraph>,
+}
+
+impl Cell {
+    /// The height the cell takes on the page: the height the file gives, or the height of its
+    /// laid-out lines and its top and bottom margins when those reach lower.
+    pub(crate) fn laid_out(stored: i32, margins: i32, paragraphs: &[Paragraph]) -> i32 {
+        let lines = paragraphs
+            .iter()
+            .map(|paragraph| paragraph.bottom)
+            .max()
+            .unwrap_or(0);
+        if lines <= 0 {
+            return stored.max(0);
+        }
+        stored.max(lines.saturating_add(margins.max(0)))
+    }
+}
+
+/// The lowest edge of a paragraph's lines, each given as its vertical position and its height.
+pub(crate) fn lines_bottom(lines: impl IntoIterator<Item = (i32, i32)>) -> i32 {
+    lines
+        .into_iter()
+        .map(|(vertical, height)| vertical.saturating_add(height.max(0)))
+        .max()
+        .unwrap_or(0)
+        .max(0)
 }
 
 /// The caption of a table or a shape.

@@ -176,6 +176,7 @@ fn a_table_gives_its_cells_with_addresses_spans_and_paragraphs() {
             col_span: 3,
             header: false,
             height: 0,
+            margins: None,
             paras: vec![Para::new().text("c"), Para::new().text("d")],
         },
     ];
@@ -292,6 +293,7 @@ fn nesting_past_the_depth_limit_is_dropped_without_recursing() {
             col_span: 1,
             header: false,
             height: 0,
+            margins: None,
             paras: vec![inner],
         }];
         inner = Para::new().control(11, b"tbl ", crate::fixture::table(1, 1, 1, &cells, &[]));
