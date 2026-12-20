@@ -4,8 +4,8 @@ use crate::budget::Budget;
 use crate::covering::Covering;
 use crate::model::Block;
 use crate::model::Cell;
+use crate::model::Inline;
 use crate::model::Marker;
-use crate::model::Paragraph;
 use crate::model::Role;
 use crate::model::Table;
 
@@ -22,6 +22,8 @@ const MAX_GRID_COLUMNS: usize = 1024;
 const MAX_COLUMNS: usize = 64;
 
 const MAX_LABEL_CHARS: usize = 64;
+
+const LINE_BREAK: &str = "<br>";
 
 struct Placement {
     row: usize,
@@ -167,7 +169,7 @@ impl Grid {
             }
             if let Some(slot) = slots.get_mut(index) {
                 if !slot.is_empty() {
-                    slot.push_str("<br>");
+                    slot.push_str(LINE_BREAK);
                     slot.push_str(&content.text);
                 } else if content.label {
                     slot.push_str(&content.text);
@@ -216,18 +218,24 @@ fn span(cell: &Cell) -> usize {
 }
 
 fn is_label(cell: &Cell, text: &str) -> bool {
-    !text.contains("<br>")
+    !text.contains(LINE_BREAK)
         && text.chars().count() <= MAX_LABEL_CHARS
-        && !cell.blocks.iter().any(|block| {
-            matches!(
-                block,
-                Block::Table(_)
-                    | Block::Paragraph(Paragraph {
-                        role: Role::ListItem { .. },
-                        ..
-                    })
-            )
+        && cell.blocks.iter().all(|block| match block {
+            Block::Paragraph(paragraph) => {
+                !matches!(paragraph.role, Role::ListItem { .. })
+                    && !shows_picture(&paragraph.inlines)
+            }
+            Block::Table(_) => false,
+            _ => true,
         })
+}
+
+fn shows_picture(inlines: &[Inline]) -> bool {
+    inlines.iter().any(|inline| match inline {
+        Inline::Image { .. } => true,
+        Inline::Link { inlines, .. } => shows_picture(inlines),
+        _ => false,
+    })
 }
 
 fn row_span(cell: &Cell) -> usize {
@@ -286,7 +294,7 @@ fn cell_text(cell: &Cell) -> String {
             out = part;
         } else {
             if !after_list {
-                out.push_str("<br>");
+                out.push_str(LINE_BREAK);
             }
             out.push_str(&part);
         }

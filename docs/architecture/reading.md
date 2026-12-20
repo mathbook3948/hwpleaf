@@ -92,6 +92,7 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A nested table is written as inline HTML with its spans.
 - Cells are ordered by row and column, rows that hold no cell are dropped, and spans are clamped to the table.
 - A GFM table leaves out every column and row where no cell starts with text, since Hancom tables cut their grid at every edge of every cell and pad layouts with empty rows.
+- A merged cell is repeated in the further rows it spans only when it is a label of one line, at most 64 characters, with no list, nested table, or picture, so a logo merged down a header is shown once.
 - A row that only repeats a merged label from a row above is left out, since it holds no text of its own.
 - A table with no text in any cell is not written.
 - A caption is written before or after its table or shape by its side, and its automatic number is written as digits.
