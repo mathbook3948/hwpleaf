@@ -682,6 +682,8 @@ pub(crate) struct Cell {
     pub(crate) row_span: u32,
     /// The columns it spans, at least 1.
     pub(crate) col_span: u32,
+    /// Whether the file marks it as a header cell, repeated atop each page the table spans.
+    pub(crate) header: bool,
     /// Its content.
     pub(crate) paragraphs: Vec<Paragraph>,
 }

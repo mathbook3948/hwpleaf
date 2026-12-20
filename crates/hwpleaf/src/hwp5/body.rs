@@ -100,7 +100,9 @@ const PICTURE_BIN_ITEM_AT: usize = 71;
 const TEXT_ART_TEXT_AT: usize = 32;
 const OLE_BIN_ITEM_AT: usize = 12;
 const COMMON_DESCRIPTION_AT: usize = 44;
+const CELL_ATTRIBUTES_AT: usize = 4;
 const CELL_COLUMN_AT: usize = 8;
+const HEADER_CELL: u32 = 1 << 18;
 const CAPTION_DIRECTION_AT: usize = 8;
 const MASTER_PAGE_AREA_AT: usize = 8;
 const MASTER_PAGE_KIND_AT: usize = 18;
@@ -603,6 +605,8 @@ impl<'a> Reader<'_, 'a> {
                 }
                 LIST_HEADER => {
                     let mut fields = Fields::new(record.data);
+                    fields.seek(CELL_ATTRIBUTES_AT);
+                    let header = fields.u32() & HEADER_CELL != 0;
                     fields.seek(CELL_COLUMN_AT);
                     let col = u32::from(fields.u16());
                     let row = u32::from(fields.u16());
@@ -615,6 +619,7 @@ impl<'a> Reader<'_, 'a> {
                             col,
                             row_span,
                             col_span,
+                            header,
                             paragraphs,
                         });
                     }

@@ -492,8 +492,12 @@ pub(crate) fn paragraphs(level: u16, paras: &[Para]) -> Vec<u8> {
 }
 
 pub(crate) fn list_header(level: u16, count: usize, tail: &[u8]) -> Vec<u8> {
+    list_header_with(level, count, 0, tail)
+}
+
+pub(crate) fn list_header_with(level: u16, count: usize, attributes: u32, tail: &[u8]) -> Vec<u8> {
     let mut data = u32::try_from(count).unwrap().to_le_bytes().to_vec();
-    data.extend([0u8; 4]);
+    data.extend(attributes.to_le_bytes());
     data.extend(tail);
     record(0x48, level, &data)
 }
@@ -506,11 +510,14 @@ pub(crate) fn caption(level: u16, direction: u32, paras: &[Para]) -> Vec<u8> {
     out
 }
 
+const HEADER_CELL: u32 = 1 << 18;
+
 pub(crate) struct Cell {
     pub(crate) row: u16,
     pub(crate) col: u16,
     pub(crate) row_span: u16,
     pub(crate) col_span: u16,
+    pub(crate) header: bool,
     pub(crate) paras: Vec<Para>,
 }
 
@@ -520,6 +527,7 @@ pub(crate) fn cell(row: u16, col: u16, text: &str) -> Cell {
         col,
         row_span: 1,
         col_span: 1,
+        header: false,
         paras: vec![Para::new().text(text)],
     }
 }
@@ -528,6 +536,11 @@ impl Cell {
     pub(crate) fn span(mut self, row_span: u16, col_span: u16) -> Self {
         self.row_span = row_span;
         self.col_span = col_span;
+        self
+    }
+
+    pub(crate) fn header(mut self) -> Self {
+        self.header = true;
         self
     }
 
@@ -573,7 +586,13 @@ fn table_placed(
         tail.extend(cell.row.to_le_bytes());
         tail.extend(cell.col_span.to_le_bytes());
         tail.extend(cell.row_span.to_le_bytes());
-        out.extend(list_header(level + 1, cell.paras.len(), &tail));
+        let attributes = if cell.header { HEADER_CELL } else { 0 };
+        out.extend(list_header_with(
+            level + 1,
+            cell.paras.len(),
+            attributes,
+            &tail,
+        ));
         out.extend(paragraphs(level + 1, &cell.paras));
     }
     out

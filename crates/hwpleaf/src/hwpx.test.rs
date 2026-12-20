@@ -471,6 +471,20 @@ fn a_table_has_cells_by_address_and_spans() {
 }
 
 #[test]
+fn a_header_cell_keeps_a_table_of_one_column_a_table() {
+    let rows = |head: &str| {
+        vec![
+            vec![cell(0, 0, 1, 1, "name").replace("<hp:tc>", head)],
+            vec![cell(0, 1, 1, 1, "Kim")],
+        ]
+    };
+    let headed = markdown(&p(&run(0, &table(&rows("<hp:tc header=\"1\">")))));
+    assert_eq!(headed, "| name |\n| --- |\n| Kim |\n");
+    let plain = markdown(&p(&run(0, &table(&rows("<hp:tc>")))));
+    assert_eq!(plain, "name\n\nKim\n");
+}
+
+#[test]
 fn a_box_set_as_a_character_in_a_line_of_text_is_written_in_that_line() {
     let boxed = table(&[vec![cell(0, 0, 1, 1, "box")]]);
     let in_line = boxed.replace("<hp:tr>", "<hp:pos treatAsChar=\"1\"/><hp:tr>");

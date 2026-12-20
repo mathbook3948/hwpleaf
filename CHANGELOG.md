@@ -7,6 +7,8 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 - Use about half the memory on documents of large tables, such as 29 MB instead of 60 MB for a table of tens of thousands of cells, by keeping no spare room in finished lists.
 - Keep the braces of an equation written as `LEFT { … RIGHT }`, such as the sequence $\{a_n\}$ in an exam paper, instead of dropping them.
 - Show a picture in a merged table cell once, instead of repeating it in every row the cell spans, such as the logo beside an exam paper's running title.
+- Write a table that only frames other content, one filled cell to a row with a table among them, such as the outer box of an official letter or a titled box like `<보 기>` above its table, as the blocks it holds, so its title and paragraphs read as text and the tables inside become Markdown tables instead of HTML squeezed into a cell.
+- Write a table that only frames other content, a table of one column or one filled cell to a row with a table among them, such as the outer box of an official letter, a boxed headline, or a titled box like `<보 기>` above its table, as the blocks it holds, so its title and paragraphs read as text and the tables inside become Markdown tables instead of HTML squeezed into a cell.
 
 ## 0.2.0
 
