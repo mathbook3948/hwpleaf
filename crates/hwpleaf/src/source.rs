@@ -347,9 +347,17 @@ pub(crate) struct Section {
     /// The indexes in [`Document::master_pages`] of the master pages that the section's pages
     /// show behind their body.
     pub(crate) master_pages: Vec<usize>,
-    /// How far below the top of the paper its pages' body starts, or 0 when the file gives no
-    /// page layout.
-    pub(crate) body_top: i32,
+    /// Where its pages' body sits on the paper, or zeros when the file gives no page layout.
+    pub(crate) body: PageBody,
+}
+
+/// Where the body of a page sits on the paper.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PageBody {
+    /// How far below the top of the paper the body starts.
+    pub(crate) top: i32,
+    /// How tall the body is.
+    pub(crate) height: i32,
 }
 
 /// A master page: content that the pages of a section it applies to show behind the body.
@@ -698,6 +706,22 @@ pub(crate) struct Table {
     pub(crate) in_line: bool,
     /// Where its top is when it floats over the text, set down from an edge.
     pub(crate) float: Option<Float>,
+    /// How it may be split where a page ends.
+    pub(crate) split: TableSplit,
+    /// Whether its leading header rows are repeated atop each page it continues on.
+    pub(crate) repeats_header: bool,
+}
+
+/// How a table may be split where a page ends.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum TableSplit {
+    /// It is never split.
+    #[default]
+    Never,
+    /// It is split only between rows.
+    BetweenRows,
+    /// It is split anywhere, within a row too.
+    Anywhere,
 }
 
 /// Where an object that floats over the text has its top, set down from an edge.
@@ -750,6 +774,8 @@ pub(crate) struct Cell {
     pub(crate) col_span: u32,
     /// Whether the file marks it as a header cell, repeated atop each page the table spans.
     pub(crate) header: bool,
+    /// Its height as the program that saved the file laid it out, or 0 when the file gives none.
+    pub(crate) height: i32,
     /// Its content.
     pub(crate) paragraphs: Vec<Paragraph>,
 }

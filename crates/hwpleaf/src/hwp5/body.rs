@@ -28,12 +28,14 @@ use crate::source::Memo;
 use crate::source::NoteKind;
 use crate::source::NoteMark;
 use crate::source::NoteMarks;
+use crate::source::PageBody;
 use crate::source::PageSet;
 use crate::source::Paragraph;
 use crate::source::Section;
 use crate::source::Shape;
 use crate::source::ShapeKind;
 use crate::source::Table;
+use crate::source::TableSplit;
 
 const OVERLAP_FRAMES: [(char, Frame); 14] = [
     ('\u{3000}', Frame::None),
@@ -71,8 +73,16 @@ const PAGE_DEFINITION: u16 = 0x49;
 const FOOTNOTE_SHAPE: u16 = 0x4A;
 
 const SECTION_DEFINITION: u32 = id(b"secd");
+const PAPER_WIDTH_AT: usize = 0;
+const PAPER_HEIGHT_AT: usize = 4;
 const PAGE_TOP_MARGIN_AT: usize = 16;
+const PAGE_BOTTOM_MARGIN_AT: usize = 20;
 const PAGE_HEADER_MARGIN_AT: usize = 24;
+const PAGE_FOOTER_MARGIN_AT: usize = 28;
+const PAGE_ATTRIBUTES_AT: usize = 36;
+const LANDSCAPE: u32 = 1;
+const TABLE_SPLIT_BITS: u32 = 3;
+const TABLE_REPEATS_HEADER: u32 = 1 << 2;
 const COLUMN_DEFINITION: u32 = id(b"cold");
 const TABLE_CONTROL: u32 = id(b"tbl ");
 const SHAPE_CONTROL: u32 = id(b"gso ");
@@ -142,7 +152,7 @@ pub(crate) fn read_section(
         max_depth: max_depth.min(MAX_DEPTH),
         outline: None,
         page_start: None,
-        body_top: 0,
+        body: PageBody::default(),
         memos: Vec::new(),
         master_pages: Vec::new(),
         lines: LinePositions::default(),
@@ -155,7 +165,7 @@ pub(crate) fn read_section(
         outline_numbering: reader.outline,
         page_start: reader.page_start,
         master_pages: Vec::new(),
-        body_top: reader.body_top,
+        body: reader.body,
     };
     (section, reader.memos, reader.master_pages)
 }
@@ -166,7 +176,7 @@ struct Reader<'r, 'a> {
     max_depth: usize,
     outline: Option<usize>,
     page_start: Option<u32>,
-    body_top: i32,
+    body: PageBody,
     memos: Vec<Memo>,
     master_pages: Vec<MasterPage>,
     lines: LinePositions,
@@ -457,7 +467,7 @@ impl<'a> Reader<'_, 'a> {
                 let mut shapes = 0usize;
                 while let Some(child) = self.child(record.level) {
                     if child.tag == PAGE_DEFINITION && child.level == record.level + 1 {
-                        self.body_top = body_top(child.data);
+                        self.body = page_body(child.data);
                     }
                     if child.tag == FOOTNOTE_SHAPE && child.level == record.level + 1 {
                         let mark = note_mark(child.data);
@@ -610,7 +620,13 @@ impl<'a> Reader<'_, 'a> {
             match record.tag {
                 TABLE => {
                     let mut fields = Fields::new(record.data);
-                    fields.skip(4);
+                    let attributes = fields.u32();
+                    table.split = match attributes & TABLE_SPLIT_BITS {
+                        0 => TableSplit::Never,
+                        1 => TableSplit::Anywhere,
+                        _ => TableSplit::BetweenRows,
+                    };
+                    table.repeats_header = attributes & TABLE_REPEATS_HEADER != 0;
                     table.rows = u32::from(fields.u16());
                     table.cols = u32::from(fields.u16());
                     seen_table = true;
@@ -628,6 +644,8 @@ impl<'a> Reader<'_, 'a> {
                     let row = u32::from(fields.u16());
                     let col_span = u32::from(fields.u16()).max(1);
                     let row_span = u32::from(fields.u16()).max(1);
+                    fields.skip(4);
+                    let height = fields.u32().cast_signed().max(0);
                     let paragraphs = self.list(record, depth.saturating_add(1));
                     if self.budget.node::<Cell>(0) {
                         table.cells.push(Cell {
@@ -636,6 +654,7 @@ impl<'a> Reader<'_, 'a> {
                             row_span,
                             col_span,
                             header,
+                            height,
                             paragraphs,
                         });
                     }
@@ -861,10 +880,20 @@ fn float(data: &[u8]) -> Option<Float> {
     })
 }
 
-fn body_top(data: &[u8]) -> i32 {
-    let top = le::u32_at(data, PAGE_TOP_MARGIN_AT).unwrap_or(0);
-    let header = le::u32_at(data, PAGE_HEADER_MARGIN_AT).unwrap_or(0);
-    top.saturating_add(header).cast_signed()
+fn page_body(data: &[u8]) -> PageBody {
+    let at = |offset: usize| le::u32_at(data, offset).unwrap_or(0).cast_signed();
+    let landscape = le::u32_at(data, PAGE_ATTRIBUTES_AT).unwrap_or(0) & LANDSCAPE != 0;
+    let paper = if landscape {
+        at(PAPER_WIDTH_AT)
+    } else {
+        at(PAPER_HEIGHT_AT)
+    };
+    let top = at(PAGE_TOP_MARGIN_AT).saturating_add(at(PAGE_HEADER_MARGIN_AT));
+    let bottom = at(PAGE_BOTTOM_MARGIN_AT).saturating_add(at(PAGE_FOOTER_MARGIN_AT));
+    PageBody {
+        top,
+        height: paper.saturating_sub(top).saturating_sub(bottom),
+    }
 }
 
 fn common_description(data: &[u8]) -> String {

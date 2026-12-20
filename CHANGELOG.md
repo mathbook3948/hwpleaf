@@ -4,6 +4,7 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+- Count the pages a long table runs over, such as a regulation's table of delegated duties spanning five pages, so the page markers and page numbers after it match the print instead of falling behind by every page the table fills.
 - Use about half the memory on documents of large tables, such as 29 MB instead of 60 MB for a table of tens of thousands of cells, by keeping no spare room in finished lists.
 - Keep the braces of an equation written as `LEFT { … RIGHT }`, such as the sequence $\{a_n\}$ in an exam paper, instead of dropping them.
 - Show a picture in a merged table cell once, instead of repeating it in every row the cell spans, such as the logo beside an exam paper's running title.

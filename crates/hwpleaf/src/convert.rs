@@ -1,6 +1,7 @@
 mod charts;
 mod circled;
 mod columns;
+mod flow;
 mod links;
 mod numbers;
 mod overlap;
@@ -359,7 +360,7 @@ impl Converter<'_> {
             .source
             .sections
             .get(self.section)
-            .map_or(0, |section| section.body_top);
+            .map_or(0, |section| section.body.top);
         let mut around = Around {
             line: paragraph
                 .top
@@ -389,6 +390,11 @@ impl Converter<'_> {
             self.block(out, Block::Paragraph(model::Paragraph { role, inlines }));
         }
         out.append(&mut around.after);
+        if top && self.in_body && paragraph.later_lines.is_empty() {
+            for _ in 0..self.table_pages(paragraph) {
+                self.block(out, Block::PageWithin);
+            }
+        }
         if top {
             for start in &paragraph.later_lines {
                 if self.columns.starts_page(*start) {
@@ -396,6 +402,33 @@ impl Converter<'_> {
                 }
             }
         }
+    }
+
+    fn table_pages(&self, paragraph: &source::Paragraph) -> u32 {
+        let (Some(start), true) = (paragraph.top, self.columns.single()) else {
+            return 0;
+        };
+        let height = self
+            .source
+            .sections
+            .get(self.section)
+            .map_or(0, |section| section.body.height);
+        let mut at = start;
+        let mut pages = 0u32;
+        for inline in &paragraph.content {
+            if let source::Inline::Control(control) = inline
+                && let Control::Table(table) = &**control
+                && !table.in_line
+                && table
+                    .float
+                    .is_none_or(|float| float.from == source::FloatEdge::Paragraph)
+            {
+                let flow = flow::table(table, at, height);
+                pages = pages.saturating_add(flow.pages);
+                at = flow.end;
+            }
+        }
+        pages
     }
 
     fn role(&mut self, paragraph: &source::Paragraph) -> Role {
