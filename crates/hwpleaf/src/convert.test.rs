@@ -959,6 +959,35 @@ fn a_table_split_anywhere_splits_a_row_taller_than_a_page() {
 }
 
 #[test]
+fn a_table_split_between_rows_moves_a_row_taller_than_a_page_to_the_next_page_and_splits_it() {
+    assert_eq!(
+        page_of_after(&table_over_pages(
+            &[cell(0, 0, "r0").height(25000).paras(vec![
+                Para::new().text("a"),
+                Para::new().text("b"),
+                Para::new().text("c"),
+            ])],
+            2
+        )),
+        "<!-- page 4 -->"
+    );
+}
+
+#[test]
+fn a_cell_whose_lines_start_over_on_a_new_page_counts_the_lines_on_every_page() {
+    let lines = [(0, 0), (8000, 0), (0, 0), (8000, 0), (0, 0), (8000, 0)];
+    assert_eq!(
+        page_of_after(&table_over_pages(
+            &[cell(0, 0, "")
+                .height(1000)
+                .paras(vec![Para::new().text("a").lines(&lines).line_height(1500),])],
+            1
+        )),
+        "<!-- page 3 -->"
+    );
+}
+
+#[test]
 fn a_table_passes_no_more_pages_than_its_cells_have_lines() {
     assert_eq!(
         page_of_after(&table_over_pages(&rows_of(1, 25000), 1)),

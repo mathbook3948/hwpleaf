@@ -39,7 +39,7 @@ pub(super) fn table(table: &Table, start: i32, height: i32) -> Flow {
             at = header;
         }
         at = at.saturating_add(block);
-        if table.split == TableSplit::Anywhere && at > height {
+        if (table.split == TableSplit::Anywhere || block > room) && at > height {
             let over = at.saturating_sub(header).saturating_sub(1) / room;
             pages = pages.saturating_add(over.cast_unsigned());
             at = at.saturating_sub(over.saturating_mul(room));
@@ -84,7 +84,8 @@ fn rows(table: &Table) -> Vec<Row> {
             row.end = row.end.max(cell.row.saturating_add(cell.row_span));
             row.header |= cell.header;
             let lines = cell.paragraphs.iter().fold(0usize, |sum, paragraph| {
-                sum.saturating_add(paragraph.lines.max(1))
+                let laid_out = usize::try_from(paragraph.extent.lines).unwrap_or(usize::MAX);
+                sum.saturating_add(paragraph.lines.max(laid_out).max(1))
             });
             row.lines = row.lines.max(u32::try_from(lines).unwrap_or(u32::MAX));
             index += 1;

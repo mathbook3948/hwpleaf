@@ -146,7 +146,9 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A cell's margins are its own when its list header sets bit 16, or `hasMargin` in HWPX, and the table's inner margins otherwise.
 - A table split only between rows keeps the rows that a merged cell spans together, a table split anywhere splits a row too, and a table that repeats its leading header rows starts each later page below them.
 - A table passes no more pages than the lines of its cells, one row's tallest cell counting for that row, so a cell height in the file cannot pass pages that hold nothing.
-- The count leaves out the table's caption, outer margins, and cell spacing, and a group of rows that is taller than a page and split only between rows stays on one page, so a table can pass a few pages more or fewer than the print.
+- A group of rows taller than a page, in a table split only between rows, starts on the next page and is split where each page ends, as Hancom's prints show.
+- A cell's lines that start higher than the line before them have started a new page, so the cell's height is the sum of the lowest edge of its lines on each page.
+- The count leaves out the table's caption, outer margins, and cell spacing, so a table can pass a few pages more or fewer than the print.
 - A page of HWP 5.0 whose attributes set bit 0, or of HWPX whose `landscape` is `NARROWLY`, lies on its side, so its body's height comes from the paper's width, as the two forms of the same file agree.
 - The pages a table passes are marked after its paragraph, and the page the paragraph after it starts by its line layout is the last of them, so it is not counted twice.
 - A line with no vertical position starts a page or a column only by its flags, and a column definition holds at most 255 columns, as the HWP 5.0 count allows.
