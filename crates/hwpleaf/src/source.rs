@@ -839,10 +839,8 @@ impl Extent {
             let bottom = vertical.saturating_add(height.max(0)).max(0);
             if extent.lines == 0 {
                 extent.first = vertical;
-            } else if vertical < extent.last {
-                if budget.bytes(size_of::<i32>()) {
-                    extent.later_parts.push(0);
-                }
+            } else if vertical < extent.last && budget.bytes(size_of::<i32>()) {
+                extent.later_parts.push(0);
                 part = 0;
             }
             part = part.max(bottom);
