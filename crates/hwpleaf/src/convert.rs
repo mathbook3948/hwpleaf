@@ -392,7 +392,11 @@ impl Converter<'_> {
         out.append(&mut around.after);
         if top && self.in_body && paragraph.later_lines.is_empty() {
             for _ in 0..self.table_pages(paragraph) {
-                self.block(out, Block::PageWithin);
+                crate::work::add(1);
+                if !self.budget.node::<Block>(0) {
+                    break;
+                }
+                out.push(Block::PageWithin);
             }
         }
         if top {

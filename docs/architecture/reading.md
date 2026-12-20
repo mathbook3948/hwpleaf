@@ -143,6 +143,9 @@ HWP 5.0 and HWPX store the same document model of Hancom Office, once as binary 
 - A page that starts inside a paragraph is marked after that paragraph, since a paragraph is written whole, and a page that passes inside it with nothing of its own still counts toward the page numbers.
 - A table that may be split where a page ends, in a body paragraph of a page with one column, passes the pages its rows fill from the paragraph's first line down pages of the body's height, since the file saves a table's height only for its first page while each cell keeps its own height.
 - A table split only between rows keeps the rows that a merged cell spans together, a table split anywhere splits a row too, and a table that repeats its leading header rows starts each later page below them.
+- A table passes no more pages than the lines of its cells, one row's tallest cell counting for that row, so a cell height in the file cannot pass pages that hold nothing.
+- The count leaves out the table's caption, outer margins, and cell spacing, and a group of rows that is taller than a page and split only between rows stays on one page, so a table can pass a few pages more or fewer than the print.
+- A page of HWP 5.0 whose attributes set bit 0, or of HWPX whose `landscape` is `NARROWLY`, lies on its side, so its body's height comes from the paper's width, as the two forms of the same file agree.
 - The pages a table passes are marked after its paragraph, and the page the paragraph after it starts by its line layout is the last of them, so it is not counted twice.
 - A line with no vertical position starts a page or a column only by its flags, and a column definition holds at most 255 columns, as the HWP 5.0 count allows.
 - A master page is written between `<!-- master page -->` and `<!-- /master page -->` after the page's header, since Hancom prints its text, such as a running title or a notice, on every page it applies to.

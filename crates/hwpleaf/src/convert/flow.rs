@@ -15,7 +15,6 @@ pub(super) fn table(table: &Table, start: i32, height: i32) -> Flow {
         return unmoved;
     }
     let rows = rows(table);
-    let blocks = blocks(&rows, table.split);
     let header = if table.repeats_header {
         rows.iter()
             .take_while(|row| row.header)
@@ -25,9 +24,12 @@ pub(super) fn table(table: &Table, start: i32, height: i32) -> Flow {
     };
     let header = if header < height { header } else { 0 };
     let room = height.saturating_sub(header);
+    let most = rows
+        .iter()
+        .fold(0u32, |sum, row| sum.saturating_add(row.lines));
     let mut pages = 0u32;
     let mut at = start;
-    for block in blocks {
+    for block in blocks(&rows) {
         crate::work::add(1);
         if table.split == TableSplit::BetweenRows
             && at.saturating_add(block) > height
@@ -43,7 +45,10 @@ pub(super) fn table(table: &Table, start: i32, height: i32) -> Flow {
             at = at.saturating_sub(over.saturating_mul(room));
         }
     }
-    Flow { pages, end: at }
+    Flow {
+        pages: pages.min(most),
+        end: at,
+    }
 }
 
 struct Row {
@@ -52,6 +57,7 @@ struct Row {
     spanned: i32,
     end: u32,
     header: bool,
+    lines: u32,
 }
 
 fn rows(table: &Table) -> Vec<Row> {
@@ -66,6 +72,7 @@ fn rows(table: &Table) -> Vec<Row> {
             spanned: 0,
             end: first.row.saturating_add(1),
             header: false,
+            lines: 0,
         };
         while let Some(cell) = cells.get(index).filter(|cell| cell.row == first.row) {
             crate::work::add(1);
@@ -76,6 +83,10 @@ fn rows(table: &Table) -> Vec<Row> {
             }
             row.end = row.end.max(cell.row.saturating_add(cell.row_span));
             row.header |= cell.header;
+            let lines = cell.paragraphs.iter().fold(0usize, |sum, paragraph| {
+                sum.saturating_add(paragraph.lines.max(1))
+            });
+            row.lines = row.lines.max(u32::try_from(lines).unwrap_or(u32::MAX));
             index += 1;
         }
         rows.push(row);
@@ -83,23 +94,19 @@ fn rows(table: &Table) -> Vec<Row> {
     rows
 }
 
-fn blocks(rows: &[Row], split: TableSplit) -> Vec<i32> {
-    if split != TableSplit::BetweenRows {
-        return rows.iter().map(|row| row.tallest).collect();
-    }
+fn blocks(rows: &[Row]) -> Vec<i32> {
     let mut blocks = Vec::new();
     let mut sum = 0i32;
-    let mut spanned = 0i32;
+    let mut tallest = 0i32;
     let mut end = 0u32;
     for (index, row) in rows.iter().enumerate() {
+        tallest = tallest.max(sum.saturating_add(row.spanned));
         sum = sum.saturating_add(row.tallest);
-        spanned = spanned.max(row.spanned);
         end = end.max(row.end);
-        let next = rows.get(index + 1);
-        if next.is_none_or(|next| next.start >= end) {
-            blocks.push(sum.max(spanned));
+        if rows.get(index + 1).is_none_or(|next| next.start >= end) {
+            blocks.push(sum.max(tallest));
             sum = 0;
-            spanned = 0;
+            tallest = 0;
         }
     }
     blocks

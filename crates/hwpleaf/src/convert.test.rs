@@ -914,7 +914,50 @@ fn a_table_that_repeats_its_header_rows_fills_fewer_rows_on_each_later_page() {
 #[test]
 fn a_table_split_anywhere_splits_a_row_taller_than_a_page() {
     assert_eq!(
+        page_of_after(&table_over_pages(
+            &[cell(0, 0, "r0").height(25000).paras(vec![
+                Para::new().text("a"),
+                Para::new().text("b"),
+                Para::new().text("c"),
+            ])],
+            1
+        )),
+        "<!-- page 3 -->"
+    );
+}
+
+#[test]
+fn a_table_passes_no_more_pages_than_its_cells_have_lines() {
+    assert_eq!(
         page_of_after(&table_over_pages(&rows_of(1, 25000), 1)),
+        "<!-- page 2 -->"
+    );
+}
+
+#[test]
+fn rows_that_only_merged_cells_fill_count_the_height_of_those_cells() {
+    let cells = vec![
+        cell(0, 0, "a").height(4000),
+        cell(1, 0, "b").height(12000).span(3, 1),
+        cell(4, 0, "c").height(4000),
+    ];
+    assert_eq!(
+        page_of_after(&table_over_pages(&cells, 1)),
+        "<!-- page 3 -->"
+    );
+}
+
+#[test]
+fn a_merged_cell_that_starts_below_the_first_row_of_its_group_counts_the_rows_above_it() {
+    let cells = vec![
+        cell(0, 0, "a").height(4000),
+        cell(1, 0, "p").height(3000),
+        cell(1, 1, "q").height(3000).span(2, 1),
+        cell(2, 0, "r").height(9000).span(2, 1),
+        cell(4, 0, "c").height(4000),
+    ];
+    assert_eq!(
+        page_of_after(&table_over_pages(&cells, 1)),
         "<!-- page 3 -->"
     );
 }
