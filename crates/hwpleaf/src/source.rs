@@ -390,6 +390,9 @@ pub(crate) struct Paragraph {
     pub(crate) first_line: Option<LineStart>,
     /// What its later lines start, in order, leaving out the lines that start nothing.
     pub(crate) later_lines: Vec<LineStart>,
+    /// The number of lines the program that saved the file laid it out on, or 0 when the file
+    /// gives no layout.
+    pub(crate) lines: usize,
     /// The number of columns of the column definition that the paragraph holds.
     pub(crate) columns: Option<u32>,
     /// Its content in reading order.
@@ -849,6 +852,7 @@ impl LinePositions {
         budget: &mut Budget,
     ) {
         for (index, (vertical, flags)) in lines.into_iter().enumerate() {
+            paragraph.lines = index.saturating_add(1);
             let start = self.start(vertical, flags);
             if index == 0 {
                 paragraph.first_line = start;
