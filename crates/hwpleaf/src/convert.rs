@@ -363,7 +363,7 @@ impl Converter<'_> {
         let mut around = Around {
             line: paragraph
                 .top
-                .filter(|_| self.in_body)
+                .filter(|_| self.in_body && paragraph.later_lines.is_empty())
                 .map(|top| (top, body_top)),
             ..Around::default()
         };

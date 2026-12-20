@@ -836,6 +836,37 @@ fn a_box_that_floats_above_the_first_line_of_its_paragraph_comes_before_the_para
 }
 
 #[test]
+fn a_box_in_a_paragraph_that_runs_onto_another_page_stays_after_it() {
+    let para = Para::new()
+        .text("body")
+        .lines(&[(5000, 0), (0, 0)])
+        .control(
+            11,
+            b"gso ",
+            floating_text_box(1, &[Para::new().text("box")], 1, 0, 1000),
+        );
+    assert_eq!(plain(&[para]), "body\n\nbox\n");
+}
+
+#[test]
+fn a_moved_box_keeps_the_numbers_of_its_notes_in_source_order() {
+    let noted = |text: &str| {
+        Para::new()
+            .text(text)
+            .control(17, b"fn  ", note(1, b"fn  ", &[Para::new().text(text)]))
+    };
+    let para = noted("body").lines(&[(5000, 0)]).control(
+        11,
+        b"gso ",
+        floating_text_box(1, &[noted("box")], 1, 0, 1000),
+    );
+    assert_eq!(
+        plain(&[para]),
+        "box[^2]\n\nbody[^1]\n\n[^1]: body\n[^2]: box\n"
+    );
+}
+
+#[test]
 fn a_box_set_down_from_the_paper_counts_the_margins_above_the_body() {
     let holder = |offset: i32| {
         vec![
