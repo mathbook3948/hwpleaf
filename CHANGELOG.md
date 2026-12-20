@@ -5,6 +5,7 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 ## Unreleased
 
 - Use about half the memory on documents of large tables, such as 29 MB instead of 60 MB for a table of tens of thousands of cells, by keeping no spare room in finished lists.
+- Keep the braces of an equation written as `LEFT { … RIGHT }`, such as the sequence $\{a_n\}$ in an exam paper, instead of dropping them.
 
 ## 0.2.0
 
