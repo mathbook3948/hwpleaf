@@ -142,6 +142,9 @@ fn framed(table: &Table) -> Option<&Cell> {
 
 fn stacked(table: &Table) -> Option<Vec<&Cell>> {
     crate::work::add(table.cells.len());
+    if table.cells.iter().any(|cell| cell.header) {
+        return None;
+    }
     let mut cells: Vec<&Cell> = table.cells.iter().filter(|cell| !is_empty(cell)).collect();
     let one_column = table.cells.iter().all(|cell| cell.col == 0);
     if !one_column && !cells.iter().any(|cell| holds_table(cell)) {

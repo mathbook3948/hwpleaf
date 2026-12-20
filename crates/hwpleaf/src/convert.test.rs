@@ -484,6 +484,17 @@ fn a_frame_of_one_filled_cell_per_row_stacks_its_cells_as_blocks() {
 }
 
 #[test]
+fn a_table_of_one_column_under_a_header_row_stays_a_table() {
+    let names = vec![
+        cell(0, 0, "name").header(),
+        cell(1, 0, "Kim"),
+        cell(2, 0, "Lee"),
+    ];
+    let text = plain(&[Para::new().control(11, b"tbl ", table(1, 3, 1, &names, &[]))]);
+    assert_eq!(text, "| name |\n| --- |\n| Kim |\n| Lee |\n");
+}
+
+#[test]
 fn a_table_of_one_cell_is_written_as_its_content() {
     let nested = vec![
         cell(0, 0, "p"),

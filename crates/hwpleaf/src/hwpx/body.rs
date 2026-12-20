@@ -579,6 +579,7 @@ impl<'a> Reader<'a> {
                     col: at(address, "colAddr").unwrap_or(0),
                     row_span: at(span, "rowSpan").unwrap_or(1).max(1),
                     col_span: at(span, "colSpan").unwrap_or(1).max(1),
+                    header: cell.attribute("header") == Some("1"),
                     paragraphs: self.list(cell, depth),
                 });
             }
