@@ -1302,3 +1302,27 @@ fn a_shape_that_floats_above_the_first_line_of_its_paragraph_comes_before_the_pa
     assert_eq!(markdown(&floating("PAPER", 7000)), "box\n\nbody\n");
     assert_eq!(markdown(&floating("PAPER", 7500)), "body\n\nbox\n");
 }
+
+#[test]
+fn a_table_split_between_rows_passes_the_pages_its_rows_fill() {
+    let rows: Vec<Vec<String>> = (0..6)
+        .map(|row| {
+            vec![cell(0, row, 1, 1, &format!("r{row}")).replace(
+                "<hp:cellAddr",
+                "<hp:cellSz width=\"100\" height=\"4000\"/><hp:cellAddr",
+            )]
+        })
+        .collect();
+    let split = table(&rows).replace("<hp:tbl ", "<hp:tbl pageBreak=\"CELL\" ");
+    let page = "<hp:secPr><hp:pagePr width=\"8000\" height=\"10000\"><hp:margin top=\"0\" header=\"0\" bottom=\"0\" footer=\"0\"/></hp:pagePr></hp:secPr>";
+    let line = |vertical: u32| {
+        format!(
+            "<hp:linesegarray><hp:lineseg vertpos=\"{vertical}\" flags=\"393216\"/></hp:linesegarray>"
+        )
+    };
+    let body = p(&(run(0, &(page.to_string() + &split)) + &line(1000)))
+        + &p(&(run(0, &t("after")) + &line(500)));
+    let markdown = markdown(&body);
+    let at = markdown.find("\n\nafter").unwrap();
+    assert!(markdown[..at].ends_with("<!-- page 3 -->"), "{markdown}");
+}

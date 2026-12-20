@@ -23,12 +23,14 @@ use crate::source::MasterPages;
 use crate::source::NoteKind;
 use crate::source::NoteMark;
 use crate::source::NoteMarks;
+use crate::source::PageBody;
 use crate::source::PageSet;
 use crate::source::Paragraph;
 use crate::source::Section;
 use crate::source::Shape;
 use crate::source::ShapeKind;
 use crate::source::Table;
+use crate::source::TableSplit;
 use crate::xml::Child;
 use crate::xml::Element;
 use crate::xml::Ns;
@@ -69,7 +71,7 @@ pub(crate) fn read_section(
         outline_numbering: reader.outline,
         page_start: reader.page_start,
         master_pages: Vec::new(),
-        body_top: reader.body_top,
+        body: reader.body,
     };
     (section, reader.master_refs)
 }
@@ -109,7 +111,7 @@ struct Reader<'a> {
     max_depth: usize,
     outline: Option<usize>,
     page_start: Option<u32>,
-    body_top: i32,
+    body: PageBody,
     deletions: Deletions,
     master_refs: Vec<String>,
     lines: LinePositions,
@@ -177,7 +179,7 @@ impl<'a> Reader<'a> {
             max_depth: max_depth.min(MAX_DEPTH),
             outline: None,
             page_start: None,
-            body_top: 0,
+            body: PageBody::default(),
             deletions: Deletions::default(),
             master_refs: Vec::new(),
             lines: LinePositions::default(),
@@ -498,8 +500,8 @@ impl<'a> Reader<'a> {
     }
 
     fn section_properties(&mut self, element: Element<'_>) {
-        if let Some(top) = body_top(element) {
-            self.body_top = top;
+        if let Some(body) = page_body(element) {
+            self.body = body;
         }
         self.outline = self.refs.numbering(element.number("outlineShapeIDRef"));
         if let Some(start) = element.child(Ns::Paragraph, "startNum") {
@@ -572,6 +574,12 @@ impl<'a> Reader<'a> {
             caption: self.caption(element, depth),
             in_line: treated_as_char(element),
             float: float(element),
+            split: match element.attribute("pageBreak") {
+                Some("CELL") => TableSplit::BetweenRows,
+                Some("TABLE") => TableSplit::Anywhere,
+                _ => TableSplit::Never,
+            },
+            repeats_header: element.attribute("repeatHeader") == Some("1"),
             ..Table::default()
         };
         for row in element.elements().filter(|e| e.is(Ns::Paragraph, "tr")) {
@@ -590,6 +598,8 @@ impl<'a> Reader<'a> {
                     row_span: at(span, "rowSpan").unwrap_or(1).max(1),
                     col_span: at(span, "colSpan").unwrap_or(1).max(1),
                     header: cell.attribute("header") == Some("1"),
+                    height: at(cell.child(Ns::Paragraph, "cellSz"), "height")
+                        .map_or(0, |height: u32| height.cast_signed().max(0)),
                     paragraphs: self.list(cell, depth),
                 });
             }
@@ -770,13 +780,21 @@ fn float(element: Element<'_>) -> Option<Float> {
     })
 }
 
-fn body_top(section: Element<'_>) -> Option<i32> {
-    let margin = section
-        .child(Ns::Paragraph, "pagePr")?
-        .child(Ns::Paragraph, "margin")?;
-    let top = margin.number("top").unwrap_or(0);
-    let header = margin.number("header").unwrap_or(0);
-    Some(top.saturating_add(header).cast_signed())
+fn page_body(section: Element<'_>) -> Option<PageBody> {
+    let page = section.child(Ns::Paragraph, "pagePr")?;
+    let margin = page.child(Ns::Paragraph, "margin")?;
+    let at = |element: Element<'_>, name: &str| element.number(name).unwrap_or(0).cast_signed();
+    let paper = if page.attribute("landscape") == Some("NARROWLY") {
+        at(page, "width")
+    } else {
+        at(page, "height")
+    };
+    let top = at(margin, "top").saturating_add(at(margin, "header"));
+    let bottom = at(margin, "bottom").saturating_add(at(margin, "footer"));
+    Some(PageBody {
+        top,
+        height: paper.saturating_sub(top).saturating_sub(bottom),
+    })
 }
 
 fn treated_as_char(element: Element<'_>) -> bool {

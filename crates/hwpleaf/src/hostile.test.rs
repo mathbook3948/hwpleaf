@@ -302,3 +302,26 @@ fn many_headers_cost_work_in_proportion() {
         paragraphs(0, &many)
     });
 }
+
+#[test]
+fn a_tall_table_on_a_tiny_page_passes_no_more_pages_than_its_lines() {
+    let build = |n: usize| {
+        let cells: Vec<Cell> = (0..u16::try_from(n).unwrap())
+            .map(|row| crate::fixture::cell(row, 0, "x").height(u32::MAX >> 1))
+            .collect();
+        paragraphs(
+            0,
+            &[
+                Para::new().control(2, b"secd", crate::fixture::section_with_paper(1, 1, 0, 0)),
+                Para::new().lines(&[(0, 0)]).control(
+                    11,
+                    b"tbl ",
+                    crate::fixture::split_table(1, u16::try_from(n).unwrap(), &cells, 1),
+                ),
+            ],
+        )
+    };
+    assert_linear(build);
+    let text = crate::to_markdown(&file_of(build(200))).unwrap();
+    assert!(text.matches("<!-- page").count() <= 201);
+}

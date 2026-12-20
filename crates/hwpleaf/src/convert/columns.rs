@@ -20,6 +20,10 @@ impl Columns {
         self.current = 1;
     }
 
+    pub(super) fn single(&self) -> bool {
+        self.count == 1
+    }
+
     pub(super) fn page(&mut self) {
         self.current = 1;
     }

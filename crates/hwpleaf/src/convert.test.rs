@@ -30,6 +30,8 @@ use crate::fixture::rectangle_component;
 use crate::fixture::ruby;
 use crate::fixture::section_definition;
 use crate::fixture::section_with_page;
+use crate::fixture::section_with_paper;
+use crate::fixture::split_table;
 use crate::fixture::style;
 use crate::fixture::table;
 use crate::fixture::text_box;
@@ -863,6 +865,108 @@ fn a_moved_box_keeps_the_numbers_of_its_notes_in_source_order() {
     assert_eq!(
         plain(&[para]),
         "box[^2]\n\nbody[^1]\n\n[^1]: body\n[^2]: box\n"
+    );
+}
+
+fn table_over_pages(cells: &[crate::fixture::Cell], attributes: u32) -> String {
+    let rows = u16::try_from(cells.len()).unwrap();
+    plain(&[
+        Para::new().control(2, b"secd", section_with_paper(1, 10000, 0, 0)),
+        Para::new().lines(&[(1000, 0)]).control(
+            11,
+            b"tbl ",
+            split_table(1, rows, cells, attributes),
+        ),
+        Para::new().text("after").lines(&[(500, 0)]),
+    ])
+}
+
+fn rows_of(count: u16, height: u32) -> Vec<crate::fixture::Cell> {
+    (0..count)
+        .map(|row| cell(row, 0, &format!("r{row}")).height(height))
+        .collect()
+}
+
+fn page_of_after(markdown: &str) -> &str {
+    let at = markdown.find("\n\nafter").unwrap();
+    let start = markdown[..at].rfind("<!-- page ").unwrap();
+    &markdown[start..at]
+}
+
+#[test]
+fn a_table_split_between_rows_passes_the_pages_its_rows_fill() {
+    assert_eq!(
+        page_of_after(&table_over_pages(&rows_of(6, 4000), 2)),
+        "<!-- page 3 -->"
+    );
+}
+
+#[test]
+fn a_table_that_repeats_its_header_rows_fills_fewer_rows_on_each_later_page() {
+    let mut cells = rows_of(6, 4000);
+    cells[0] = cell(0, 0, "head").height(4000).header();
+    assert_eq!(
+        page_of_after(&table_over_pages(&cells, 2 | 4)),
+        "<!-- page 5 -->"
+    );
+}
+
+#[test]
+fn a_table_split_anywhere_splits_a_row_taller_than_a_page() {
+    assert_eq!(
+        page_of_after(&table_over_pages(
+            &[cell(0, 0, "r0").height(25000).paras(vec![
+                Para::new().text("a"),
+                Para::new().text("b"),
+                Para::new().text("c"),
+            ])],
+            1
+        )),
+        "<!-- page 3 -->"
+    );
+}
+
+#[test]
+fn a_table_passes_no_more_pages_than_its_cells_have_lines() {
+    assert_eq!(
+        page_of_after(&table_over_pages(&rows_of(1, 25000), 1)),
+        "<!-- page 2 -->"
+    );
+}
+
+#[test]
+fn rows_that_only_merged_cells_fill_count_the_height_of_those_cells() {
+    let cells = vec![
+        cell(0, 0, "a").height(4000),
+        cell(1, 0, "b").height(12000).span(3, 1),
+        cell(4, 0, "c").height(4000),
+    ];
+    assert_eq!(
+        page_of_after(&table_over_pages(&cells, 1)),
+        "<!-- page 3 -->"
+    );
+}
+
+#[test]
+fn a_merged_cell_that_starts_below_the_first_row_of_its_group_counts_the_rows_above_it() {
+    let cells = vec![
+        cell(0, 0, "a").height(4000),
+        cell(1, 0, "p").height(3000),
+        cell(1, 1, "q").height(3000).span(2, 1),
+        cell(2, 0, "r").height(9000).span(2, 1),
+        cell(4, 0, "c").height(4000),
+    ];
+    assert_eq!(
+        page_of_after(&table_over_pages(&cells, 1)),
+        "<!-- page 3 -->"
+    );
+}
+
+#[test]
+fn a_table_never_split_passes_no_page_inside_it() {
+    assert_eq!(
+        page_of_after(&table_over_pages(&rows_of(6, 4000), 0)),
+        "<!-- page 2 -->"
     );
 }
 

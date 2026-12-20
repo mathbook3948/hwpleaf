@@ -518,6 +518,7 @@ pub(crate) struct Cell {
     pub(crate) row_span: u16,
     pub(crate) col_span: u16,
     pub(crate) header: bool,
+    pub(crate) height: u32,
     pub(crate) paras: Vec<Para>,
 }
 
@@ -528,6 +529,7 @@ pub(crate) fn cell(row: u16, col: u16, text: &str) -> Cell {
         row_span: 1,
         col_span: 1,
         header: false,
+        height: 0,
         paras: vec![Para::new().text(text)],
     }
 }
@@ -536,6 +538,11 @@ impl Cell {
     pub(crate) fn span(mut self, row_span: u16, col_span: u16) -> Self {
         self.row_span = row_span;
         self.col_span = col_span;
+        self
+    }
+
+    pub(crate) fn height(mut self, height: u32) -> Self {
+        self.height = height;
         self
     }
 
@@ -557,11 +564,17 @@ pub(crate) fn table(
     cells: &[Cell],
     caption_bytes: &[u8],
 ) -> Vec<u8> {
-    table_placed(level, rows, cols, cells, caption_bytes, false)
+    table_placed(level, rows, cols, cells, caption_bytes, 0, 0)
+}
+
+const PARAGRAPH_RELATIVE: u32 = 2 << 3;
+
+pub(crate) fn split_table(level: u16, rows: u16, cells: &[Cell], attributes: u32) -> Vec<u8> {
+    table_placed(level, rows, 1, cells, &[], PARAGRAPH_RELATIVE, attributes)
 }
 
 pub(crate) fn in_line_table(level: u16, cells: &[Cell]) -> Vec<u8> {
-    table_placed(level, 1, 1, cells, &[], true)
+    table_placed(level, 1, 1, cells, &[], 1, 0)
 }
 
 fn table_placed(
@@ -570,13 +583,14 @@ fn table_placed(
     cols: u16,
     cells: &[Cell],
     caption_bytes: &[u8],
-    in_line: bool,
+    placement_attributes: u32,
+    attributes: u32,
 ) -> Vec<u8> {
     let mut placement = common("");
-    placement[0] = u8::from(in_line);
+    placement[0..4].copy_from_slice(&placement_attributes.to_le_bytes());
     let mut out = control_header(level, b"tbl ", &placement);
     out.extend(caption_bytes);
-    let mut data = vec![0u8; 4];
+    let mut data = attributes.to_le_bytes().to_vec();
     data.extend(rows.to_le_bytes());
     data.extend(cols.to_le_bytes());
     out.extend(record(0x4D, level + 1, &data));
@@ -586,6 +600,8 @@ fn table_placed(
         tail.extend(cell.row.to_le_bytes());
         tail.extend(cell.col_span.to_le_bytes());
         tail.extend(cell.row_span.to_le_bytes());
+        tail.extend(0u32.to_le_bytes());
+        tail.extend(cell.height.to_le_bytes());
         let attributes = if cell.header { HEADER_CELL } else { 0 };
         out.extend(list_header_with(
             level + 1,
@@ -686,8 +702,13 @@ pub(crate) fn section_definition(level: u16, outline: u16, page_start: u16) -> V
 }
 
 pub(crate) fn section_with_page(level: u16, top: u32, header: u32) -> Vec<u8> {
+    section_with_paper(level, 0, top, header)
+}
+
+pub(crate) fn section_with_paper(level: u16, height: u32, top: u32, header: u32) -> Vec<u8> {
     let mut out = control_header(level, b"secd", &[0u8; 30]);
     let mut page = vec![0u8; 40];
+    page[4..8].copy_from_slice(&height.to_le_bytes());
     page[16..20].copy_from_slice(&top.to_le_bytes());
     page[24..28].copy_from_slice(&header.to_le_bytes());
     out.extend(record(0x49, level + 1, &page));
