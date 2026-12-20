@@ -14,6 +14,7 @@ use crate::source::Caption;
 use crate::source::CaptionSide;
 use crate::source::Cell;
 use crate::source::Control;
+use crate::source::Extent;
 use crate::source::Field;
 use crate::source::FieldKind;
 use crate::source::Float;
@@ -36,7 +37,6 @@ use crate::source::Shape;
 use crate::source::ShapeKind;
 use crate::source::Table;
 use crate::source::TableSplit;
-use crate::source::lines_bottom;
 
 const OVERLAP_FRAMES: [(char, Frame); 14] = [
     ('\u{3000}', Frame::None),
@@ -281,12 +281,15 @@ impl<'a> Reader<'_, 'a> {
                 }
                 PARA_LINE_SEG => {
                     let segments = record.data.as_chunks::<LINE_SEGMENT_SIZE>().0;
-                    paragraph.bottom = lines_bottom(segments.iter().map(|segment| {
-                        let mut fields = Fields::new(segment);
-                        fields.seek(LINE_SEGMENT_VERTICAL_AT);
-                        let vertical = fields.u32().cast_signed();
-                        (vertical, fields.u32().cast_signed())
-                    }));
+                    paragraph.extent = Extent::read(
+                        segments.iter().map(|segment| {
+                            let mut fields = Fields::new(segment);
+                            fields.seek(LINE_SEGMENT_VERTICAL_AT);
+                            let vertical = fields.u32().cast_signed();
+                            (vertical, fields.u32().cast_signed())
+                        }),
+                        self.budget,
+                    );
                     if depth == 0 {
                         let lines = segments.iter().map(|segment| {
                             let mut fields = Fields::new(segment);

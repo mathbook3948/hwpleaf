@@ -10,6 +10,7 @@ use crate::source::Caption;
 use crate::source::CaptionSide;
 use crate::source::Cell;
 use crate::source::Control;
+use crate::source::Extent;
 use crate::source::Field;
 use crate::source::FieldKind;
 use crate::source::Float;
@@ -31,7 +32,6 @@ use crate::source::Shape;
 use crate::source::ShapeKind;
 use crate::source::Table;
 use crate::source::TableSplit;
-use crate::source::lines_bottom;
 use crate::xml::Child;
 use crate::xml::Element;
 use crate::xml::Ns;
@@ -290,16 +290,19 @@ impl<'a> Reader<'a> {
                         .elements()
                         .filter(|segment| segment.is(Ns::Paragraph, "lineseg"))
                 };
-                paragraph.bottom = lines_bottom(segments().map(|segment| {
-                    crate::work::add(1);
-                    let at = |name: &str| {
-                        segment
-                            .attribute(name)
-                            .and_then(|text| text.trim().parse().ok())
-                            .unwrap_or(0)
-                    };
-                    (at("vertpos"), at("vertsize"))
-                }));
+                paragraph.extent = Extent::read(
+                    segments().map(|segment| {
+                        crate::work::add(1);
+                        let at = |name: &str| {
+                            segment
+                                .attribute(name)
+                                .and_then(|text| text.trim().parse().ok())
+                                .unwrap_or(0)
+                        };
+                        (at("vertpos"), at("vertsize"))
+                    }),
+                    self.budget,
+                );
                 if depth == 0 {
                     let lines = segments().map(|segment| {
                         let vertical = segment

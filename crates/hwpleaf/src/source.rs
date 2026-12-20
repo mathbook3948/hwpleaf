@@ -407,9 +407,9 @@ pub(crate) struct Paragraph {
     /// The vertical position of its first line below the top of the page's body, as the
     /// program that saved the file laid it out, when the file gives one.
     pub(crate) top: Option<i32>,
-    /// The lowest edge of its lines below the top of the list that holds it, as the program
-    /// that saved the file laid it out, or 0 when the file gives no layout.
-    pub(crate) bottom: i32,
+    /// Where its lines sit in the list that holds it, as the program that saved the file laid
+    /// it out.
+    pub(crate) extent: Extent,
     /// The number of columns of the column definition that the paragraph holds.
     pub(crate) columns: Option<u32>,
     /// Its content in reading order.
@@ -784,14 +784,29 @@ pub(crate) struct Cell {
 }
 
 impl Cell {
-    /// The height the cell takes on the page: the height the file gives, or the height of its
-    /// laid-out lines and its top and bottom margins when those reach lower.
+    /// The height the cell takes on the pages it runs over: the height the file gives, or the
+    /// height of its laid-out lines on each page, summed, and its top and bottom margins when
+    /// those reach lower.
     pub(crate) fn laid_out(stored: i32, margins: i32, paragraphs: &[Paragraph]) -> i32 {
-        let lines = paragraphs
-            .iter()
-            .map(|paragraph| paragraph.bottom)
-            .max()
-            .unwrap_or(0);
+        let mut done = 0i32;
+        let mut open = 0i32;
+        let mut last: Option<i32> = None;
+        for extent in paragraphs.iter().map(|paragraph| &paragraph.extent) {
+            if extent.lines == 0 {
+                continue;
+            }
+            if last.is_some_and(|last| extent.first < last) {
+                done = done.saturating_add(open);
+                open = 0;
+            }
+            open = open.max(extent.first_part);
+            for part in &extent.later_parts {
+                done = done.saturating_add(open);
+                open = *part;
+            }
+            last = Some(extent.last);
+        }
+        let lines = done.saturating_add(open);
         if lines <= 0 {
             return stored.max(0);
         }
@@ -799,14 +814,46 @@ impl Cell {
     }
 }
 
-/// The lowest edge of a paragraph's lines, each given as its vertical position and its height.
-pub(crate) fn lines_bottom(lines: impl IntoIterator<Item = (i32, i32)>) -> i32 {
-    lines
-        .into_iter()
-        .map(|(vertical, height)| vertical.saturating_add(height.max(0)))
-        .max()
-        .unwrap_or(0)
-        .max(0)
+/// Where a paragraph's lines sit in the list that holds it, as the program that saved the file
+/// laid them out, where a line higher than the line before it starts the next page.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Extent {
+    /// The number of its lines, or 0 when the file gives no layout.
+    pub(crate) lines: u32,
+    /// The vertical position of its first line.
+    pub(crate) first: i32,
+    /// The vertical position of its last line.
+    pub(crate) last: i32,
+    /// The lowest edge of its lines on the page its first line is on.
+    pub(crate) first_part: i32,
+    /// The lowest edge of its lines on each later page they run over, in order.
+    pub(crate) later_parts: Vec<i32>,
+}
+
+impl Extent {
+    /// Reads the lines of a paragraph, each as its vertical position and its height.
+    pub(crate) fn read(lines: impl IntoIterator<Item = (i32, i32)>, budget: &mut Budget) -> Self {
+        let mut extent = Self::default();
+        let mut part = 0i32;
+        for (vertical, height) in lines {
+            let bottom = vertical.saturating_add(height.max(0)).max(0);
+            if extent.lines == 0 {
+                extent.first = vertical;
+            } else if vertical < extent.last && budget.bytes(size_of::<i32>()) {
+                extent.later_parts.push(0);
+                part = 0;
+            }
+            part = part.max(bottom);
+            match extent.later_parts.last_mut() {
+                Some(later) => *later = part,
+                None => extent.first_part = part,
+            }
+            extent.last = vertical;
+            extent.lines = extent.lines.saturating_add(1);
+        }
+        extent.later_parts.shrink_to_fit();
+        extent
+    }
 }
 
 /// The caption of a table or a shape.
