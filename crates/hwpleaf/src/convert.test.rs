@@ -806,6 +806,25 @@ fn the_text_of_a_text_box_follows_the_paragraph_that_holds_it() {
 }
 
 #[test]
+fn a_box_in_a_line_numbers_the_notes_of_its_text_before_those_of_its_caption() {
+    let noted = |text: &str| {
+        Para::new()
+            .text(text)
+            .control(17, b"fn  ", note(1, b"fn  ", &[Para::new().text(text)]))
+    };
+    let caption = caption(2, 3, &[noted("cap")]);
+    let boxed = crate::fixture::captioned_in_line_text_box(1, &[noted("body")], &caption);
+    let para = Para::new()
+        .text("all ")
+        .control(11, b"gso ", boxed)
+        .text(" here");
+    assert_eq!(
+        plain(&[para]),
+        "all  here\n\nbody[^1]\n\ncap[^2]\n\n[^1]: body\n[^2]: cap\n"
+    );
+}
+
+#[test]
 fn a_text_box_set_in_a_line_of_text_is_written_in_that_line() {
     let boxed = |paras: &[Para]| crate::fixture::in_line_text_box(1, paras);
     let para = Para::new()
