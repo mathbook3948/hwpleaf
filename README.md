@@ -76,13 +76,13 @@ hwpleaf needs Rust 1.100 or newer. The file may be HWP 5.0 or HWPX, and hwpleaf 
 - **Structure:** headings, paragraphs, emphasis, lists with the labels Hancom Office computes (`1.`, `가.`, `3.1.`), and GitHub tables, with a table inside a table as inline HTML.
 - **Links and notes:** hyperlinks, cross references, footnotes and endnotes, and the table of contents as a nested list.
 - **Pages:** a `<!-- page 2 -->` marker where each page begins, with that page's header and footer.
-- **Equations** as LaTeX, and **distribution documents** (배포용 문서) like any other HWP 5.0 file.
+- **Equations** as LaTeX, **charts** as tables of their data, and **distribution documents** (배포용 문서) like any other HWP 5.0 file.
 
 Colors, fonts, sizes, and layout are left out on purpose. The image files are not extracted: the Markdown gives each picture's path inside the file, such as `BinData/image1.jpg`. HWP 3.x files, documents protected by a password or DRM, and encrypted HWPX packages fail with an error.
 
 ## Untrusted files
 
-An HWP or HWPX file is untrusted input. hwpleaf is written never to panic on one, and it reads within `Limits`. By default one stream may hold 256 MiB after it is decompressed, all streams together 512 MiB, what reading builds from them 1 GiB, and controls may nest 64 levels deep. Pass your own limits through `Options` to `to_markdown_with`:
+An HWP or HWPX file is untrusted input. hwpleaf is written never to panic on one, and it reads within `Limits`. Pass your own limits through `Options` to `to_markdown_with`:
 
 ```rust
 use hwpleaf::{ErrorKind, Limits, Options};
@@ -100,8 +100,6 @@ fn convert(bytes: &[u8]) {
 ```
 
 A failure is an `Error` whose `ErrorKind` says what went wrong. `NotHwp` means the bytes are neither an HWP 5.0 file nor an HWPX package. `Unsupported` means a password, DRM, an encrypted HWPX package, or an HWP 3.x file. `Damaged` means something every document has is missing or broken. `LimitExceeded` means the document passes a limit. A damaged part of the body does not fail: the text read before it is returned.
-
-Every change is tested against the 53 test documents that the authors of hwplib, hwpxlib, and hwp-rs made with their expected Markdown or error, and CI reads every HWP and HWPX file of those projects for panics and timeouts on every change to the reader and once a week. See [tests/corpus](https://github.com/mathbook3948/hwpleaf/tree/main/crates/hwpleaf/tests/corpus).
 
 hwpleaf is in early development, and its API may change before 1.0.
 
