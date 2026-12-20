@@ -126,6 +126,7 @@ struct Converter<'s> {
 struct Around {
     before: Vec<Block>,
     after: Vec<Block>,
+    line: Option<(i32, i32)>,
 }
 
 struct NestingLevel {
@@ -163,6 +164,24 @@ impl Converter<'_> {
         let heap = block.heap();
         if self.budget.node::<Block>(heap) {
             out.push(block);
+        }
+    }
+
+    fn lift(&mut self, inlines: Vec<Inline>, out: &mut Vec<Block>) {
+        let mut kept = Vec::with_capacity(inlines.len());
+        for inline in inlines {
+            if self.budget.node::<Inline>(inline.heap()) {
+                kept.push(inline);
+            }
+        }
+        if !kept.is_empty() {
+            self.block(
+                out,
+                Block::Paragraph(model::Paragraph {
+                    role: Role::Body,
+                    inlines: kept,
+                }),
+            );
         }
     }
 
@@ -336,7 +355,18 @@ impl Converter<'_> {
         }
         let role = self.role(paragraph);
         let entry = matches!(role, Role::ListItem { .. }) && self.toc_level(paragraph).is_some();
-        let mut around = Around::default();
+        let body_top = self
+            .source
+            .sections
+            .get(self.section)
+            .map_or(0, |section| section.body_top);
+        let mut around = Around {
+            line: paragraph
+                .top
+                .filter(|_| self.in_body && paragraph.later_lines.is_empty())
+                .map(|top| (top, body_top)),
+            ..Around::default()
+        };
         let mut inlines = self.inlines(&paragraph.content, &mut around);
         let anchor = links::paragraph_anchor(paragraph.id);
         if paragraph.id != 0
@@ -586,11 +616,26 @@ impl Converter<'_> {
                         let in_text = !in_link
                             && first_text.is_some_and(|first| first < at)
                             && last_text.is_some_and(|last| at < last);
+                        let float = match &**control {
+                            Control::Table(table) => table.float,
+                            Control::Shape(shape) => shape.float,
+                            _ => None,
+                        };
+                        let placed = around.after.len();
                         let produced = match &**control {
                             Control::Table(table) => self.table(table, in_text, &mut around.after),
                             Control::Shape(shape) => self.shape(shape, in_text, around),
                             _ => Vec::new(),
                         };
+                        if frames.len() == 1
+                            && let (Some(float), Some((line, body_top))) = (float, around.line)
+                            && float.above(line, body_top)
+                        {
+                            let mut above = around.after.split_off(placed.min(around.after.len()));
+                            self.lift(produced, &mut around.before);
+                            around.before.append(&mut above);
+                            continue;
+                        }
                         let before = frames.last().and_then(|frame| last_char(&frame.inlines));
                         if joins(before, first_char(&produced)) {
                             self.put(&mut frames, space());

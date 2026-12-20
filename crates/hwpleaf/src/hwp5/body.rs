@@ -16,6 +16,8 @@ use crate::source::Cell;
 use crate::source::Control;
 use crate::source::Field;
 use crate::source::FieldKind;
+use crate::source::Float;
+use crate::source::FloatEdge;
 use crate::source::Frame;
 use crate::source::HeaderFooterKind;
 use crate::source::Inline;
@@ -65,9 +67,12 @@ const FORM_OBJECT: u16 = 0x5B;
 const CTRL_DATA: u16 = 0x57;
 const EQEDIT: u16 = 0x58;
 const MEMO_LIST: u16 = 0x5D;
+const PAGE_DEFINITION: u16 = 0x49;
 const FOOTNOTE_SHAPE: u16 = 0x4A;
 
 const SECTION_DEFINITION: u32 = id(b"secd");
+const PAGE_TOP_MARGIN_AT: usize = 16;
+const PAGE_HEADER_MARGIN_AT: usize = 24;
 const COLUMN_DEFINITION: u32 = id(b"cold");
 const TABLE_CONTROL: u32 = id(b"tbl ");
 const SHAPE_CONTROL: u32 = id(b"gso ");
@@ -137,6 +142,7 @@ pub(crate) fn read_section(
         max_depth: max_depth.min(MAX_DEPTH),
         outline: None,
         page_start: None,
+        body_top: 0,
         memos: Vec::new(),
         master_pages: Vec::new(),
         lines: LinePositions::default(),
@@ -149,6 +155,7 @@ pub(crate) fn read_section(
         outline_numbering: reader.outline,
         page_start: reader.page_start,
         master_pages: Vec::new(),
+        body_top: reader.body_top,
     };
     (section, reader.memos, reader.master_pages)
 }
@@ -159,6 +166,7 @@ struct Reader<'r, 'a> {
     max_depth: usize,
     outline: Option<usize>,
     page_start: Option<u32>,
+    body_top: i32,
     memos: Vec<Memo>,
     master_pages: Vec<MasterPage>,
     lines: LinePositions,
@@ -448,6 +456,9 @@ impl<'a> Reader<'_, 'a> {
                     .map(|(_, pages)| pages);
                 let mut shapes = 0usize;
                 while let Some(child) = self.child(record.level) {
+                    if child.tag == PAGE_DEFINITION && child.level == record.level + 1 {
+                        self.body_top = body_top(child.data);
+                    }
                     if child.tag == FOOTNOTE_SHAPE && child.level == record.level + 1 {
                         let mark = note_mark(child.data);
                         match shapes {
@@ -591,6 +602,7 @@ impl<'a> Reader<'_, 'a> {
     fn table(&mut self, control: Record<'a>, depth: usize) -> Table {
         let mut table = Table {
             in_line: in_line(control.data),
+            float: float(control.data),
             ..Table::default()
         };
         let mut seen_table = false;
@@ -670,6 +682,7 @@ impl<'a> Reader<'_, 'a> {
         shape.description = description;
         shape.caption = caption;
         shape.in_line = in_line(control.data);
+        shape.float = float(control.data);
         shape
     }
 
@@ -828,6 +841,30 @@ fn in_line(data: &[u8]) -> bool {
     let mut fields = Fields::new(data);
     fields.skip(4);
     fields.u32() & 1 != 0
+}
+
+fn float(data: &[u8]) -> Option<Float> {
+    let attributes = le::u32_at(data, 4)?;
+    if attributes & 1 != 0 || (attributes >> 5) & 7 != 0 {
+        return None;
+    }
+    let from = match (attributes >> 3) & 3 {
+        0 => FloatEdge::Paper,
+        1 => FloatEdge::Page,
+        2 => FloatEdge::Paragraph,
+        _ => return None,
+    };
+    Some(Float {
+        from,
+        offset: le::u32_at(data, 8)?.cast_signed(),
+        height: le::u32_at(data, 20)?.cast_signed(),
+    })
+}
+
+fn body_top(data: &[u8]) -> i32 {
+    let top = le::u32_at(data, PAGE_TOP_MARGIN_AT).unwrap_or(0);
+    let header = le::u32_at(data, PAGE_HEADER_MARGIN_AT).unwrap_or(0);
+    top.saturating_add(header).cast_signed()
 }
 
 fn common_description(data: &[u8]) -> String {

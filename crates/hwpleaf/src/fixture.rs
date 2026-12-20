@@ -685,6 +685,15 @@ pub(crate) fn section_definition(level: u16, outline: u16, page_start: u16) -> V
     control_header(level, b"secd", &tail)
 }
 
+pub(crate) fn section_with_page(level: u16, top: u32, header: u32) -> Vec<u8> {
+    let mut out = control_header(level, b"secd", &[0u8; 30]);
+    let mut page = vec![0u8; 40];
+    page[16..20].copy_from_slice(&top.to_le_bytes());
+    page[24..28].copy_from_slice(&header.to_le_bytes());
+    out.extend(record(0x49, level + 1, &page));
+    out
+}
+
 pub(crate) fn section_with_master_pages(level: u16, attributes: u32, lists: &[&[Para]]) -> Vec<u8> {
     let mut tail = attributes.to_le_bytes().to_vec();
     tail.extend([0u8; 26]);
@@ -786,9 +795,27 @@ pub(crate) fn captioned_in_line_text_box(
     text_box_placed(level, paras, true, caption_bytes)
 }
 
+pub(crate) fn floating_text_box(
+    level: u16,
+    paras: &[Para],
+    edge: u32,
+    offset: i32,
+    height: i32,
+) -> Vec<u8> {
+    let mut placement = common("");
+    placement[0..4].copy_from_slice(&(edge << 3).to_le_bytes());
+    placement[4..8].copy_from_slice(&offset.to_le_bytes());
+    placement[16..20].copy_from_slice(&height.to_le_bytes());
+    text_box_with(level, paras, placement, &[])
+}
+
 fn text_box_placed(level: u16, paras: &[Para], in_line: bool, caption_bytes: &[u8]) -> Vec<u8> {
     let mut placement = common("");
     placement[0] = u8::from(in_line);
+    text_box_with(level, paras, placement, caption_bytes)
+}
+
+fn text_box_with(level: u16, paras: &[Para], placement: Vec<u8>, caption_bytes: &[u8]) -> Vec<u8> {
     let mut out = control_header(level, b"gso ", &placement);
     out.extend(caption_bytes);
     out.extend(record(0x4C, level + 1, &id(b"$rec")));
