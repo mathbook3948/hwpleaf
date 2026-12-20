@@ -12,6 +12,7 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 - Write a paragraph of body text whose style is named for an outline level, such as `개요 2`, as a paragraph instead of a heading when it runs over more than two lines, so a report that uses the style for its text no longer turns whole paragraphs into headings.
 - Write the number of a table, figure, or equation caption with the emphasis of the text around it, such as `**[표 1] 대상 업종**` instead of `**[표** 1<strong>] 대상 업종</strong>`.
 - Write the rows of one cell across the top of a table, such as a form's name or a `(단위 : 명)` line, as paragraphs before the table, so the table's header is the row of column names below them instead of a title padded with empty cells.
+- Write the text of a drawn box that sits in a line of text as a character, such as a boxed word in an exam passage, in that line, as a table of one cell in a line already is, instead of after the paragraph with a gap left in the sentence.
 
 ## 0.2.0
 

@@ -1,5 +1,6 @@
 use crate::convert::Around;
 use crate::convert::Converter;
+use crate::convert::tables::text_in_line;
 use crate::model::Inline;
 use crate::source::BinItem;
 use crate::source::CaptionSide;
@@ -34,12 +35,37 @@ fn is_automatic(description: &str) -> bool {
 
 impl Converter<'_> {
     /// The pictures of a shape as images, and its text and caption as blocks around the
-    /// paragraph that holds it.
-    pub(super) fn shape(&mut self, shape: &Shape, around: &mut Around) -> Vec<Inline> {
+    /// paragraph that holds it. When a drawn box without a caption sits in its line `in_text`,
+    /// with text on both sides of it, and its text is one paragraph of body text, that text is
+    /// returned as inlines for the line.
+    pub(super) fn shape(
+        &mut self,
+        shape: &Shape,
+        in_text: bool,
+        around: &mut Around,
+    ) -> Vec<Inline> {
         let mut inlines = Vec::new();
-        self.shape_into(shape, &mut inlines, around);
+        let boxed = in_text && shape.in_line && matches!(shape.kind, ShapeKind::Other);
+        let mut content = Vec::new();
+        if boxed {
+            crate::work::add(1);
+            self.paragraphs(&shape.paragraphs, false, &mut content);
+        } else {
+            self.shape_into(shape, &mut inlines, around);
+        }
         let mut caption = Vec::new();
         self.paragraphs(&shape.caption.paragraphs, false, &mut caption);
+        if boxed {
+            let line = if caption.is_empty() {
+                text_in_line(&mut content)
+            } else {
+                None
+            };
+            match line {
+                Some(mut line) => inlines.append(&mut line),
+                None => around.after.append(&mut content),
+            }
+        }
         match shape.caption.side {
             CaptionSide::Top | CaptionSide::Left => around.before.append(&mut caption),
             CaptionSide::Bottom | CaptionSide::Right => around.after.append(&mut caption),

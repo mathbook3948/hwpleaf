@@ -585,10 +585,8 @@ impl<'a> Reader<'_, 'a> {
     }
 
     fn table(&mut self, control: Record<'a>, depth: usize) -> Table {
-        let mut attributes = Fields::new(control.data);
-        attributes.skip(4);
         let mut table = Table {
-            in_line: attributes.u32() & 1 != 0,
+            in_line: in_line(control.data),
             ..Table::default()
         };
         let mut seen_table = false;
@@ -667,6 +665,7 @@ impl<'a> Reader<'_, 'a> {
         }
         shape.description = description;
         shape.caption = caption;
+        shape.in_line = in_line(control.data);
         shape
     }
 
@@ -819,6 +818,12 @@ fn char_shape_runs(data: &[u8]) -> Vec<(u32, usize)> {
         .collect();
     runs.sort_by_key(|run| run.0);
     runs
+}
+
+fn in_line(data: &[u8]) -> bool {
+    let mut fields = Fields::new(data);
+    fields.skip(4);
+    fields.u32() & 1 != 0
 }
 
 fn common_description(data: &[u8]) -> String {

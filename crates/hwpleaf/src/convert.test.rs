@@ -806,6 +806,48 @@ fn the_text_of_a_text_box_follows_the_paragraph_that_holds_it() {
 }
 
 #[test]
+fn a_box_in_a_line_numbers_the_notes_of_its_text_before_those_of_its_caption() {
+    let noted = |text: &str| {
+        Para::new()
+            .text(text)
+            .control(17, b"fn  ", note(1, b"fn  ", &[Para::new().text(text)]))
+    };
+    let caption = caption(2, 3, &[noted("cap")]);
+    let boxed = crate::fixture::captioned_in_line_text_box(1, &[noted("body")], &caption);
+    let para = Para::new()
+        .text("all ")
+        .control(11, b"gso ", boxed)
+        .text(" here");
+    assert_eq!(
+        plain(&[para]),
+        "all  here\n\nbody[^1]\n\ncap[^2]\n\n[^1]: body\n[^2]: cap\n"
+    );
+}
+
+#[test]
+fn a_text_box_set_in_a_line_of_text_is_written_in_that_line() {
+    let boxed = |paras: &[Para]| crate::fixture::in_line_text_box(1, paras);
+    let para = Para::new()
+        .text("all ")
+        .control(11, b"gso ", boxed(&[Para::new().text("word")]))
+        .text(" here");
+    assert_eq!(plain(&[para]), "all word here\n");
+    let two = Para::new()
+        .text("all ")
+        .control(
+            11,
+            b"gso ",
+            boxed(&[Para::new().text("one"), Para::new().text("two")]),
+        )
+        .text(" here");
+    assert_eq!(plain(&[two]), "all  here\n\none\n\ntwo\n");
+    let at_end = Para::new()
+        .text("end ")
+        .control(11, b"gso ", boxed(&[Para::new().text("word")]));
+    assert_eq!(plain(&[at_end]), "end\n\nword\n");
+}
+
+#[test]
 fn a_group_gives_the_pictures_and_text_of_its_members() {
     let members = vec![
         picture_component(3, 1),

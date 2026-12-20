@@ -576,11 +576,15 @@ impl Converter<'_> {
                         }
                     }
                     Control::FieldEnd => self.close(&mut frames, &mut links),
-                    Control::Table(table) => {
+                    Control::Table(_) | Control::Shape(_) => {
                         let in_text = !in_link
                             && first_text.is_some_and(|first| first < at)
                             && last_text.is_some_and(|last| at < last);
-                        let produced = self.table(table, in_text, &mut around.after);
+                        let produced = match &**control {
+                            Control::Table(table) => self.table(table, in_text, &mut around.after),
+                            Control::Shape(shape) => self.shape(shape, in_text, around),
+                            _ => Vec::new(),
+                        };
                         let before = frames.last().and_then(|frame| last_char(&frame.inlines));
                         if joins(before, first_char(&produced)) {
                             self.put(&mut frames, space());
@@ -682,7 +686,7 @@ impl Converter<'_> {
                 self.table(table, false, &mut around.after);
                 Vec::new()
             }
-            Control::Shape(shape) => self.shape(shape, around),
+            Control::Shape(shape) => self.shape(shape, false, around),
             Control::Equation {
                 script, caption, ..
             } => {

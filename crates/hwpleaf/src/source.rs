@@ -737,6 +737,8 @@ pub(crate) struct Shape {
     pub(crate) description: String,
     /// Its caption.
     pub(crate) caption: Caption,
+    /// Whether the shape sits in its line as a character does.
+    pub(crate) in_line: bool,
 }
 
 /// What a shape is.

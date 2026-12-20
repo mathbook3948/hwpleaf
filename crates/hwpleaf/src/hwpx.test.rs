@@ -581,6 +581,18 @@ fn the_text_of_a_text_box_follows_the_paragraph_that_holds_it() {
 }
 
 #[test]
+fn a_text_box_treated_as_a_character_between_text_is_written_in_its_line() {
+    let rect = format!(
+        "<hp:rect><hp:pos treatAsChar=\"1\"/><hp:drawText>{}</hp:drawText></hp:rect>",
+        sub_list(&text("word"))
+    );
+    assert_eq!(
+        markdown(&p(&run(0, &(t("all ") + &rect + &t(" here"))))),
+        "all word here\n"
+    );
+}
+
+#[test]
 fn an_equation_is_its_script_with_its_description_kept_apart() {
     let eq = "<hp:equation><hp:shapeComment>desc</hp:shapeComment><hp:script>a over b</hp:script></hp:equation>";
     let document = read_document(&one(&p(&run(0, eq))));
