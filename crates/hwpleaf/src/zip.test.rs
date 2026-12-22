@@ -22,6 +22,34 @@ fn crc32_matches_the_known_check_value() {
     assert_eq!(crc32(b""), 0);
 }
 
+fn crc32_bit_by_bit(data: &[u8]) -> u32 {
+    let mut crc = u32::MAX;
+    for byte in data {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                0xEDB8_8320 ^ (crc >> 1)
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+#[test]
+fn crc32_of_every_length_matches_the_bit_by_bit_sum() {
+    assert_eq!(
+        crc32(b"The quick brown fox jumps over the lazy dog"),
+        0x414F_A339
+    );
+    let data: Vec<u8> = (0..300u32).map(|n| (n * 151 + 7) as u8).collect();
+    for length in 0..data.len() {
+        let head = &data[..length];
+        assert_eq!(crc32(head), crc32_bit_by_bit(head), "{length}");
+    }
+}
+
 #[test]
 fn reads_stored_and_deflated_entries() {
     let text = "deflate me ".repeat(500);
@@ -132,6 +160,17 @@ fn a_lying_uncompressed_size_never_inflates_past_the_declared_size() {
         kind(archive.read("a.txt")),
         ErrorKind::Damaged | ErrorKind::LimitExceeded
     ));
+}
+
+#[test]
+fn a_declared_size_no_deflate_data_of_that_length_can_reach_is_damage() {
+    let mut bytes = zip(&[("a.txt", b"hello")], true);
+    let header = position(&bytes, &CENTRAL_HEADER.to_le_bytes());
+    bytes[header + 24..header + 28].copy_from_slice(&(1024u32 * 1024).to_le_bytes());
+    let mut archive = open(&bytes).unwrap();
+    let error = archive.read("a.txt").unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Damaged);
+    assert!(error.to_string().contains("decompresses to 5 bytes"));
 }
 
 #[test]

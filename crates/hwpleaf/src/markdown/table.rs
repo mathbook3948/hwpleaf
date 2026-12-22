@@ -198,20 +198,36 @@ pub(super) fn render_table(rows: &[Row], budget: &mut Budget) -> String {
     if grid.columns == 0 {
         return String::new();
     }
-    let mut lines = Vec::new();
+    let mut out = String::new();
     for (index, row) in grid.rows.iter().enumerate() {
-        let mut cells: Vec<&str> = row.iter().map(String::as_str).collect();
-        if index == 0 {
-            cells.resize(grid.columns, "");
-        } else if cells.is_empty() {
-            cells.push("");
+        let columns = if index == 0 {
+            grid.columns
+        } else {
+            row.len().max(1)
+        };
+        if index > 0 {
+            out.push('\n');
         }
-        lines.push(format!("| {} |", cells.join(" | ")));
+        push_line(&mut out, columns, |column| {
+            row.get(column).map_or("", String::as_str)
+        });
         if index == 0 {
-            lines.push(format!("| {} |", vec!["---"; grid.columns].join(" | ")));
+            out.push('\n');
+            push_line(&mut out, columns, |_| "---");
         }
     }
-    lines.join("\n")
+    out
+}
+
+fn push_line<'a>(out: &mut String, columns: usize, cell: impl Fn(usize) -> &'a str) {
+    out.push_str("| ");
+    for column in 0..columns {
+        if column > 0 {
+            out.push_str(" | ");
+        }
+        out.push_str(cell(column));
+    }
+    out.push_str(" |");
 }
 
 fn span(cell: &Cell) -> usize {
@@ -254,8 +270,8 @@ fn cell_text(cell: &Cell) -> String {
     };
     let mut out = String::new();
     let mut list = CellList::default();
-    for block in &joined_lines(&cell.blocks, context) {
-        let part = match &**block {
+    for (block, written) in joined_lines(&cell.blocks, context) {
+        let part = match &*block {
             Block::Paragraph(paragraph) => match &paragraph.role {
                 Role::ListItem { depth, marker } => {
                     let text = inline_text(&paragraph.inlines, context, false);
@@ -274,7 +290,7 @@ fn cell_text(cell: &Cell) -> String {
                 }
                 Role::Body | Role::Heading { .. } => labelled(
                     &paragraph.role,
-                    inline_text(&paragraph.inlines, context, false),
+                    written.unwrap_or_else(|| inline_text(&paragraph.inlines, context, false)),
                     true,
                 ),
             },
@@ -308,46 +324,54 @@ fn cell_text(cell: &Cell) -> String {
     out
 }
 
-fn joined_lines(blocks: &[Block], context: Context) -> Vec<Cow<'_, Block>> {
+fn joined_lines(blocks: &[Block], context: Context) -> Vec<(Cow<'_, Block>, Option<String>)> {
     let mut out = Vec::with_capacity(blocks.len());
-    let mut run: Vec<&Block> = Vec::new();
+    let mut run: Vec<(&Block, String)> = Vec::new();
     for block in blocks {
-        if let Block::Paragraph(paragraph) = block
-            && paragraph.role == Role::Body
-            && !inline_text(&paragraph.inlines, context, false).is_empty()
-        {
-            run.push(block);
-            continue;
+        let written = match block {
+            Block::Paragraph(paragraph) if paragraph.role == Role::Body => {
+                Some(inline_text(&paragraph.inlines, context, false))
+            }
+            _ => None,
+        };
+        match written {
+            Some(written) if !written.is_empty() => run.push((block, written)),
+            written => {
+                flush_lines(&mut run, &mut out);
+                out.push((Cow::Borrowed(block), written));
+            }
         }
-        flush_lines(&mut run, &mut out);
-        out.push(Cow::Borrowed(block));
     }
     flush_lines(&mut run, &mut out);
     out
 }
 
-fn flush_lines<'a>(run: &mut Vec<&'a Block>, out: &mut Vec<Cow<'a, Block>>) {
-    match run.as_slice() {
-        [] => {}
-        [only] => out.push(Cow::Borrowed(*only)),
-        blocks => {
-            let mut inlines = Vec::new();
-            for block in blocks {
-                let Block::Paragraph(paragraph) = block else {
-                    continue;
-                };
-                if !inlines.is_empty() {
-                    inlines.push(Inline::LineBreak);
-                }
-                inlines.extend(trimmed(&paragraph.inlines).iter().cloned());
-            }
-            out.push(Cow::Owned(Block::Paragraph(Paragraph {
-                role: Role::Body,
-                inlines,
-            })));
-        }
+fn flush_lines<'a>(
+    run: &mut Vec<(&'a Block, String)>,
+    out: &mut Vec<(Cow<'a, Block>, Option<String>)>,
+) {
+    if run.len() < 2 {
+        out.extend(
+            run.drain(..)
+                .map(|(only, written)| (Cow::Borrowed(only), Some(written))),
+        );
+        return;
     }
-    run.clear();
+    let mut inlines = Vec::new();
+    for (block, _) in run.drain(..) {
+        let Block::Paragraph(paragraph) = block else {
+            continue;
+        };
+        if !inlines.is_empty() {
+            inlines.push(Inline::LineBreak);
+        }
+        inlines.extend(trimmed(&paragraph.inlines).iter().cloned());
+    }
+    let joined = Block::Paragraph(Paragraph {
+        role: Role::Body,
+        inlines,
+    });
+    out.push((Cow::Owned(joined), None));
 }
 
 fn trimmed(inlines: &[Inline]) -> &[Inline] {

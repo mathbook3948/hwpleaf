@@ -4,6 +4,11 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+- Decompress each part of an HWPX document into room of its declared size, so the bytes are not moved as the room grows.
+- Read the text of an HWP paragraph without copying it twice on the way, which reads HWP documents a little faster.
+- Write the text of a table cell once instead of twice, which reads documents of large tables about 1.1 times as fast.
+- Write the text of paragraphs and table cells faster, about 1.1 times for a whole document, by escaping it straight into the output and looking for a web address only where one can start.
+- Check the CRC-32 of each part of an HWPX document eight bytes at a time, which reads HWPX documents about 1.2 times as fast.
 - Read HWPX documents about 1.3 times as fast, such as 125 ms instead of 165 ms for a report whose section is 12 MB of XML, by keeping the names and values of the XML where the part has them instead of copying each one.
 
 ## 0.2.1

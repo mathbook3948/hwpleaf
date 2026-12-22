@@ -5,6 +5,7 @@ use crate::model::TextStyle;
 
 use super::Context;
 use super::Mode;
+use super::bare_url::BareUrl;
 use super::bare_url::github_links;
 use super::emphasis::Emphasis;
 use super::emphasis::MARK_COUNT;
@@ -140,7 +141,7 @@ fn push_text<'t>(text: &'t str, style: TextStyle, pieces: &mut Vec<Piece<'t>>) {
         style
     };
     let mut rest = text;
-    while let Some(at) = rest.find(['\r', '\n']) {
+    while let Some(at) = rest.bytes().position(|byte| matches!(byte, b'\r' | b'\n')) {
         push_segment(rest.get(..at).unwrap_or_default(), style, pieces);
         pieces.push(Piece::Break);
         let after = rest.get(at..).unwrap_or_default();
@@ -320,7 +321,7 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
         }
     }
     emphasis.close_all(content_end);
-    emphasis.finish(&out)
+    emphasis.finish(out)
 }
 
 fn link_atom(target: &str, inlines: &[Inline], context: Context) -> Option<String> {
@@ -417,9 +418,22 @@ fn escape_into(out: &mut String, text: &str, context: Context, line_start: bool)
         escape_plain(out, text, in_table, line_start, None);
         return;
     }
-    let mut escaped = String::with_capacity(text.len());
+    let start = out.len();
     let mut escapes = Vec::new();
-    escape_plain(&mut escaped, text, in_table, line_start, Some(&mut escapes));
+    escape_plain(out, text, in_table, line_start, Some(&mut escapes));
+    let links = github_links(out.get(start..).unwrap_or_default());
+    let escaped_in = |link: &BareUrl| {
+        let from = start.saturating_add(link.start);
+        let linked = out.get(from..start.saturating_add(link.end));
+        linked.is_some_and(|linked| linked.contains('\\'))
+    };
+    if !links.iter().any(escaped_in) {
+        return;
+    }
+    let escaped = out.split_off(start);
+    for escape in &mut escapes {
+        *escape = escape.saturating_sub(start);
+    }
     let sources: Vec<usize> = escapes
         .iter()
         .enumerate()
@@ -428,7 +442,7 @@ fn escape_into(out: &mut String, text: &str, context: Context, line_start: bool)
     let to_text = |at: usize| at.saturating_sub(escapes.partition_point(|escape| *escape < at));
     let to_escaped = |at: usize| at.saturating_add(sources.partition_point(|source| *source < at));
     let mut copied = 0;
-    for link in github_links(&escaped) {
+    for link in links {
         let start = to_text(link.start);
         let end = to_text(link.end);
         let label_end = to_escaped(end);
@@ -490,32 +504,37 @@ fn escape_plain(
         .take_while(|c| is_digit(*c))
         .map(char::len_utf8)
         .sum::<usize>();
-    for (index, character) in text.char_indices() {
-        let rest = text
-            .get(index.saturating_add(character.len_utf8())..)
-            .unwrap_or_default();
-        let needs_escape = match character {
-            '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '~' | '$' => true,
-            '|' => in_table,
-            '!' => rest.starts_with('['),
-            '&' => starts_entity(rest),
-            '#' | '+' | '-' | '=' => line_start && index == 0,
-            '.' | ')' => {
+    let bytes = text.as_bytes();
+    let mut copied = 0;
+    for (index, byte) in bytes.iter().enumerate() {
+        let after = index.saturating_add(1);
+        let needs_escape = match byte {
+            b'\\' | b'`' | b'*' | b'_' | b'[' | b']' | b'<' | b'>' | b'~' | b'$' => true,
+            b'|' => in_table,
+            b'!' => bytes.get(after) == Some(&b'['),
+            b'&' => starts_entity(text.get(after..).unwrap_or_default()),
+            b'#' | b'+' | b'-' | b'=' => line_start && index == 0,
+            b'.' | b')' => {
                 line_start
                     && leading_digits > 0
                     && index == leading_digits
-                    && rest.chars().next().is_none_or(char::is_whitespace)
+                    && text
+                        .get(after..)
+                        .and_then(|rest| rest.chars().next())
+                        .is_none_or(char::is_whitespace)
             }
             _ => false,
         };
         if needs_escape {
+            out.push_str(text.get(copied..index).unwrap_or_default());
+            copied = index;
             if let Some(escapes) = escapes.as_deref_mut() {
                 escapes.push(out.len());
             }
             out.push('\\');
         }
-        out.push(character);
     }
+    out.push_str(text.get(copied..).unwrap_or_default());
 }
 
 pub(super) fn is_word(character: char) -> bool {

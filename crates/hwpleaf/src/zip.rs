@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
 use miniz_oxide::inflate::TINFLStatus;
-use miniz_oxide::inflate::decompress_to_vec_with_limit;
+use miniz_oxide::inflate::core::DecompressorOxide;
+use miniz_oxide::inflate::core::decompress;
+use miniz_oxide::inflate::core::inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
 
 use crate::budget::Budget;
 use crate::error::Error;
@@ -25,6 +27,7 @@ const SATURATED_32: u32 = 0xFFFF_FFFF;
 const FLAG_ENCRYPTED: u16 = 1;
 const METHOD_STORED: u16 = 0;
 const METHOD_DEFLATED: u16 = 8;
+const MOST_EXPANSION: usize = 1032;
 const WORK_BYTES: usize = 64;
 
 #[derive(Debug)]
@@ -151,13 +154,43 @@ impl<'a> Archive<'a> {
     }
 }
 
-fn inflate(data: &[u8], cap: usize, name: &str) -> Result<Vec<u8>, Error> {
-    decompress_to_vec_with_limit(data, cap).map_err(|failure| match failure.status {
-        TINFLStatus::HasMoreOutput => bad_zip(format!(
+fn inflate(mut data: &[u8], cap: usize, name: &str) -> Result<Vec<u8>, Error> {
+    let too_long = || {
+        bad_zip(format!(
             "the entry {name} decompresses to more than the size it declares"
-        )),
-        _ => bad_zip(format!("the entry {name} is not valid deflate data")),
-    })
+        ))
+    };
+    let mut output = vec![0; cap.min(data.len().saturating_mul(MOST_EXPANSION))];
+    let mut state = Box::<DecompressorOxide>::default();
+    let mut written = 0;
+    loop {
+        let (status, read, wrote) = decompress(
+            &mut state,
+            data,
+            &mut output,
+            written,
+            TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF,
+        );
+        written += wrote;
+        match status {
+            TINFLStatus::Done => {
+                output.truncate(written);
+                return Ok(output);
+            }
+            TINFLStatus::HasMoreOutput => {
+                data = data.get(read..).ok_or_else(too_long)?;
+                if output.len() >= cap {
+                    return Err(too_long());
+                }
+                output.resize(output.len().saturating_mul(2).min(cap), 0);
+            }
+            _ => {
+                return Err(bad_zip(format!(
+                    "the entry {name} is not valid deflate data"
+                )));
+            }
+        }
+    }
 }
 
 fn find_end_record(bytes: &[u8]) -> Result<usize, Error> {
@@ -350,10 +383,11 @@ fn normalize_name(raw: &[u8]) -> String {
     name.trim_start_matches('/').to_string()
 }
 
-const CRC_TABLE: [u32; 256] = crc_table();
+const CRC_STRIDE: usize = 8;
+const CRC_TABLES: [[u32; 256]; CRC_STRIDE] = crc_tables();
 
-const fn crc_table() -> [u32; 256] {
-    let mut table = [0u32; 256];
+const fn crc_tables() -> [[u32; 256]; CRC_STRIDE] {
+    let mut tables = [[0u32; 256]; CRC_STRIDE];
     let mut index = 0;
     while index < 256 {
         let mut value = index as u32;
@@ -366,17 +400,41 @@ const fn crc_table() -> [u32; 256] {
             };
             bit += 1;
         }
-        table[index] = value;
+        tables[0][index] = value;
         index += 1;
     }
-    table
+    let mut table = 1;
+    while table < CRC_STRIDE {
+        let mut index = 0;
+        while index < 256 {
+            let before = tables[table - 1][index];
+            tables[table][index] = tables[0][(before & 0xFF) as usize] ^ (before >> 8);
+            index += 1;
+        }
+        table += 1;
+    }
+    tables
 }
 
 pub(crate) fn crc32(data: &[u8]) -> u32 {
+    let [t0, t1, t2, t3, t4, t5, t6, t7] = &CRC_TABLES;
+    let at =
+        |table: &[u32; 256], byte: u8| table.get(usize::from(byte)).copied().unwrap_or_default();
     let mut crc = SATURATED_32;
-    for &byte in data {
-        let index = usize::from((crc as u8) ^ byte);
-        crc = CRC_TABLE.get(index).copied().unwrap_or_default() ^ (crc >> 8);
+    let (strides, rest) = data.as_chunks::<CRC_STRIDE>();
+    for &[a, b, c, d, e, f, g, h] in strides {
+        let [i, j, k, l] = (crc ^ u32::from_le_bytes([a, b, c, d])).to_le_bytes();
+        crc = at(t7, i)
+            ^ at(t6, j)
+            ^ at(t5, k)
+            ^ at(t4, l)
+            ^ at(t3, e)
+            ^ at(t2, f)
+            ^ at(t1, g)
+            ^ at(t0, h);
+    }
+    for &byte in rest {
+        crc = at(t0, (crc as u8) ^ byte) ^ (crc >> 8);
     }
     !crc
 }
