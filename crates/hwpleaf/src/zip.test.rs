@@ -163,6 +163,17 @@ fn a_lying_uncompressed_size_never_inflates_past_the_declared_size() {
 }
 
 #[test]
+fn a_declared_size_no_deflate_data_of_that_length_can_reach_is_damage() {
+    let mut bytes = zip(&[("a.txt", b"hello")], true);
+    let header = position(&bytes, &CENTRAL_HEADER.to_le_bytes());
+    bytes[header + 24..header + 28].copy_from_slice(&(1024u32 * 1024).to_le_bytes());
+    let mut archive = open(&bytes).unwrap();
+    let error = archive.read("a.txt").unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Damaged);
+    assert!(error.to_string().contains("decompresses to 5 bytes"));
+}
+
+#[test]
 fn encrypted_and_unknown_methods_fail_only_when_read() {
     let mut bytes = zip(&[("a.txt", b"x"), ("b.txt", b"y")], false);
     let first = position(&bytes, &CENTRAL_HEADER.to_le_bytes());

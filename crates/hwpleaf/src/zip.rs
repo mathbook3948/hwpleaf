@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
 use miniz_oxide::inflate::TINFLStatus;
-use miniz_oxide::inflate::decompress_to_vec_with_limit;
+use miniz_oxide::inflate::core::DecompressorOxide;
+use miniz_oxide::inflate::core::decompress;
+use miniz_oxide::inflate::core::inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
 
 use crate::budget::Budget;
 use crate::error::Error;
@@ -25,6 +27,7 @@ const SATURATED_32: u32 = 0xFFFF_FFFF;
 const FLAG_ENCRYPTED: u16 = 1;
 const METHOD_STORED: u16 = 0;
 const METHOD_DEFLATED: u16 = 8;
+const MOST_EXPANSION: usize = 1032;
 const WORK_BYTES: usize = 64;
 
 #[derive(Debug)]
@@ -151,13 +154,43 @@ impl<'a> Archive<'a> {
     }
 }
 
-fn inflate(data: &[u8], cap: usize, name: &str) -> Result<Vec<u8>, Error> {
-    decompress_to_vec_with_limit(data, cap).map_err(|failure| match failure.status {
-        TINFLStatus::HasMoreOutput => bad_zip(format!(
+fn inflate(mut data: &[u8], cap: usize, name: &str) -> Result<Vec<u8>, Error> {
+    let too_long = || {
+        bad_zip(format!(
             "the entry {name} decompresses to more than the size it declares"
-        )),
-        _ => bad_zip(format!("the entry {name} is not valid deflate data")),
-    })
+        ))
+    };
+    let mut output = vec![0; cap.min(data.len().saturating_mul(MOST_EXPANSION))];
+    let mut state = Box::<DecompressorOxide>::default();
+    let mut written = 0;
+    loop {
+        let (status, read, wrote) = decompress(
+            &mut state,
+            data,
+            &mut output,
+            written,
+            TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF,
+        );
+        written += wrote;
+        match status {
+            TINFLStatus::Done => {
+                output.truncate(written);
+                return Ok(output);
+            }
+            TINFLStatus::HasMoreOutput => {
+                data = data.get(read..).ok_or_else(too_long)?;
+                if output.len() >= cap {
+                    return Err(too_long());
+                }
+                output.resize(output.len().saturating_mul(2).min(cap), 0);
+            }
+            _ => {
+                return Err(bad_zip(format!(
+                    "the entry {name} is not valid deflate data"
+                )));
+            }
+        }
+    }
 }
 
 fn find_end_record(bytes: &[u8]) -> Result<usize, Error> {
