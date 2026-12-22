@@ -1828,6 +1828,18 @@ fn a_memo_field_finds_its_memo_in_another_section_when_its_own_has_none() {
     assert_eq!(text.matches("[^c1]: **Lee** kept").count(), 1, "{text}");
 }
 
+fn master_pages_shown(text: &str) -> Vec<&str> {
+    text.split("<!-- page ")
+        .skip(1)
+        .map(|page| {
+            page.split("<!-- master page -->\n")
+                .nth(1)
+                .and_then(|rest| rest.split('\n').next())
+                .unwrap_or("")
+        })
+        .collect()
+}
+
 fn with_master_pages(attributes: u32, lists: &[&[Para]]) -> Para {
     Para::new().control(2, b"secd", section_with_master_pages(1, attributes, lists))
 }
@@ -1869,19 +1881,11 @@ fn a_numbered_master_page_wins_over_the_last_page_and_the_last_over_parity() {
         Para::new().page_start().text("four"),
     ];
     let text = plain(&paras);
-    let pages: Vec<&str> = text.split("<!-- page ").skip(1).collect();
-    let shown: Vec<&str> = pages
-        .iter()
-        .map(|page| {
-            page.split("<!-- master page -->\n")
-                .nth(1)
-                .unwrap()
-                .split('\n')
-                .next()
-                .unwrap()
-        })
-        .collect();
-    assert_eq!(shown, ["odd", "second", "odd", "last"], "{text}");
+    assert_eq!(
+        master_pages_shown(&text),
+        ["odd", "second", "odd", "last"],
+        "{text}"
+    );
 }
 
 #[test]
@@ -1918,18 +1922,8 @@ fn each_section_shows_its_own_last_and_numbered_master_pages() {
         ],
     );
     let text = crate::to_markdown(&bytes).unwrap();
-    let shown: Vec<&str> = text
-        .split("<!-- page ")
-        .skip(1)
-        .map(|page| {
-            page.split("<!-- master page -->\n")
-                .nth(1)
-                .and_then(|rest| rest.split('\n').next())
-                .unwrap_or("")
-        })
-        .collect();
     assert_eq!(
-        shown,
+        master_pages_shown(&text),
         ["first one", "last one", "first two", "last two"],
         "{text}"
     );
