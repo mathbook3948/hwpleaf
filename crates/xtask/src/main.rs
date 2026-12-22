@@ -4,6 +4,7 @@ mod forbidden_chars;
 mod hooks;
 mod manifest;
 mod readme;
+mod systems;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -23,9 +24,10 @@ fn main() -> ExitCode {
         "hooks" => hooks::check(&workspace_root),
         "manifest" => manifest::check(&workspace_root),
         "readme" => readme::check(&workspace_root),
+        "systems" => systems::run(&workspace_root),
         _ => {
             eprintln!(
-                "usage: xtask <commit-msg|commits|forbidden-chars|docs|docs-write|hooks|manifest|readme>"
+                "usage: xtask <commit-msg|commits|forbidden-chars|docs|docs-write|hooks|manifest|readme|systems>"
             );
             return ExitCode::from(2);
         }
