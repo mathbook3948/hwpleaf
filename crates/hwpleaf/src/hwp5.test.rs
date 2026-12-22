@@ -270,10 +270,7 @@ fn an_ole_object_that_keeps_a_chart_is_its_table_whether_its_storage_is_compress
     prefixed.extend(&storage);
     let mut shapes = Shapes::plain();
     shapes.bin_data = vec![storage_data(1)];
-    let section = paragraphs(
-        0,
-        &[Para::new().text("Figure").control(11, b"gso ", ole(1, 1))],
-    );
+    let section = paragraphs(0, &[Para::new().text("Figure").drawing(ole(1, 1))]);
     let expected = "Figure\n\n|  | A |\n| --- | --- |\n| x | 1 |\n";
     let plain = hwp_with_streams(
         0,
@@ -306,10 +303,7 @@ fn an_older_chart_is_the_table_of_its_data_sheet() {
     prefixed.extend(&storage);
     let mut shapes = Shapes::plain();
     shapes.bin_data = vec![storage_data(1)];
-    let section = paragraphs(
-        0,
-        &[Para::new().text("Figure").control(11, b"gso ", ole(1, 1))],
-    );
+    let section = paragraphs(0, &[Para::new().text("Figure").drawing(ole(1, 1))]);
     let file = hwp_with_streams(
         0,
         &doc_info(&shapes),
@@ -328,10 +322,7 @@ fn an_ole_object_without_a_chart_or_without_its_storage_adds_nothing() {
     shapes.bin_data = vec![storage_data(1), storage_data(2)];
     let section = paragraphs(
         0,
-        &[Para::new()
-            .text("a")
-            .control(11, b"gso ", ole(1, 1))
-            .control(11, b"gso ", ole(1, 2))],
+        &[Para::new().text("a").drawing(ole(1, 1)).drawing(ole(1, 2))],
     );
     let other = compound_streams(&[("Contents", b"own chart data")]);
     let file = hwp_with_streams(
@@ -347,16 +338,11 @@ fn an_ole_object_without_a_chart_or_without_its_storage_adds_nothing() {
 fn text_art_is_the_text_it_draws_one_line_per_line() {
     let section = paragraphs(
         0,
-        &[Para::new()
-            .text("Logo")
-            .control(11, b"gso ", text_art(1, "Big\r\nnews"))],
+        &[Para::new().text("Logo").drawing(text_art(1, "Big\r\nnews"))],
     );
     let file = hwp_with(0, &info(), &[section]);
     assert_eq!(crate::to_markdown(&file).unwrap(), "Logo\n\nBig\\\nnews\n");
-    let ending = paragraphs(
-        0,
-        &[Para::new().control(11, b"gso ", text_art(1, "Big\r\n"))],
-    );
+    let ending = paragraphs(0, &[Para::new().drawing(text_art(1, "Big\r\n"))]);
     let file = hwp_with(0, &info(), &[ending]);
     assert_eq!(crate::to_markdown(&file).unwrap(), "Big\n");
 }
