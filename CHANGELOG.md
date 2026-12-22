@@ -4,6 +4,7 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+- Check the CRC-32 of each part of an HWPX document eight bytes at a time, which reads HWPX documents about 1.2 times as fast.
 - Read HWPX documents about 1.3 times as fast, such as 125 ms instead of 165 ms for a report whose section is 12 MB of XML, by keeping the names and values of the XML where the part has them instead of copying each one.
 
 ## 0.2.1
