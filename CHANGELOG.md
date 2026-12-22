@@ -4,6 +4,8 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+## 0.2.1
+
 - Count the pages a table row taller than a page runs over, such as a regulation's comparison table whose one row of amended articles fills three pages, instead of counting the row as one page.
 - Count a table cell as tall as its text runs, not only the height saved for it, so a long table of wrapped rows, such as a training syllabus over fifteen pages, passes the pages it fills in the print.
 - Count the pages a long table runs over, such as a regulation's table of delegated duties spanning five pages, so the page markers and page numbers after it match the print instead of falling behind by every page the table fills.
