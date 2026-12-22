@@ -15,7 +15,6 @@ pub(crate) struct Document {
 /// The content of a header or a footer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Running {
-    /// Its content.
     pub(crate) blocks: Vec<Block>,
     /// Whether it shows the number of the page it is on.
     pub(crate) numbered: bool,
@@ -24,20 +23,15 @@ pub(crate) struct Running {
 /// Which of the two a running text is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RunningKind {
-    /// At the top of pages.
     Header,
-    /// At the bottom of pages.
     Footer,
 }
 
 /// The pages a running text applies to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Pages {
-    /// Every page.
     Both,
-    /// Even pages.
     Even,
-    /// Odd pages.
     Odd,
 }
 
@@ -46,7 +40,6 @@ pub(crate) enum Pages {
 pub(crate) enum Block {
     /// A paragraph, heading, or list item.
     Paragraph(Paragraph),
-    /// A table.
     Table(Table),
     /// The start of a new page, where the file records one. It starts a page only when the page
     /// before it has content.
@@ -57,7 +50,6 @@ pub(crate) enum Block {
     /// From the page that holds it on, the header or footer at this index of
     /// [`Document::running`] shows on the pages it applies to.
     Running {
-        /// Header or footer.
         kind: RunningKind,
         /// The pages it applies to.
         pages: Pages,
@@ -67,11 +59,8 @@ pub(crate) enum Block {
     /// The header, the footer, the master page, or some of them are hidden on the page that
     /// holds this.
     Hide {
-        /// Whether the header is hidden.
         header: bool,
-        /// Whether the footer is hidden.
         footer: bool,
-        /// Whether the master page is hidden.
         master_page: bool,
     },
     /// From here, a new section's pages show these master pages of [`Document::running`] behind
@@ -120,16 +109,12 @@ impl Block {
 /// A paragraph and the role its shape gives it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Paragraph {
-    /// What the paragraph is.
     pub(crate) role: Role,
-    /// Its content.
     pub(crate) inlines: Vec<Inline>,
 }
 
-/// What a paragraph is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Role {
-    /// Body text.
     Body,
     /// A heading of level 1 to 6.
     Heading {
@@ -142,15 +127,12 @@ pub(crate) enum Role {
     ListItem {
         /// The nesting depth, 0 for the outermost list.
         depth: u8,
-        /// The marker before the item.
         marker: Marker,
     },
 }
 
-/// The marker before a list item.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Marker {
-    /// A bullet.
     Bullet,
     /// A plain decimal number followed by a period, such as `3.`.
     Number(u32),
@@ -165,7 +147,6 @@ pub(crate) struct Table {
     pub(crate) rows: Vec<Row>,
 }
 
-/// A table row.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Row {
     /// The cells that start in this row, in grid order from the left. A grid slot that a cell
@@ -173,7 +154,6 @@ pub(crate) struct Row {
     pub(crate) cells: Vec<Cell>,
 }
 
-/// A table cell.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Cell {
     /// The content, shown in every grid slot the cell covers.
@@ -189,16 +169,13 @@ pub(crate) struct Cell {
 pub(crate) enum Inline {
     /// A run of text in one style.
     Text {
-        /// The text.
         text: String,
         /// Its emphasis.
         style: TextStyle,
     },
     /// A hyperlink to a URL or, for a target that starts with `#`, a bookmark.
     Link {
-        /// The target.
         target: String,
-        /// The linked content.
         inlines: Vec<Inline>,
     },
     /// The start of a bookmark that a link in the document points to.
@@ -207,10 +184,8 @@ pub(crate) enum Inline {
     Ruby {
         /// The text the guide annotates.
         base: String,
-        /// The guide.
         reading: String,
     },
-    /// A line break inside the paragraph.
     LineBreak,
     /// A reference to the note at this index of [`Document::notes`].
     NoteRef(usize),
@@ -254,35 +229,26 @@ impl Inline {
 /// The emphasis of a run of text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct TextStyle {
-    /// Bold.
     pub(crate) bold: bool,
-    /// Italic.
     pub(crate) italic: bool,
-    /// Struck through.
     pub(crate) strike: bool,
     /// Underlined, other than a link's own underline.
     pub(crate) underline: bool,
-    /// Raised or lowered.
     pub(crate) vertical: Vertical,
-    /// Inline code.
     pub(crate) code: bool,
 }
 
 /// Where a run sits relative to the baseline.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum Vertical {
-    /// On the baseline.
     #[default]
     Baseline,
-    /// Raised.
     Superscript,
-    /// Lowered.
     Subscript,
 }
 
 /// A footnote or endnote.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Note {
-    /// Its content.
     pub(crate) blocks: Vec<Block>,
 }
