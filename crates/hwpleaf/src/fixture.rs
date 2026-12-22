@@ -426,6 +426,34 @@ impl Para {
         self
     }
 
+    pub(crate) fn table(self, table: Vec<u8>) -> Self {
+        self.control(11, b"tbl ", table)
+    }
+
+    pub(crate) fn drawing(self, object: Vec<u8>) -> Self {
+        self.control(11, b"gso ", object)
+    }
+
+    pub(crate) fn equation(self, script: &str) -> Self {
+        self.control(11, b"eqed", equation(1, script))
+    }
+
+    pub(crate) fn footnote(self, paras: &[Para]) -> Self {
+        self.control(17, b"fn  ", note(1, b"fn  ", paras))
+    }
+
+    pub(crate) fn endnote(self, paras: &[Para]) -> Self {
+        self.control(17, b"en  ", note(1, b"en  ", paras))
+    }
+
+    pub(crate) fn field(self, name: &[u8; 4], command: &str) -> Self {
+        self.control(3, name, field(1, name, command))
+    }
+
+    pub(crate) fn number(self, kind: u32, number: u16) -> Self {
+        self.control(18, b"atno", auto_number(1, kind, number))
+    }
+
     pub(crate) fn field_end(self) -> Self {
         self.inline_control(4)
     }
@@ -787,11 +815,7 @@ pub(crate) fn picture(
 ) -> Vec<u8> {
     let mut out = control_header(level, b"gso ", &common(description));
     out.extend(caption_bytes);
-    out.extend(record(0x4C, level + 1, &id(b"$pic")));
-    let mut data = vec![0u8; 71];
-    data.extend(bin_item.to_le_bytes());
-    data.extend([0u8; 8]);
-    out.extend(record(0x55, level + 2, &data));
+    out.extend(picture_component(level + 1, bin_item));
     out
 }
 
@@ -863,9 +887,7 @@ fn text_box_placed(level: u16, paras: &[Para], in_line: bool, caption_bytes: &[u
 fn text_box_with(level: u16, paras: &[Para], placement: Vec<u8>, caption_bytes: &[u8]) -> Vec<u8> {
     let mut out = control_header(level, b"gso ", &placement);
     out.extend(caption_bytes);
-    out.extend(record(0x4C, level + 1, &id(b"$rec")));
-    out.extend(list_header(level + 2, paras.len(), &[]));
-    out.extend(paragraphs(level + 2, paras));
+    out.extend(rectangle_component(level + 1, paras));
     out.extend(record(0x4F, level + 2, &[0u8; 33]));
     out
 }

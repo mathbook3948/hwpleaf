@@ -140,7 +140,7 @@ fn many_cells(count: usize) -> Built {
     let cells: Vec<Cell> = (0..count)
         .map(|at| fixture::cell(u16::try_from(at % 60_000).unwrap(), 0, "x"))
         .collect();
-    let para = Para::new().control(11, b"tbl ", table(1, 60_000, 1, &cells, &[]));
+    let para = Para::new().table(table(1, 60_000, 1, &cells, &[]));
     plain(paragraphs(0, &[para]))
 }
 
@@ -150,7 +150,7 @@ fn spanning_labels(count: usize) -> Built {
     for column in 0..rows {
         cells.push(fixture::cell(0, column, "L").span(rows, 1));
     }
-    let para = Para::new().control(11, b"tbl ", table(1, rows, rows, &cells, &[]));
+    let para = Para::new().table(table(1, rows, rows, &cells, &[]));
     plain(paragraphs(0, &[para]))
 }
 
