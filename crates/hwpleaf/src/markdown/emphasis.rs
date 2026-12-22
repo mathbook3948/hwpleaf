@@ -189,10 +189,11 @@ impl Emphasis {
         });
     }
 
-    pub(super) fn finish(self, text: &str) -> String {
+    pub(super) fn finish(self, text: String) -> String {
         if self.events.is_empty() {
-            return text.to_string();
+            return text;
         }
+        let text = text.as_str();
         let mut ends = vec![(0, 0); self.spans];
         for (index, event) in self.events.iter().enumerate() {
             if let Some(end) = ends.get_mut(event.span) {
