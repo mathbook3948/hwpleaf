@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use crate::budget::Budget;
 use crate::le;
 
@@ -129,12 +131,23 @@ impl<'a> Fields<'a> {
 }
 
 /// Text from UTF-16 code units, with bad units replaced and noncharacters dropped.
-pub(crate) fn decode_units(units: &[u16]) -> String {
-    crate::source::without_noncharacters(&String::from_utf16_lossy(units)).into_owned()
+pub(crate) fn decode_units(units: impl Iterator<Item = u16> + Clone) -> String {
+    let characters = || {
+        char::decode_utf16(units.clone())
+            .map(|character| character.unwrap_or(char::REPLACEMENT_CHARACTER))
+    };
+    let mut text = String::with_capacity(characters().map(char::len_utf8).sum());
+    text.extend(characters());
+    let kept = match crate::source::without_noncharacters(&text) {
+        Cow::Owned(kept) => Some(kept),
+        Cow::Borrowed(_) => None,
+    };
+    kept.unwrap_or(text)
 }
 
 fn decode_utf16(bytes: &[u8]) -> String {
-    decode_units(&le::units(bytes))
+    let pairs = bytes.as_chunks::<2>().0;
+    decode_units(pairs.iter().map(|pair| u16::from_le_bytes(*pair)))
 }
 
 #[cfg(test)]

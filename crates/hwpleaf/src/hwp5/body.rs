@@ -188,6 +188,8 @@ struct Reader<'r, 'a> {
     note_marks: NoteMarks,
 }
 
+const FIRST_ROOM: usize = 4;
+
 type Pending = HashMap<u32, VecDeque<Option<Control>>>;
 
 impl<'a> Reader<'_, 'a> {
@@ -228,7 +230,7 @@ impl<'a> Reader<'_, 'a> {
 
     fn list(&mut self, header: Record<'a>, depth: usize) -> Vec<Paragraph> {
         let wanted = usize::from(Fields::new(header.data).u16());
-        let mut paragraphs = Vec::new();
+        let mut paragraphs = Vec::with_capacity(wanted.min(FIRST_ROOM));
         while let Some(child) = self.child(header.level) {
             if child.tag == PARA_HEADER && paragraphs.len() < wanted {
                 paragraphs.push(self.paragraph(child, depth));
@@ -364,16 +366,16 @@ impl<'a> Reader<'_, 'a> {
     }
 
     fn content(&mut self, text: &[u8], runs: &[(u32, usize)], mut queues: Pending) -> Vec<Inline> {
-        let mut out = Vec::new();
         if !self.budget.bytes(text.len().saturating_mul(2)) {
-            return out;
+            return Vec::new();
         }
-        let units = le::units(text);
-        let mut buffer: Vec<u16> = Vec::new();
+        let mut out = Vec::with_capacity(runs.len().clamp(1, FIRST_ROOM));
+        let units = text.as_chunks::<2>().0;
+        let mut buffer: Vec<u16> = Vec::with_capacity(units.len());
         let mut buffer_shape = 0usize;
         let mut run = 0usize;
         let mut position = 0usize;
-        while let Some(&unit) = units.get(position) {
+        while let Some(unit) = units.get(position).map(|pair| u16::from_le_bytes(*pair)) {
             if !self.budget.alive() {
                 break;
             }
@@ -410,7 +412,7 @@ impl<'a> Reader<'_, 'a> {
                 9 => self.push(&mut out, Inline::Tab),
                 4 => self.push(&mut out, Inline::Control(Box::new(Control::FieldEnd))),
                 1..=3 | 11 | 12 | 14..=18 | 21..=23 => {
-                    let wanted = embedded_id(&units, position);
+                    let wanted = embedded_id(units, position);
                     let mut next = queues.get_mut(&wanted).and_then(VecDeque::pop_front);
                     if next.is_none() && unit == FIELD_START && wanted == MEMO_FIELD {
                         next = queues.get_mut(&UNKNOWN_FIELD).and_then(VecDeque::pop_front);
@@ -440,7 +442,7 @@ impl<'a> Reader<'_, 'a> {
         if buffer.is_empty() {
             return;
         }
-        let text = decode_units(buffer);
+        let text = decode_units(buffer.iter().copied());
         buffer.clear();
         self.push(out, Inline::Text { text, char_shape });
     }
@@ -857,9 +859,10 @@ impl<'a> Reader<'_, 'a> {
     }
 }
 
-fn embedded_id(units: &[u16], position: usize) -> u32 {
-    let low = units.get(position.saturating_add(1)).copied().unwrap_or(0);
-    let high = units.get(position.saturating_add(2)).copied().unwrap_or(0);
+fn embedded_id(units: &[[u8; 2]], position: usize) -> u32 {
+    let unit = |at: usize| units.get(at).map_or(0, |pair| u16::from_le_bytes(*pair));
+    let low = unit(position.saturating_add(1));
+    let high = unit(position.saturating_add(2));
     u32::from(low) | (u32::from(high) << 16)
 }
 
