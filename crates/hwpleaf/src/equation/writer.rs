@@ -7,6 +7,7 @@ use super::words::FontKind;
 use super::words::FracKind;
 use crate::work;
 
+#[derive(Default)]
 struct Out {
     buffer: String,
     after_control_word: bool,
@@ -15,15 +16,6 @@ struct Out {
 }
 
 impl Out {
-    fn new() -> Self {
-        Self {
-            buffer: String::new(),
-            after_control_word: false,
-            takes_optional_argument: false,
-            font: FontKind::Italic,
-        }
-    }
-
     fn push(&mut self, piece: &str) {
         let Some(first) = piece.chars().next() else {
             return;
@@ -133,8 +125,10 @@ impl Out {
             Node::Sqrt { index, body } => {
                 self.push("\\sqrt");
                 if let Some(index) = index {
-                    let mut inner = Out::new();
-                    inner.font = self.font;
+                    let mut inner = Out {
+                        font: self.font,
+                        ..Out::default()
+                    };
                     inner.seq(index);
                     if !inner.buffer.is_empty() {
                         self.push("[");
@@ -334,7 +328,7 @@ fn escape_into(out: &mut String, c: char) {
 }
 
 pub(super) fn write(seq: &Seq) -> String {
-    let mut out = Out::new();
+    let mut out = Out::default();
     out.seq(seq);
     if out.buffer.is_empty() {
         out.buffer.push_str("{}");

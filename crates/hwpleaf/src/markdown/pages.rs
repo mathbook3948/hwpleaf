@@ -117,47 +117,24 @@ pub(super) fn render_pages(document: &Document, budget: &mut Budget) -> String {
         if shown > 1 {
             out.push(&format!("<!-- page {number} -->"), Kind::Other);
         }
-        if let Some(text) = running_for(
-            document,
-            page.slots.header_for(number),
-            number,
-            body,
-            &mut showings,
-            budget,
-        ) {
-            out.push(
-                &format!("<!-- header -->\n{text}\n<!-- /header -->"),
-                Kind::Other,
-            );
-        }
-        if let Some(text) = running_for(
-            document,
+        let mut show = |index: Option<usize>, name: &str, body: usize, out: &mut Blocks| {
+            if let Some(text) = running_for(document, index, number, body, &mut showings, budget) {
+                out.push(
+                    &format!("<!-- {name} -->\n{text}\n<!-- /{name} -->"),
+                    Kind::Other,
+                );
+            }
+        };
+        show(page.slots.header_for(number), "header", body, &mut out);
+        show(
             page.master_for(&masters, number),
-            number,
+            "master page",
             body,
-            &mut showings,
-            budget,
-        ) {
-            out.push(
-                &format!("<!-- master page -->\n{text}\n<!-- /master page -->"),
-                Kind::Other,
-            );
-        }
+            &mut out,
+        );
         out.push(&page.text, Kind::Other);
         body = body.saturating_add(page.text.len());
-        if let Some(text) = running_for(
-            document,
-            page.slots.footer_for(number),
-            number,
-            body,
-            &mut showings,
-            budget,
-        ) {
-            out.push(
-                &format!("<!-- footer -->\n{text}\n<!-- /footer -->"),
-                Kind::Other,
-            );
-        }
+        show(page.slots.footer_for(number), "footer", body, &mut out);
     }
     out.take()
 }

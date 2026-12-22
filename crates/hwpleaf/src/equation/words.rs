@@ -56,8 +56,9 @@ impl DecorKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum FontKind {
+    #[default]
     Italic,
     Roman,
     Bold,
