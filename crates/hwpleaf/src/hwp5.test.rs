@@ -24,6 +24,11 @@ fn info() -> Vec<u8> {
     doc_info(&Shapes::plain())
 }
 
+fn assert_past_limits(file: &[u8], limits: &Limits) {
+    let error = read(file, limits, &mut Budget::new(limits)).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+}
+
 fn first_text(document: &Document) -> String {
     match &document.sections[0].paragraphs[0].content[0] {
         crate::source::Inline::Text { text, .. } => text.clone(),
@@ -143,12 +148,7 @@ fn a_stream_larger_than_the_limit_fails_with_the_limit_error() {
         max_stream_bytes: 1000,
         ..Limits::default()
     };
-    assert_eq!(
-        read(&file, &limits, &mut Budget::new(&limits))
-            .unwrap_err()
-            .kind(),
-        ErrorKind::LimitExceeded
-    );
+    assert_past_limits(&file, &limits);
 }
 
 #[test]
@@ -158,12 +158,7 @@ fn a_stream_that_inflates_past_the_limit_fails_before_it_grows() {
         max_stream_bytes: 10_000,
         ..Limits::default()
     };
-    assert_eq!(
-        read(&file, &limits, &mut Budget::new(&limits))
-            .unwrap_err()
-            .kind(),
-        ErrorKind::LimitExceeded
-    );
+    assert_past_limits(&file, &limits);
 }
 
 #[test]
@@ -177,12 +172,7 @@ fn streams_together_past_the_total_limit_fail() {
         max_total_bytes: 4000,
         ..Limits::default()
     };
-    assert_eq!(
-        read(&file, &limits, &mut Budget::new(&limits))
-            .unwrap_err()
-            .kind(),
-        ErrorKind::LimitExceeded
-    );
+    assert_past_limits(&file, &limits);
 }
 
 #[test]
@@ -193,12 +183,7 @@ fn more_records_than_the_limit_fail() {
         max_records: 20,
         ..Limits::default()
     };
-    assert_eq!(
-        read(&file, &limits, &mut Budget::new(&limits))
-            .unwrap_err()
-            .kind(),
-        ErrorKind::LimitExceeded
-    );
+    assert_past_limits(&file, &limits);
 }
 
 #[test]

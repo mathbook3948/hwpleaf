@@ -24,6 +24,13 @@ fn read_document(bytes: &[u8]) -> Document {
     read(bytes, &Limits::default(), &mut Budget::unlimited()).unwrap()
 }
 
+fn control(document: &Document, at: usize) -> &Control {
+    match &document.sections[0].paragraphs[0].content[at] {
+        Inline::Control(control) => control,
+        other => panic!("no control: {other:?}"),
+    }
+}
+
 fn kind(bytes: &[u8]) -> ErrorKind {
     crate::to_markdown(bytes).unwrap_err().kind()
 }
@@ -467,11 +474,8 @@ fn a_table_has_cells_by_address_and_spans() {
     assert!(md.starts_with("| head |  | x |"), "{md}");
     assert!(md.contains("| a | b | c |"), "{md}");
     let document = read_document(&one(&p(&run(0, &table(&rows)))));
-    let crate::source::Inline::Control(control) = &document.sections[0].paragraphs[0].content[0]
-    else {
-        panic!("no control");
-    };
-    let crate::source::Control::Table(table) = &**control else {
+    let control = control(&document, 0);
+    let crate::source::Control::Table(table) = control else {
         panic!("no table");
     };
     assert_eq!((table.rows, table.cols, table.cells.len()), (2, 1, 5));
@@ -604,15 +608,12 @@ fn a_text_box_treated_as_a_character_between_text_is_written_in_its_line() {
 fn an_equation_is_its_script_with_its_description_kept_apart() {
     let eq = "<hp:equation><hp:shapeComment>desc</hp:shapeComment><hp:script>a over b</hp:script></hp:equation>";
     let document = read_document(&one(&p(&run(0, eq))));
-    let crate::source::Inline::Control(control) = &document.sections[0].paragraphs[0].content[0]
-    else {
-        panic!("no control");
-    };
+    let control = control(&document, 0);
     let crate::source::Control::Equation {
         script,
         description,
         ..
-    } = &**control
+    } = control
     else {
         panic!("no equation");
     };
@@ -732,11 +733,9 @@ fn a_dutmal_is_ruby_text_with_its_main_and_sub_text() {
         "a <ruby>\u{6F22}\u{5B57}<rt>kanji</rt></ruby> b\n"
     );
     let document = read_document(&one(&body));
-    let Inline::Control(control) = &document.sections[0].paragraphs[0].content[1] else {
-        panic!("no control");
-    };
+    let control = control(&document, 1);
     assert_eq!(
-        **control,
+        *control,
         Control::Ruby {
             base: "\u{6F22}\u{5B57}".to_string(),
             reading: "kanji".to_string(),
@@ -758,11 +757,9 @@ fn a_compose_is_its_characters_in_plain_text() {
     let body = p(&run(0, &(t("x ") + compose + &t(" y"))));
     assert_eq!(markdown(&body), "x AB y\n");
     let document = read_document(&one(&body));
-    let Inline::Control(control) = &document.sections[0].paragraphs[0].content[1] else {
-        panic!("no control");
-    };
+    let control = control(&document, 1);
     assert_eq!(
-        **control,
+        *control,
         Control::Overlap {
             text: "AB".to_string(),
             frame: Frame::None
@@ -1240,10 +1237,8 @@ fn finished_lists_hold_no_room_beyond_their_items() {
     let document = read_document(&one(&p(&run(0, &table(&rows)))));
     let paragraphs = &document.sections[0].paragraphs;
     assert_eq!(paragraphs.capacity(), paragraphs.len());
-    let crate::source::Inline::Control(control) = &paragraphs[0].content[0] else {
-        panic!("no control");
-    };
-    let Control::Table(table) = &**control else {
+    let control = control(&document, 0);
+    let Control::Table(table) = control else {
         panic!("no table");
     };
     assert_eq!(table.cells.capacity(), table.cells.len());
