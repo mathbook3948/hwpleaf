@@ -36,7 +36,6 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
         )
     })?;
     let tree = Tree::parse(&header, limits.max_depth, budget, &KEEP_BLANK)?;
-    drop(header);
     let refs = head::read(&tree, &mut document, budget);
     drop(tree);
     budget.check()?;
@@ -81,7 +80,6 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
             continue;
         };
         let tree = Tree::parse(&data, limits.max_depth, budget, &KEEP_BLANK)?;
-        drop(data);
         let (mut section, master_refs) =
             body::read_section(&tree, &refs, &bins, &charts, limits.max_depth, budget);
         drop(tree);
@@ -131,7 +129,6 @@ fn read_master(
         return Ok(None);
     };
     let tree = Tree::parse(&data, limits.max_depth, budget, &KEEP_BLANK)?;
-    drop(data);
     Ok(body::read_master_page(
         &tree,
         refs,
