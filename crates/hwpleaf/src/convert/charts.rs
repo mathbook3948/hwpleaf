@@ -3,11 +3,10 @@ use std::collections::BTreeSet;
 use std::collections::HashMap;
 
 use crate::convert::Converter;
+use crate::convert::body;
 use crate::model::Block;
 use crate::model::Cell;
 use crate::model::Inline;
-use crate::model::Paragraph;
-use crate::model::Role;
 use crate::model::Row;
 use crate::model::Table;
 use crate::model::TextStyle;
@@ -29,7 +28,7 @@ impl Converter<'_> {
                     ..TextStyle::default()
                 },
             );
-            self.block(out, paragraph(vec![title]));
+            self.block(out, body(vec![title]));
         }
         let mut others: Vec<(ChartAxis, &str)> = chart
             .axes
@@ -58,7 +57,7 @@ impl Converter<'_> {
                 ),
                 text(&format!(" {title}"), TextStyle::default()),
             ];
-            self.block(out, paragraph(line));
+            self.block(out, body(line));
         }
     }
 
@@ -111,10 +110,7 @@ impl Converter<'_> {
         for content in texts {
             let mut blocks = Vec::new();
             if !content.is_empty() {
-                self.block(
-                    &mut blocks,
-                    paragraph(vec![text(content, TextStyle::default())]),
-                );
+                self.block(&mut blocks, body(vec![text(content, TextStyle::default())]));
             }
             if self.budget.node::<Cell>(content.len()) {
                 cells.push(Cell {
@@ -126,13 +122,6 @@ impl Converter<'_> {
         }
         Row { cells }
     }
-}
-
-fn paragraph(inlines: Vec<Inline>) -> Block {
-    Block::Paragraph(Paragraph {
-        role: Role::Body,
-        inlines,
-    })
 }
 
 fn text(text: &str, style: TextStyle) -> Inline {
