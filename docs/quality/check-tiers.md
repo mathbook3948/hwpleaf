@@ -10,6 +10,7 @@ Every change is reviewed against the same rules, so the rules live in tools that
 
 - Every pull request runs `mise run check`, and merges only when it passes.
 - A pull request runs on macOS and Windows only when a file it changes can behave differently there, since those runners are scarce, and every push to `main` runs all three systems and keeps an issue open while one fails.
+- A run that GitHub cancelled for want of a free runner alone is started again, up to six attempts.
 - The Git hooks run the same tasks locally: the fast checks before a commit and the full check before a push.
 - Pull requests merge by squash, so the pull request title is the commit subject on `main` and is checked as one.
 - Code has no comments, and doc comments document only items with a visibility modifier, which ast-grep rules in `guards/` check.
