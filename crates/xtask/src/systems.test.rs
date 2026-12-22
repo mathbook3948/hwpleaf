@@ -130,6 +130,7 @@ fn a_file_that_can_change_the_build_runs_on_every_system() {
         "crates/reader/build.rs",
         "crates/reader/src/removed.rs",
         ".github/workflows/check.yml",
+        "crates/xtask/src/systems.rs",
         ".gitattributes",
         "mise.toml",
     ] {

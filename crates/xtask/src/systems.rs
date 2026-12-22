@@ -25,7 +25,8 @@ const PLATFORM_WORDS: [&str; 9] = [
     "unix",
 ];
 const BUILD_SCRIPT_CONDITION: &str = "CARGO_CFG_";
-const CHECK_WORKFLOW: &str = ".github/workflows/check.yml";
+const DECIDES_THE_SYSTEMS: [&str; 2] =
+    [".github/workflows/check.yml", "crates/xtask/src/systems.rs"];
 const SAME_ON_EVERY_SYSTEM: [&str; 6] = [
     ".claude/",
     ".github/",
@@ -80,7 +81,7 @@ fn needs_every_system(changed: &[&str], sources: &BTreeMap<String, String>) -> b
     let platform = Platform::of(sources);
     changed.iter().any(|path| {
         let file = path.rsplit('/').next().unwrap_or_default();
-        if *path == CHECK_WORKFLOW || BUILD_FILES.contains(&file) {
+        if DECIDES_THE_SYSTEMS.contains(path) || BUILD_FILES.contains(&file) {
             true
         } else if path.ends_with(".rs") {
             !sources.contains_key(*path) || platform.holds(path)
