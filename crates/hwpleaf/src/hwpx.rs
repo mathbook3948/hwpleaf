@@ -16,7 +16,6 @@ use crate::limits::Limits;
 use crate::source::BinItem;
 use crate::source::Document;
 use crate::source::MasterPage;
-use crate::source::ole_references;
 use crate::xml::Tree;
 use crate::zip::Archive;
 
@@ -115,7 +114,7 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
             "the ZIP archive has no HWPX section, so it is not an HWPX document",
         ));
     }
-    read_storage_charts(&mut archive, &mut document, limits, budget)?;
+    document.read_storage_charts(limits, budget, |path| archive.read(path).ok().flatten())?;
     Ok(document)
 }
 
@@ -173,32 +172,6 @@ fn read_charts(
     }
     budget.check()?;
     Ok(charts)
-}
-
-fn read_storage_charts(
-    archive: &mut Archive<'_>,
-    document: &mut Document,
-    limits: &Limits,
-    budget: &mut Budget,
-) -> Result<(), Error> {
-    let max_bytes = usize::try_from(limits.max_stream_bytes).unwrap_or(usize::MAX);
-    let used = ole_references(&document.sections, document.bin_items.len());
-    for (item, used) in document.bin_items.iter_mut().zip(used) {
-        let BinItem::Storage { path, chart } = item else {
-            continue;
-        };
-        let Some(data) = used.then(|| archive.read(path).ok().flatten()).flatten() else {
-            continue;
-        };
-        let read = chart::from_storage(&data, max_bytes, limits.max_depth, budget);
-        drop(data);
-        budget.check()?;
-        if let Some(read) = read {
-            *chart = Some(document.charts.len());
-            document.charts.push(read);
-        }
-    }
-    Ok(())
 }
 
 fn is_chart_part(name: &str) -> bool {

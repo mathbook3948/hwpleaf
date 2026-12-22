@@ -180,7 +180,7 @@ fn a_table_gives_its_cells_with_addresses_spans_and_paragraphs() {
             paras: vec![Para::new().text("c"), Para::new().text("d")],
         },
     ];
-    let para = Para::new().control(11, b"tbl ", crate::fixture::table(1, 2, 4, &cells, &[]));
+    let para = Para::new().table(crate::fixture::table(1, 2, 4, &cells, &[]));
     let section = read(&para.bytes(0));
     let table = only_table(&section);
     assert_eq!((table.rows, table.cols), (2, 4));
@@ -205,7 +205,7 @@ fn a_cell_whose_paragraphs_are_children_of_its_list_header_reads_the_same() {
     tail.extend([0u8; 8]);
     out.extend(crate::fixture::list_header(2, 1, &tail[..0]));
     out.extend(crate::fixture::paragraphs(3, &[Para::new().text("nested")]));
-    let para = Para::new().control(11, b"tbl ", out);
+    let para = Para::new().table(out);
     let section = read(&para.bytes(0));
     let table = only_table(&section);
     assert_eq!(table.cells[0].paragraphs.len(), 1);
@@ -218,7 +218,7 @@ fn a_cell_list_header_with_a_lying_paragraph_count_reads_what_is_there() {
     out.extend(record(0x4D, 2, &[0, 0, 0, 0, 1, 0, 1, 0]));
     out.extend(crate::fixture::list_header(2, 60000, &[]));
     out.extend(crate::fixture::paragraphs(2, &[Para::new().text("only")]));
-    let para = Para::new().control(11, b"tbl ", out);
+    let para = Para::new().table(out);
     let section = read(&para.bytes(0));
     assert_eq!(only_table(&section).cells[0].paragraphs.len(), 1);
 }
@@ -226,9 +226,7 @@ fn a_cell_list_header_with_a_lying_paragraph_count_reads_what_is_there() {
 #[test]
 fn a_hyperlink_field_gives_its_target_without_the_escapes_and_options() {
     let command = "http\\://a.b/c\\;d;1;0;0;";
-    let para = Para::new()
-        .control(3, b"%hlk", crate::fixture::field(1, b"%hlk", command))
-        .field_end();
+    let para = Para::new().field(b"%hlk", command).field_end();
     let section = read(&para.bytes(0));
     match &section.paragraphs[0].content[0] {
         Inline::Control(control) => match &**control {
@@ -260,7 +258,7 @@ fn a_bookmark_gives_its_name_from_the_parameter_set() {
 
 #[test]
 fn a_picture_gives_its_binary_item_and_description() {
-    let para = Para::new().control(11, b"gso ", crate::fixture::picture(1, "alt", 4, &[]));
+    let para = Para::new().drawing(crate::fixture::picture(1, "alt", 4, &[]));
     let section = read(&para.bytes(0));
     let Inline::Control(control) = &section.paragraphs[0].content[0] else {
         panic!();
@@ -274,7 +272,7 @@ fn a_picture_gives_its_binary_item_and_description() {
 
 #[test]
 fn an_equation_gives_its_script() {
-    let para = Para::new().control(11, b"eqed", crate::fixture::equation(1, "a over b"));
+    let para = Para::new().equation("a over b");
     let section = read(&para.bytes(0));
     let Inline::Control(control) = &section.paragraphs[0].content[0] else {
         panic!();
@@ -296,7 +294,7 @@ fn nesting_past_the_depth_limit_is_dropped_without_recursing() {
             margins: None,
             paras: vec![inner],
         }];
-        inner = Para::new().control(11, b"tbl ", crate::fixture::table(1, 1, 1, &cells, &[]));
+        inner = Para::new().table(crate::fixture::table(1, 1, 1, &cells, &[]));
     }
     let bytes = inner.bytes(0);
     let (section, _, _) = read_section(&bytes, 8, &mut Budget::unlimited());
@@ -431,7 +429,7 @@ fn finished_lists_hold_no_room_beyond_their_items() {
         crate::fixture::cell(0, 1, "b"),
         crate::fixture::cell(1, 0, "c"),
     ];
-    let para = Para::new().control(11, b"tbl ", crate::fixture::table(1, 2, 2, &cells, &[]));
+    let para = Para::new().table(crate::fixture::table(1, 2, 2, &cells, &[]));
     let section = read(&para.bytes(0));
     let table = only_table(&section);
     assert_eq!(table.cells.capacity(), table.cells.len());

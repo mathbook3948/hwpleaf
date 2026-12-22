@@ -12,8 +12,6 @@ const DRM: u32 = 1 << 4;
 /// What the FileHeader stream says about how to read the rest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Header {
-    /// The version, as the four bytes `major.minor.build.revision`.
-    pub(crate) version: [u8; 4],
     /// Whether the streams are compressed.
     pub(crate) compressed: bool,
     /// Whether the body is in encrypted `ViewText` streams.
@@ -35,8 +33,7 @@ pub(crate) fn read(streams: &mut Streams<'_>) -> Result<Header, Error> {
         ));
     }
     let mut fields = Fields::new(&data);
-    fields.skip(32);
-    let version = fields.u32().to_be_bytes();
+    fields.skip(36);
     let attributes = fields.u32();
     if attributes & PASSWORD != 0 {
         return Err(Error::new(
@@ -51,7 +48,6 @@ pub(crate) fn read(streams: &mut Streams<'_>) -> Result<Header, Error> {
         ));
     }
     Ok(Header {
-        version,
         compressed: attributes & COMPRESSED != 0,
         distribution: attributes & DISTRIBUTION != 0,
     })

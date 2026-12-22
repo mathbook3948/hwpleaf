@@ -125,8 +125,8 @@ fn numeral(digits: &str, ten: &str, number: u32) -> Option<String> {
     }
 }
 
-fn repeated(table: &str, number: u32) -> Option<String> {
-    let table: Vec<char> = table.chars().collect();
+fn letters(number: u32) -> Option<String> {
+    let table: Vec<char> = ('a'..='z').collect();
     let size = u32::try_from(table.len()).ok()?;
     let offset = number.checked_sub(1)?;
     let repeat = offset.checked_div(size)?.saturating_add(1);
@@ -135,10 +135,6 @@ fn repeated(table: &str, number: u32) -> Option<String> {
     }
     let letter = *table.get(usize::try_from(offset.checked_rem(size)?).ok()?)?;
     Some(std::iter::repeat_n(letter, usize::try_from(repeat).ok()?).collect())
-}
-
-fn letters(number: u32) -> Option<String> {
-    repeated("abcdefghijklmnopqrstuvwxyz", number)
 }
 
 fn roman(number: u32) -> Option<String> {

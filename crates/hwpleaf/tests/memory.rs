@@ -140,7 +140,7 @@ fn many_cells(count: usize) -> Built {
     let cells: Vec<Cell> = (0..count)
         .map(|at| fixture::cell(u16::try_from(at % 60_000).unwrap(), 0, "x"))
         .collect();
-    let para = Para::new().control(11, b"tbl ", table(1, 60_000, 1, &cells, &[]));
+    let para = Para::new().table(table(1, 60_000, 1, &cells, &[]));
     plain(paragraphs(0, &[para]))
 }
 
@@ -150,7 +150,7 @@ fn spanning_labels(count: usize) -> Built {
     for column in 0..rows {
         cells.push(fixture::cell(0, column, "L").span(rows, 1));
     }
-    let para = Para::new().control(11, b"tbl ", table(1, rows, rows, &cells, &[]));
+    let para = Para::new().table(table(1, rows, rows, &cells, &[]));
     plain(paragraphs(0, &[para]))
 }
 
@@ -380,114 +380,44 @@ fn assert_bounded<T: Sample>(name: &str, build: fn(usize) -> T, limit: u64, firs
     }
 }
 
-#[test]
-fn empty_records_cost_no_memory() {
-    assert_bounded("zero records", zero_records, 64 * 1024, COUNT);
+macro_rules! bounded {
+    ($($test:ident: $name:literal, $build:expr, $limit:expr, $first:expr;)*) => {
+        $(
+            #[test]
+            fn $test() {
+                assert_bounded($name, $build, $limit, $first);
+            }
+        )*
+    };
 }
 
-#[test]
-fn empty_paragraphs_stay_within_the_limit() {
-    assert_bounded("empty paragraphs", empty_paragraphs, LIMIT, COUNT);
-}
-
-#[test]
-fn text_runs_stay_within_the_limit() {
-    assert_bounded("one character runs", one_character_runs, LIMIT, COUNT);
-}
-
-#[test]
-fn table_cells_stay_within_the_limit() {
-    assert_bounded("cells", many_cells, LIMIT, 2_500);
-}
-
-#[test]
-fn spanning_labels_stay_within_the_limit() {
-    assert_bounded("spanning labels", spanning_labels, LIMIT, 100);
-}
-
-#[test]
-fn controls_without_a_place_in_the_text_stay_within_the_limit() {
-    assert_bounded("unclaimed controls", unclaimed_controls, LIMIT, COUNT);
-}
-
-#[test]
-fn definitions_stay_within_the_limit() {
-    assert_bounded("character shapes", many_shapes, LIMIT, COUNT);
-}
-
-#[test]
-fn a_long_style_name_is_read_once() {
-    assert_bounded("long style names", long_style_names, LIMIT, COUNT);
-}
-
-#[test]
-fn a_footer_on_every_page_stays_within_the_limit() {
-    assert_bounded("paged footers", paged_footers, LIMIT, COUNT / 16);
-}
-
-#[test]
-fn a_footer_of_hollow_paragraphs_on_every_page_stays_within_the_limit() {
-    assert_bounded("hollow footers", hollow_footers, LIMIT, COUNT / 16);
-}
-
-#[test]
-fn many_headers_stay_within_the_limit() {
-    assert_bounded("many headers", many_headers, LIMIT, COUNT / 16);
-}
-
-#[test]
-fn xml_elements_stay_within_the_limit() {
-    assert_bounded("xml elements", xml_elements, LIMIT, COUNT);
-}
-
-#[test]
-fn xml_paragraphs_stay_within_the_limit() {
-    assert_bounded("xml paragraphs", xml_paragraphs, LIMIT, COUNT / 4);
-}
-
-#[test]
-fn xml_text_runs_stay_within_the_limit() {
-    assert_bounded("xml text runs", xml_text_runs, LIMIT, COUNT / 2);
-}
-
-#[test]
-fn xml_cells_stay_within_the_limit() {
-    assert_bounded("xml cells", xml_cells, LIMIT, 2_500);
-}
-
-#[test]
-fn xml_attributes_stay_within_the_limit() {
-    assert_bounded("xml attributes", xml_attributes, LIMIT, COUNT);
-}
-
-#[test]
-fn xml_namespace_declarations_stay_within_the_limit() {
-    assert_bounded("xml namespaces", xml_namespaces, LIMIT, COUNT / 2);
-}
-
-#[test]
-fn deep_legal_xml_nesting_stays_within_the_limit() {
-    assert_bounded("xml deep chains", xml_deep_chains, LIMIT, COUNT);
-}
-
-#[test]
-fn nested_tables_stay_within_the_limit() {
-    assert_bounded("xml nested tables", xml_nested_tables, LIMIT, 600);
-}
-
-#[test]
-fn long_xml_text_stays_within_the_limit() {
-    assert_bounded("xml long text", xml_long_text, LIMIT, COUNT * 10);
-}
-
-#[test]
-fn xml_definitions_stay_within_the_limit() {
-    assert_bounded("xml definitions", xml_definitions, LIMIT, COUNT / 4);
-}
-
-#[test]
-fn manifest_items_stay_within_the_limit() {
-    assert_bounded("manifest items", xml_manifest_items, LIMIT, COUNT / 2);
+bounded! {
+    empty_records_cost_no_memory: "zero records", zero_records, 64 * 1024, COUNT;
+    empty_paragraphs_stay_within_the_limit: "empty paragraphs", empty_paragraphs, LIMIT, COUNT;
+    text_runs_stay_within_the_limit: "one character runs", one_character_runs, LIMIT, COUNT;
+    table_cells_stay_within_the_limit: "cells", many_cells, LIMIT, 2_500;
+    spanning_labels_stay_within_the_limit: "spanning labels", spanning_labels, LIMIT, 100;
+    controls_without_a_place_in_the_text_stay_within_the_limit:
+        "unclaimed controls", unclaimed_controls, LIMIT, COUNT;
+    definitions_stay_within_the_limit: "character shapes", many_shapes, LIMIT, COUNT;
+    a_long_style_name_is_read_once: "long style names", long_style_names, LIMIT, COUNT;
+    a_footer_on_every_page_stays_within_the_limit:
+        "paged footers", paged_footers, LIMIT, COUNT / 16;
+    a_footer_of_hollow_paragraphs_on_every_page_stays_within_the_limit:
+        "hollow footers", hollow_footers, LIMIT, COUNT / 16;
+    many_headers_stay_within_the_limit: "many headers", many_headers, LIMIT, COUNT / 16;
+    xml_elements_stay_within_the_limit: "xml elements", xml_elements, LIMIT, COUNT;
+    xml_paragraphs_stay_within_the_limit: "xml paragraphs", xml_paragraphs, LIMIT, COUNT / 4;
+    xml_text_runs_stay_within_the_limit: "xml text runs", xml_text_runs, LIMIT, COUNT / 2;
+    xml_cells_stay_within_the_limit: "xml cells", xml_cells, LIMIT, 2_500;
+    xml_attributes_stay_within_the_limit: "xml attributes", xml_attributes, LIMIT, COUNT;
+    xml_namespace_declarations_stay_within_the_limit:
+        "xml namespaces", xml_namespaces, LIMIT, COUNT / 2;
+    deep_legal_xml_nesting_stays_within_the_limit: "xml deep chains", xml_deep_chains, LIMIT, COUNT;
+    nested_tables_stay_within_the_limit: "xml nested tables", xml_nested_tables, LIMIT, 600;
+    long_xml_text_stays_within_the_limit: "xml long text", xml_long_text, LIMIT, COUNT * 10;
+    xml_definitions_stay_within_the_limit: "xml definitions", xml_definitions, LIMIT, COUNT / 4;
+    manifest_items_stay_within_the_limit: "manifest items", xml_manifest_items, LIMIT, COUNT / 2;
 }
 
 #[test]

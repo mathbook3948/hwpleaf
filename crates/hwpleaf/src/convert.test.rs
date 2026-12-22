@@ -12,14 +12,11 @@ use crate::fixture::bullet;
 use crate::fixture::caption;
 use crate::fixture::cell;
 use crate::fixture::char_shape;
-use crate::fixture::equation;
-use crate::fixture::field;
 use crate::fixture::floating_text_box;
 use crate::fixture::form;
 use crate::fixture::group;
 use crate::fixture::in_line_table;
 use crate::fixture::markdown;
-use crate::fixture::note;
 use crate::fixture::numbering;
 use crate::fixture::overlap;
 use crate::fixture::para_shape;
@@ -36,6 +33,22 @@ use crate::fixture::style;
 use crate::fixture::table;
 use crate::fixture::text_box;
 
+use crate::fixture::Cell;
+use crate::fixture::auto_number;
+use crate::fixture::bookmark_field;
+use crate::fixture::captioned_in_line_text_box;
+use crate::fixture::column_definition;
+use crate::fixture::control_header;
+use crate::fixture::extended_master_page;
+use crate::fixture::field_with;
+use crate::fixture::hwp;
+use crate::fixture::in_line_text_box;
+use crate::fixture::list_header;
+use crate::fixture::note;
+use crate::fixture::paragraphs;
+use crate::fixture::record;
+use crate::fixture::section_with_master_pages;
+use crate::fixture::section_with_note_marks;
 fn plain(paras: &[Para]) -> String {
     markdown(&Shapes::plain(), paras)
 }
@@ -122,6 +135,11 @@ fn underline_and_baseline_shifts_become_html() {
 fn bold_italic_runs_merge_into_one_span() {
     let para = Para::new().run(0).text("x ").run(1).text("both");
     assert_eq!(styled(&[0, BOLD | ITALIC], &[para]), "x ***both***\n");
+}
+
+fn grid(texts: [&str; 4]) -> Vec<Cell> {
+    let [a, b, c, d] = texts;
+    vec![cell(0, 0, a), cell(0, 1, b), cell(1, 0, c), cell(1, 1, d)]
 }
 
 fn outline_shapes() -> Shapes {
@@ -290,13 +308,8 @@ fn a_paragraph_that_names_a_missing_numbering_is_body_text() {
 
 #[test]
 fn a_table_has_its_first_row_as_the_header() {
-    let cells = vec![
-        cell(0, 0, "a"),
-        cell(0, 1, "b"),
-        cell(1, 0, "c"),
-        cell(1, 1, "d"),
-    ];
-    let para = Para::new().control(11, b"tbl ", table(1, 2, 2, &cells, &[]));
+    let cells = grid(["a", "b", "c", "d"]);
+    let para = Para::new().table(table(1, 2, 2, &cells, &[]));
     assert_eq!(plain(&[para]), "| a | b |\n| --- | --- |\n| c | d |\n");
 }
 
@@ -310,7 +323,7 @@ fn a_cell_that_spans_rows_and_columns_is_shown_once() {
         cell(2, 1, "z"),
         cell(2, 2, "w"),
     ];
-    let para = Para::new().control(11, b"tbl ", table(1, 3, 3, &cells, &[]));
+    let para = Para::new().table(table(1, 3, 3, &cells, &[]));
     assert_eq!(
         plain(&[para]),
         "| wide |  |  |\n| --- | --- | --- |\n| tall | x | y |\n| tall | z | w |\n"
@@ -325,35 +338,20 @@ fn cells_in_file_order_other_than_reading_order_are_sorted_by_address() {
         cell(0, 0, "a"),
         cell(1, 1, "d"),
     ];
-    let para = Para::new().control(11, b"tbl ", table(1, 2, 2, &cells, &[]));
+    let para = Para::new().table(table(1, 2, 2, &cells, &[]));
     assert_eq!(plain(&[para]), "| a | b |\n| --- | --- |\n| c | d |\n");
 }
 
 #[test]
 fn a_table_in_a_cell_is_html() {
-    let inner = Para::new().control(
-        11,
-        b"tbl ",
-        table(
-            1,
-            2,
-            2,
-            &[
-                cell(0, 0, "p"),
-                cell(0, 1, "q"),
-                cell(1, 0, "r"),
-                cell(1, 1, "s"),
-            ],
-            &[],
-        ),
-    );
+    let inner = Para::new().table(table(1, 2, 2, &grid(["p", "q", "r", "s"]), &[]));
     let outer = vec![
         cell(0, 0, "head"),
         cell(0, 1, "side"),
         cell(1, 0, "").paras(vec![Para::new().text("t"), inner]),
         cell(1, 1, "u"),
     ];
-    let para = Para::new().control(11, b"tbl ", table(1, 2, 2, &outer, &[]));
+    let para = Para::new().table(table(1, 2, 2, &outer, &[]));
     let text = plain(&[para]);
     assert!(
         text.contains(
@@ -365,17 +363,12 @@ fn a_table_in_a_cell_is_html() {
 
 #[test]
 fn a_caption_goes_before_or_after_the_table_by_its_side() {
-    let cells = vec![
-        cell(0, 0, "a"),
-        cell(0, 1, "b"),
-        cell(1, 0, "c"),
-        cell(1, 1, "d"),
-    ];
+    let cells = grid(["a", "b", "c", "d"]);
     let below = caption(2, 3, &[Para::new().text("below")]);
     let above = caption(2, 2, &[Para::new().text("above")]);
     let text = plain(&[
-        Para::new().control(11, b"tbl ", table(1, 2, 2, &cells, &below)),
-        Para::new().control(11, b"tbl ", table(1, 2, 2, &cells, &above)),
+        Para::new().table(table(1, 2, 2, &cells, &below)),
+        Para::new().table(table(1, 2, 2, &cells, &above)),
     ]);
     assert_eq!(
         text,
@@ -388,10 +381,10 @@ fn a_box_set_in_a_line_of_text_is_written_in_that_line() {
     let boxed = |text: &str| in_line_table(1, &[cell(0, 0, text)]);
     let para = Para::new()
         .text("see ")
-        .control(11, b"tbl ", boxed("one"))
-        .control(11, b"tbl ", boxed("two"))
+        .table(boxed("one"))
+        .table(boxed("two"))
         .text("and")
-        .control(11, b"tbl ", boxed("three"))
+        .table(boxed("three"))
         .text(" end");
     assert_eq!(plain(&[para]), "see one two and three end\n");
 }
@@ -401,10 +394,10 @@ fn a_box_takes_a_space_only_between_latin_letters_or_digits() {
     let boxed = |text: &str| in_line_table(1, &[cell(0, 0, text)]);
     let para = Para::new()
         .text("\u{C81C}")
-        .control(11, b"tbl ", boxed("3"))
+        .table(boxed("3"))
         .text("\u{C870}(")
-        .control(11, b"tbl ", boxed("12"))
-        .control(11, b"tbl ", boxed("18"))
+        .table(boxed("12"))
+        .table(boxed("18"))
         .text(")");
     assert_eq!(plain(&[para]), "\u{C81C}3\u{C870}(12 18)\n");
 }
@@ -413,13 +406,9 @@ fn a_box_takes_a_space_only_between_latin_letters_or_digits() {
 fn a_box_in_a_link_stays_a_block() {
     let para = Para::new()
         .text("see ")
-        .control(
-            3,
-            b"%hlk",
-            field(1, b"%hlk", "http\\://example.com/;1;0;0;"),
-        )
+        .field(b"%hlk", "http\\://example.com/;1;0;0;")
         .text("a ")
-        .control(11, b"tbl ", in_line_table(1, &[cell(0, 0, "box")]))
+        .table(in_line_table(1, &[cell(0, 0, "box")]))
         .text(" b")
         .field_end()
         .text(" end");
@@ -433,12 +422,10 @@ fn a_box_in_a_link_stays_a_block() {
 fn a_box_at_the_edge_of_its_line_or_out_of_line_stays_a_block() {
     let one = vec![cell(0, 0, "box")];
     let text = plain(&[
-        Para::new()
-            .control(11, b"tbl ", in_line_table(1, &one))
-            .text(" after"),
+        Para::new().table(in_line_table(1, &one)).text(" after"),
         Para::new()
             .text("before ")
-            .control(11, b"tbl ", table(1, 1, 1, &one, &[]))
+            .table(table(1, 1, 1, &one, &[]))
             .text(" after"),
     ]);
     assert_eq!(text, "after\n\nbox\n\nbefore  after\n\nbox\n");
@@ -449,32 +436,15 @@ fn a_table_of_empty_cells_around_one_cell_is_written_as_that_cell() {
     let padded = vec![cell(0, 0, ""), cell(1, 0, "title"), cell(2, 0, " ")];
     let form = vec![cell(0, 0, "name"), cell(1, 0, "")];
     let text = plain(&[
-        Para::new().control(11, b"tbl ", table(1, 3, 1, &padded, &[])),
-        Para::new().control(11, b"tbl ", table(1, 2, 1, &form, &[])),
+        Para::new().table(table(1, 3, 1, &padded, &[])),
+        Para::new().table(table(1, 2, 1, &form, &[])),
     ]);
     assert_eq!(text, "title\n\nname\n");
 }
 
 #[test]
 fn a_frame_of_one_filled_cell_per_row_stacks_its_cells_as_blocks() {
-    let nested = || {
-        Para::new().control(
-            11,
-            b"tbl ",
-            table(
-                1,
-                2,
-                2,
-                &[
-                    cell(0, 0, "p"),
-                    cell(0, 1, "q"),
-                    cell(1, 0, "r"),
-                    cell(1, 1, "s"),
-                ],
-                &[],
-            ),
-        )
-    };
+    let nested = || Para::new().table(table(1, 2, 2, &grid(["p", "q", "r", "s"]), &[]));
     let column = vec![
         cell(2, 0, "tail"),
         cell(0, 0, "title"),
@@ -491,10 +461,10 @@ fn a_frame_of_one_filled_cell_per_row_stacks_its_cells_as_blocks() {
         cell(1, 1, "").paras(vec![nested()]),
     ];
     let text = plain(&[
-        Para::new().control(11, b"tbl ", table(1, 3, 1, &column, &[])),
-        Para::new().control(11, b"tbl ", table(1, 2, 2, &titled, &[])),
-        Para::new().control(11, b"tbl ", table(1, 2, 1, &list, &[])),
-        Para::new().control(11, b"tbl ", table(1, 2, 2, &side, &[])),
+        Para::new().table(table(1, 3, 1, &column, &[])),
+        Para::new().table(table(1, 2, 2, &titled, &[])),
+        Para::new().table(table(1, 2, 1, &list, &[])),
+        Para::new().table(table(1, 2, 2, &side, &[])),
     ]);
     let grid = "| p | q |\n| --- | --- |\n| r | s |\n";
     assert!(
@@ -512,19 +482,14 @@ fn a_table_of_one_column_under_a_header_row_stays_a_table() {
         cell(1, 0, "Kim"),
         cell(2, 0, "Lee"),
     ];
-    let text = plain(&[Para::new().control(11, b"tbl ", table(1, 3, 1, &names, &[]))]);
+    let text = plain(&[Para::new().table(table(1, 3, 1, &names, &[]))]);
     assert_eq!(text, "| name |\n| --- |\n| Kim |\n| Lee |\n");
 }
 
 #[test]
 fn a_table_of_one_cell_is_written_as_its_content() {
-    let nested = vec![
-        cell(0, 0, "p"),
-        cell(0, 1, "q"),
-        cell(1, 0, "r"),
-        cell(1, 1, "s"),
-    ];
-    let inner = Para::new().control(11, b"tbl ", table(1, 2, 2, &nested, &[]));
+    let nested = grid(["p", "q", "r", "s"]);
+    let inner = Para::new().table(table(1, 2, 2, &nested, &[]));
     let boxed = vec![cell(0, 0, "").paras(vec![
         Para::new().text("first"),
         Para::new().text("second"),
@@ -533,7 +498,7 @@ fn a_table_of_one_cell_is_written_as_its_content() {
     let above = caption(2, 2, &[Para::new().text("title")]);
     let text = plain(&[
         Para::new().text("before"),
-        Para::new().control(11, b"tbl ", table(1, 1, 1, &boxed, &above)),
+        Para::new().table(table(1, 1, 1, &boxed, &above)),
         Para::new().text("after"),
     ]);
     assert_eq!(
@@ -545,20 +510,15 @@ fn a_table_of_one_cell_is_written_as_its_content() {
 #[test]
 fn a_table_of_one_row_of_lines_is_written_as_a_line_and_a_form_header_is_not() {
     let titled = vec![cell(0, 0, "2"), cell(0, 1, ""), cell(0, 2, "Plan")];
-    let form = vec![
-        cell(0, 0, "name"),
-        cell(0, 1, "age"),
-        cell(1, 0, ""),
-        cell(1, 1, ""),
-    ];
+    let form = grid(["name", "age", "", ""]);
     let columns = vec![
         cell(0, 0, "").paras(vec![Para::new().text("left"), Para::new().text("more")]),
         cell(0, 1, "right"),
     ];
     let text = plain(&[
-        Para::new().control(11, b"tbl ", table(1, 1, 3, &titled, &[])),
-        Para::new().control(11, b"tbl ", table(1, 1, 2, &columns, &[])),
-        Para::new().control(11, b"tbl ", table(1, 2, 2, &form, &[])),
+        Para::new().table(table(1, 1, 3, &titled, &[])),
+        Para::new().table(table(1, 1, 2, &columns, &[])),
+        Para::new().table(table(1, 2, 2, &form, &[])),
     ]);
     assert_eq!(
         text,
@@ -570,15 +530,14 @@ fn a_table_of_one_row_of_lines_is_written_as_a_line_and_a_form_header_is_not() {
 fn an_equation_in_a_line_of_boxes_or_a_box_in_a_sentence_is_inline_math() {
     let choices = vec![
         cell(0, 0, "1"),
-        cell(0, 1, "").paras(vec![Para::new().control(11, b"eqed", equation(1, "a+b"))]),
+        cell(0, 1, "").paras(vec![Para::new().equation("a+b")]),
     ];
-    let boxed =
-        vec![cell(0, 0, "").paras(vec![Para::new().control(11, b"eqed", equation(1, "c"))])];
+    let boxed = vec![cell(0, 0, "").paras(vec![Para::new().equation("c")])];
     let text = plain(&[
-        Para::new().control(11, b"tbl ", table(1, 1, 2, &choices, &[])),
+        Para::new().table(table(1, 1, 2, &choices, &[])),
         Para::new()
             .text("see ")
-            .control(11, b"tbl ", in_line_table(1, &boxed))
+            .table(in_line_table(1, &boxed))
             .text(" end"),
     ]);
     assert_eq!(text, "1 $a+b$\n\nsee $c$ end\n");
@@ -587,12 +546,9 @@ fn an_equation_in_a_line_of_boxes_or_a_box_in_a_sentence_is_inline_math() {
 #[test]
 fn a_caption_number_is_written_as_digits() {
     let cells = vec![cell(0, 0, "a")];
-    let caption_paras =
-        Para::new()
-            .text("Table ")
-            .control(18, b"atno", crate::fixture::auto_number(1, 4, 7));
+    let caption_paras = Para::new().text("Table ").number(4, 7);
     let below = caption(2, 3, &[caption_paras]);
-    let text = plain(&[Para::new().control(11, b"tbl ", table(1, 1, 1, &cells, &below))]);
+    let text = plain(&[Para::new().table(table(1, 1, 1, &cells, &below))]);
     assert!(text.ends_with("Table 7\n"), "{text}");
 }
 
@@ -601,7 +557,7 @@ fn a_caption_number_takes_the_emphasis_of_its_place() {
     let para = Para::new()
         .run(1)
         .text("Table ")
-        .control(18, b"atno", crate::fixture::auto_number(1, 4, 7))
+        .number(4, 7)
         .text(" title");
     assert_eq!(styled(&[0, BOLD], &[para]), "**Table 7 title**\n");
 }
@@ -610,17 +566,9 @@ fn a_caption_number_takes_the_emphasis_of_its_place() {
 fn notes_are_numbered_in_order_of_reference_and_defined_at_the_end() {
     let first = Para::new()
         .text("one")
-        .control(
-            17,
-            b"fn  ",
-            note(1, b"fn  ", &[Para::new().text("first note")]),
-        )
+        .footnote(&[Para::new().text("first note")])
         .text(" two")
-        .control(
-            17,
-            b"en  ",
-            note(1, b"en  ", &[Para::new().text("second note")]),
-        );
+        .endnote(&[Para::new().text("second note")]);
     assert_eq!(
         plain(&[first]),
         "one[^1] two[^2]\n\n[^1]: first note\n[^2]: second note\n"
@@ -630,33 +578,27 @@ fn notes_are_numbered_in_order_of_reference_and_defined_at_the_end() {
 #[test]
 fn a_note_leaves_out_its_own_automatic_number() {
     let inside = Para::new()
-        .control(18, b"atno", crate::fixture::auto_number(3, 1, 1))
+        .control(18, b"atno", auto_number(3, 1, 1))
         .text(" text");
-    let para = Para::new()
-        .text("x")
-        .control(17, b"fn  ", note(1, b"fn  ", &[inside]));
+    let para = Para::new().text("x").footnote(&[inside]);
     assert_eq!(plain(&[para]), "x[^1]\n\n[^1]: text\n");
 }
 
 #[test]
 fn a_note_in_a_cell_is_numbered_in_reading_order() {
-    let in_cell = Para::new().text("c").control(
-        17,
-        b"fn  ",
-        note(1, b"fn  ", &[Para::new().text("cell note")]),
-    );
+    let in_cell = Para::new()
+        .text("c")
+        .footnote(&[Para::new().text("cell note")]);
     let cells = vec![
         cell(0, 0, "").paras(vec![in_cell]),
         cell(0, 1, "d"),
         cell(1, 0, "e"),
         cell(1, 1, "f"),
     ];
-    let table = Para::new().control(11, b"tbl ", table(1, 2, 2, &cells, &[]));
-    let after = Para::new().text("after").control(
-        17,
-        b"fn  ",
-        note(1, b"fn  ", &[Para::new().text("later")]),
-    );
+    let table = Para::new().table(table(1, 2, 2, &cells, &[]));
+    let after = Para::new()
+        .text("after")
+        .footnote(&[Para::new().text("later")]);
     let text = plain(&[table, after]);
     assert!(text.contains("| c[^1] | d |"), "{text}");
     assert!(text.contains("after[^2]"), "{text}");
@@ -665,7 +607,7 @@ fn a_note_in_a_cell_is_numbered_in_reading_order() {
 fn link(target: &str, text: &str) -> Para {
     Para::new()
         .text("see ")
-        .control(3, b"%hlk", field(1, b"%hlk", target))
+        .field(b"%hlk", target)
         .text(text)
         .field_end()
 }
@@ -685,7 +627,7 @@ fn a_run_in_a_hyperlink_has_no_underline() {
     let para = Para::new()
         .run(1)
         .text("a ")
-        .control(3, b"%hlk", field(1, b"%hlk", "http\\://x.org;1;0;0;"))
+        .field(b"%hlk", "http\\://x.org;1;0;0;")
         .text("linked")
         .field_end()
         .text(" b");
@@ -713,7 +655,7 @@ fn a_bookmark_is_an_anchor_only_when_a_link_targets_it() {
 #[test]
 fn a_link_of_the_form_question_name_goes_to_a_bookmark_field() {
     let target = Para::new()
-        .control(3, b"%bmk", crate::fixture::bookmark_field(1, " Part one"))
+        .control(3, b"%bmk", bookmark_field(1, " Part one"))
         .text("Part one")
         .field_end();
     let text = plain(&[link("? Part one;6;0;1;0;", "1"), target]);
@@ -726,7 +668,7 @@ fn a_link_of_the_form_question_name_goes_to_a_bookmark_field() {
 #[test]
 fn a_click_here_field_keeps_its_text() {
     let para = Para::new()
-        .control(3, b"%clk", field(1, b"%clk", "guide"))
+        .field(b"%clk", "guide")
         .text("filled")
         .field_end();
     assert_eq!(plain(&[para]), "filled\n");
@@ -737,11 +679,7 @@ fn a_click_here_field_never_filled_in_leaves_out_the_guide_it_shows() {
     let guide = |attributes: u32, command: &str, text: &str| {
         Para::new()
             .text("Name:")
-            .control(
-                3,
-                b"%clk",
-                crate::fixture::field_with(1, b"%clk", attributes, command),
-            )
+            .control(3, b"%clk", field_with(1, b"%clk", attributes, command))
             .text(text)
             .field_end()
     };
@@ -767,7 +705,7 @@ fn a_click_here_field_never_filled_in_leaves_out_the_guide_it_shows() {
 #[test]
 fn an_unclosed_hyperlink_still_ends_with_its_paragraph() {
     let para = Para::new()
-        .control(3, b"%hlk", field(1, b"%hlk", "http\\://x.org;1;0;0;"))
+        .field(b"%hlk", "http\\://x.org;1;0;0;")
         .text("open");
     assert_eq!(plain(&[para]), "[open](http://x.org)\n");
 }
@@ -780,7 +718,7 @@ fn picture_shapes() -> Shapes {
 
 #[test]
 fn a_picture_is_an_image_of_its_binary_item_with_its_description_as_alt() {
-    let para = Para::new().control(11, b"gso ", picture(1, "a cat\r\nsitting", 2, &[]));
+    let para = Para::new().drawing(picture(1, "a cat\r\nsitting", 2, &[]));
     assert_eq!(
         markdown(&picture_shapes(), &[para]),
         "![a cat sitting](BinData/BIN0002.jpg)\n"
@@ -789,7 +727,7 @@ fn a_picture_is_an_image_of_its_binary_item_with_its_description_as_alt() {
 
 #[test]
 fn a_picture_without_a_description_has_empty_alt() {
-    let para = Para::new().control(11, b"gso ", picture(1, "", 1, &[]));
+    let para = Para::new().drawing(picture(1, "", 1, &[]));
     assert_eq!(
         markdown(&picture_shapes(), &[para]),
         "![](BinData/BIN0001.png)\n"
@@ -798,14 +736,14 @@ fn a_picture_without_a_description_has_empty_alt() {
 
 #[test]
 fn a_picture_of_a_missing_item_has_no_target() {
-    let para = Para::new().control(11, b"gso ", picture(1, "x", 9, &[]));
+    let para = Para::new().drawing(picture(1, "x", 9, &[]));
     assert_eq!(markdown(&picture_shapes(), &[para]), "![x]()\n");
 }
 
 #[test]
 fn a_picture_caption_goes_by_its_side() {
     let above = caption(2, 2, &[Para::new().text("Figure")]);
-    let para = Para::new().control(11, b"gso ", picture(1, "p", 1, &above));
+    let para = Para::new().drawing(picture(1, "p", 1, &above));
     assert_eq!(
         markdown(&picture_shapes(), &[para]),
         "Figure\n\n![p](BinData/BIN0001.png)\n"
@@ -814,22 +752,26 @@ fn a_picture_caption_goes_by_its_side() {
 
 #[test]
 fn the_text_of_a_text_box_follows_the_paragraph_that_holds_it() {
-    let para = Para::new().text("before").control(
-        11,
-        b"gso ",
-        text_box(1, &[Para::new().text("inside"), Para::new().text("more")]),
-    );
+    let para = Para::new().text("before").drawing(text_box(
+        1,
+        &[Para::new().text("inside"), Para::new().text("more")],
+    ));
     assert_eq!(plain(&[para]), "before\n\ninside\n\nmore\n");
 }
 
 #[test]
 fn a_box_that_floats_above_the_first_line_of_its_paragraph_comes_before_the_paragraph() {
     let holder = |edge: u32, offset: i32| {
-        Para::new().text("body").lines(&[(5000, 0)]).control(
-            11,
-            b"gso ",
-            floating_text_box(1, &[Para::new().text("box")], edge, offset, 1000),
-        )
+        Para::new()
+            .text("body")
+            .lines(&[(5000, 0)])
+            .drawing(floating_text_box(
+                1,
+                &[Para::new().text("box")],
+                edge,
+                offset,
+                1000,
+            ))
     };
     assert_eq!(plain(&[holder(1, 4000)]), "box\n\nbody\n");
     assert_eq!(plain(&[holder(1, 4500)]), "body\n\nbox\n");
@@ -842,46 +784,38 @@ fn a_box_in_a_paragraph_that_runs_onto_another_page_stays_after_it() {
     let para = Para::new()
         .text("body")
         .lines(&[(5000, 0), (0, 0)])
-        .control(
-            11,
-            b"gso ",
-            floating_text_box(1, &[Para::new().text("box")], 1, 0, 1000),
-        );
+        .drawing(floating_text_box(1, &[Para::new().text("box")], 1, 0, 1000));
     assert_eq!(plain(&[para]), "body\n\nbox\n");
 }
 
 #[test]
 fn a_moved_box_keeps_the_numbers_of_its_notes_in_source_order() {
-    let noted = |text: &str| {
-        Para::new()
-            .text(text)
-            .control(17, b"fn  ", note(1, b"fn  ", &[Para::new().text(text)]))
-    };
-    let para = noted("body").lines(&[(5000, 0)]).control(
-        11,
-        b"gso ",
-        floating_text_box(1, &[noted("box")], 1, 0, 1000),
-    );
+    let noted = |text: &str| Para::new().text(text).footnote(&[Para::new().text(text)]);
+    let para = noted("body").lines(&[(5000, 0)]).drawing(floating_text_box(
+        1,
+        &[noted("box")],
+        1,
+        0,
+        1000,
+    ));
     assert_eq!(
         plain(&[para]),
         "box[^2]\n\nbody[^1]\n\n[^1]: body\n[^2]: box\n"
     );
 }
 
-fn table_over_pages(cells: &[crate::fixture::Cell], attributes: u32) -> String {
+fn table_over_pages(cells: &[Cell], attributes: u32) -> String {
     let rows = u16::try_from(cells.len()).unwrap();
     plain(&[
         Para::new().control(2, b"secd", section_with_paper(1, 10000, 0, 0)),
-        Para::new().lines(&[(1000, 0)]).control(
-            11,
-            b"tbl ",
-            split_table(1, rows, cells, attributes),
-        ),
+        Para::new()
+            .lines(&[(1000, 0)])
+            .table(split_table(1, rows, cells, attributes)),
         Para::new().text("after").lines(&[(500, 0)]),
     ])
 }
 
-fn rows_of(count: u16, height: u32) -> Vec<crate::fixture::Cell> {
+fn rows_of(count: u16, height: u32) -> Vec<Cell> {
     (0..count)
         .map(|row| cell(row, 0, &format!("r{row}")).height(height))
         .collect()
@@ -901,7 +835,7 @@ fn a_table_split_between_rows_passes_the_pages_its_rows_fill() {
     );
 }
 
-fn rows_laid_out(count: u16, line_height: i32) -> Vec<crate::fixture::Cell> {
+fn rows_laid_out(count: u16, line_height: i32) -> Vec<Cell> {
     (0..count)
         .map(|row| {
             cell(row, 0, "").height(1000).paras(vec![
@@ -1036,11 +970,16 @@ fn a_box_set_down_from_the_paper_counts_the_margins_above_the_body() {
     let holder = |offset: i32| {
         vec![
             Para::new().control(2, b"secd", section_with_page(1, 2000, 1000)),
-            Para::new().text("body").lines(&[(5000, 0)]).control(
-                11,
-                b"gso ",
-                floating_text_box(1, &[Para::new().text("box")], 0, offset, 1000),
-            ),
+            Para::new()
+                .text("body")
+                .lines(&[(5000, 0)])
+                .drawing(floating_text_box(
+                    1,
+                    &[Para::new().text("box")],
+                    0,
+                    offset,
+                    1000,
+                )),
         ]
     };
     assert_eq!(plain(&holder(7000)), "box\n\nbody\n");
@@ -1049,17 +988,10 @@ fn a_box_set_down_from_the_paper_counts_the_margins_above_the_body() {
 
 #[test]
 fn a_box_in_a_line_numbers_the_notes_of_its_text_before_those_of_its_caption() {
-    let noted = |text: &str| {
-        Para::new()
-            .text(text)
-            .control(17, b"fn  ", note(1, b"fn  ", &[Para::new().text(text)]))
-    };
+    let noted = |text: &str| Para::new().text(text).footnote(&[Para::new().text(text)]);
     let caption = caption(2, 3, &[noted("cap")]);
-    let boxed = crate::fixture::captioned_in_line_text_box(1, &[noted("body")], &caption);
-    let para = Para::new()
-        .text("all ")
-        .control(11, b"gso ", boxed)
-        .text(" here");
+    let boxed = captioned_in_line_text_box(1, &[noted("body")], &caption);
+    let para = Para::new().text("all ").drawing(boxed).text(" here");
     assert_eq!(
         plain(&[para]),
         "all  here\n\nbody[^1]\n\ncap[^2]\n\n[^1]: body\n[^2]: cap\n"
@@ -1068,24 +1000,20 @@ fn a_box_in_a_line_numbers_the_notes_of_its_text_before_those_of_its_caption() {
 
 #[test]
 fn a_text_box_set_in_a_line_of_text_is_written_in_that_line() {
-    let boxed = |paras: &[Para]| crate::fixture::in_line_text_box(1, paras);
+    let boxed = |paras: &[Para]| in_line_text_box(1, paras);
     let para = Para::new()
         .text("all ")
-        .control(11, b"gso ", boxed(&[Para::new().text("word")]))
+        .drawing(boxed(&[Para::new().text("word")]))
         .text(" here");
     assert_eq!(plain(&[para]), "all word here\n");
     let two = Para::new()
         .text("all ")
-        .control(
-            11,
-            b"gso ",
-            boxed(&[Para::new().text("one"), Para::new().text("two")]),
-        )
+        .drawing(boxed(&[Para::new().text("one"), Para::new().text("two")]))
         .text(" here");
     assert_eq!(plain(&[two]), "all  here\n\none\n\ntwo\n");
     let at_end = Para::new()
         .text("end ")
-        .control(11, b"gso ", boxed(&[Para::new().text("word")]));
+        .drawing(boxed(&[Para::new().text("word")]));
     assert_eq!(plain(&[at_end]), "end\n\nword\n");
 }
 
@@ -1096,7 +1024,7 @@ fn a_group_gives_the_pictures_and_text_of_its_members() {
         rectangle_component(3, &[Para::new().text("label")]),
         picture_component(3, 2),
     ];
-    let para = Para::new().control(11, b"gso ", group(1, &members));
+    let para = Para::new().drawing(group(1, &members));
     assert_eq!(
         markdown(&picture_shapes(), &[para]),
         "![](BinData/BIN0001.png)![](BinData/BIN0002.jpg)\n\nlabel\n"
@@ -1105,49 +1033,38 @@ fn a_group_gives_the_pictures_and_text_of_its_members() {
 
 #[test]
 fn an_equation_in_a_line_of_text_is_inline_math() {
-    let para = Para::new()
-        .text("so ")
-        .control(11, b"eqed", equation(1, "x over y"))
-        .text(" holds");
+    let para = Para::new().text("so ").equation("x over y").text(" holds");
     assert_eq!(plain(&[para]), "so $\\frac{x}{y}$ holds\n");
 }
 
 #[test]
 fn an_equation_alone_in_its_paragraph_is_display_math() {
-    let para = Para::new()
-        .text(" ")
-        .control(11, b"eqed", equation(1, "a+b"))
-        .text("  ");
+    let para = Para::new().text(" ").equation("a+b").text("  ");
     assert_eq!(plain(&[para]), "$$\na+b\n$$\n");
 }
 
 #[test]
 fn two_equations_or_an_equation_with_text_stay_inline() {
-    let two =
-        Para::new()
-            .control(11, b"eqed", equation(1, "a"))
-            .control(11, b"eqed", equation(1, "b"));
+    let two = Para::new().equation("a").equation("b");
     assert_eq!(plain(&[two]), "$a$ $b$\n");
 }
 
 #[test]
 fn an_empty_equation_leaves_nothing() {
-    let para = Para::new()
-        .text("x")
-        .control(11, b"eqed", equation(1, "  "));
+    let para = Para::new().text("x").equation("  ");
     assert_eq!(plain(&[para]), "x\n");
 }
 
 fn memo_list(number: u32, text: &str) -> Vec<u8> {
-    let mut records = crate::fixture::record(0x5D, 1, &number.to_le_bytes());
-    records.extend(crate::fixture::list_header(1, 1, &[]));
-    records.extend(crate::fixture::paragraphs(1, &[Para::new().text(text)]));
+    let mut records = record(0x5D, 1, &number.to_le_bytes());
+    records.extend(list_header(1, 1, &[]));
+    records.extend(paragraphs(1, &[Para::new().text(text)]));
     records
 }
 
 fn memo_field(number: &str) -> Vec<u8> {
     let command = format!("MEMO/65535/{number}/0/0/Lee/\\;;");
-    crate::fixture::field_with(1, b"%unk", 0x8001, &command)
+    field_with(1, b"%unk", 0x8001, &command)
 }
 
 #[test]
@@ -1175,7 +1092,7 @@ fn a_memo_is_a_comment_after_the_text_it_marks_with_its_author() {
 
 #[test]
 fn a_hidden_comment_is_a_comment_where_it_sits() {
-    let hidden = crate::fixture::note(1, b"tcmt", &[Para::new().text("secret")]);
+    let hidden = note(1, b"tcmt", &[Para::new().text("secret")]);
     let para = Para::new().text("shown").control(15, b"tcmt", hidden);
     assert_eq!(plain(&[para]), "shown[^c1]\n\n[^c1]: secret\n");
 }
@@ -1213,11 +1130,11 @@ fn a_paragraph_shape_that_breaks_the_page_starts_a_page() {
 #[test]
 fn a_second_section_starts_a_page() {
     let shapes = Shapes::plain();
-    let file = crate::fixture::hwp(
+    let file = hwp(
         &shapes,
         &[
-            crate::fixture::paragraphs(0, &[Para::new().text("s1")]),
-            crate::fixture::paragraphs(0, &[Para::new().text("s2")]),
+            paragraphs(0, &[Para::new().text("s1")]),
+            paragraphs(0, &[Para::new().text("s2")]),
         ],
     );
     assert_eq!(
@@ -1284,7 +1201,7 @@ fn blanks_around_overlapping_characters_are_dropped() {
 }
 
 fn picture_alt(description: &str) -> String {
-    let para = Para::new().control(11, b"gso ", picture(1, description, 0, &[]));
+    let para = Para::new().drawing(picture(1, description, 0, &[]));
     plain(&[para])
 }
 
@@ -1319,10 +1236,7 @@ fn a_description_the_author_wrote_stays_alt_text() {
 }
 
 fn reference(target: &str, text: &str) -> Para {
-    Para::new()
-        .control(3, b"%xrf", field(1, b"%xrf", target))
-        .text(text)
-        .field_end()
+    Para::new().field(b"%xrf", target).text(text).field_end()
 }
 
 #[test]
@@ -1480,16 +1394,12 @@ fn a_blank_run_does_not_keep_the_emphasis_of_a_heading() {
 #[test]
 fn a_heading_in_a_table_cell_keeps_its_emphasis_since_no_heading_mark_is_written() {
     let cells = [
-        crate::fixture::cell(0, 0, "x").paras(vec![Para::new().shape(1).run(1).text("Whole")]),
-        crate::fixture::cell(0, 1, "y"),
-        crate::fixture::cell(1, 0, "z"),
-        crate::fixture::cell(1, 1, "w"),
+        cell(0, 0, "x").paras(vec![Para::new().shape(1).run(1).text("Whole")]),
+        cell(0, 1, "y"),
+        cell(1, 0, "z"),
+        cell(1, 1, "w"),
     ];
-    let paras = with_outline(vec![Para::new().control(
-        11,
-        b"tbl ",
-        table(1, 2, 2, &cells, &[]),
-    )]);
+    let paras = with_outline(vec![Para::new().table(table(1, 2, 2, &cells, &[]))]);
     assert_eq!(
         markdown(&emphasised_outline(), &paras),
         "| 1. **Whole** | y |\n| --- | --- |\n| z | w |\n"
@@ -1564,10 +1474,10 @@ fn a_table_of_contents_entry_drops_its_covering_emphasis() {
 #[test]
 fn a_table_of_contents_entry_in_a_table_cell_is_a_list_and_drops_its_emphasis() {
     let cells = [
-        crate::fixture::cell(0, 0, "x").paras(vec![Para::new().style(1).run(1).text("Bold title")]),
-        crate::fixture::cell(0, 1, "y"),
+        cell(0, 0, "x").paras(vec![Para::new().style(1).run(1).text("Bold title")]),
+        cell(0, 1, "y"),
     ];
-    let paras = vec![Para::new().control(11, b"tbl ", table(1, 1, 2, &cells, &[]))];
+    let paras = vec![Para::new().table(table(1, 1, 2, &cells, &[]))];
     let text = markdown(&toc_shapes(), &paras);
     assert!(
         text.contains("Bold title") && !text.contains("**"),
@@ -1579,7 +1489,7 @@ fn a_table_of_contents_entry_in_a_table_cell_is_a_list_and_drops_its_emphasis() 
 fn a_table_of_contents_entry_linked_to_its_heading_keeps_the_link_on_its_title() {
     let linked = Para::new()
         .style(1)
-        .control(3, b"%hlk", field(1, b"%hlk", "?#40;0;1;0;"))
+        .field(b"%hlk", "?#40;0;1;0;")
         .run(1)
         .text("Title")
         .inline_control(9)
@@ -1598,7 +1508,7 @@ fn a_page_number_that_alone_is_linked_moves_its_link_to_the_title() {
         .style(1)
         .text("Title")
         .inline_control(9)
-        .control(3, b"%hlk", field(1, b"%hlk", "?#41;0;1;0;"))
+        .field(b"%hlk", "?#41;0;1;0;")
         .text("12")
         .field_end();
     let heading = Para::new().id(41).text("Title");
@@ -1639,9 +1549,9 @@ fn bold_over_a_whole_table_of_contents_entry_is_dropped() {
 fn running(name: &[u8; 4], pages: u32, paras: &[Para]) -> Vec<u8> {
     let mut tail = pages.to_le_bytes().to_vec();
     tail.extend([0u8; 10]);
-    let mut out = crate::fixture::control_header(1, name, &tail);
-    out.extend(crate::fixture::list_header(2, paras.len(), &[0u8; 20]));
-    out.extend(crate::fixture::paragraphs(2, paras));
+    let mut out = control_header(1, name, &tail);
+    out.extend(list_header(2, paras.len(), &[0u8; 20]));
+    out.extend(paragraphs(2, paras));
     out
 }
 
@@ -1731,10 +1641,7 @@ fn headers_for_even_and_odd_pages_are_kept_apart() {
 
 #[test]
 fn the_page_number_of_a_footer_is_the_number_of_its_page() {
-    let footer = Para::new()
-        .text("Page ")
-        .control(18, b"atno", crate::fixture::auto_number(1, 0, 1))
-        .text(" of many");
+    let footer = Para::new().text("Page ").number(0, 1).text(" of many");
     let paras = vec![
         with_footer(0, &[footer]).page_start(),
         Para::new().page_start().text("two"),
@@ -1754,7 +1661,7 @@ fn the_page_number_of_a_footer_is_the_number_of_its_page() {
 fn a_noncharacter_in_body_or_footer_text_is_dropped_and_the_page_number_stays() {
     let footer = Para::new()
         .text("a\u{FDD0}b\u{FDEF}\u{FFFE}\u{1FFFF}c ")
-        .control(18, b"atno", crate::fixture::auto_number(1, 0, 1));
+        .number(0, 1);
     let paras = vec![
         with_footer(0, &[footer]).page_start(),
         Para::new().page_start().text("t\u{10FFFF}w\u{FDD0}o"),
@@ -1774,11 +1681,7 @@ fn a_noncharacter_in_body_or_footer_text_is_dropped_and_the_page_number_stays() 
 #[test]
 fn a_hidden_header_is_left_out_of_the_page_that_hides_it() {
     let hide = Para::new()
-        .control(
-            16,
-            b"pghd",
-            crate::fixture::control_header(1, b"pghd", &1u32.to_le_bytes()),
-        )
+        .control(16, b"pghd", control_header(1, b"pghd", &1u32.to_le_bytes()))
         .text("cover");
     let paras = vec![
         with_header(0, "head").page_start(),
@@ -1800,7 +1703,7 @@ fn a_header_in_a_cell_is_not_a_header_of_the_page() {
         running(b"head", 0, &[Para::new().text("inside")]),
     );
     let cell_with = cell(0, 0, "").paras(vec![inner]);
-    let text = plain(&[Para::new().control(11, b"tbl ", table(1, 1, 1, &[cell_with], &[]))]);
+    let text = plain(&[Para::new().table(table(1, 1, 1, &[cell_with], &[]))]);
     assert!(!text.contains("<!-- header -->"), "{text}");
 }
 
@@ -1903,9 +1806,9 @@ fn memo_numbers_count_within_their_section() {
             .text("memo")
             .field_end();
         let last = Para::new().records(memo_list(1, text));
-        crate::fixture::paragraphs(0, &[para, last])
+        paragraphs(0, &[para, last])
     };
-    let bytes = crate::fixture::hwp(&Shapes::plain(), &[section("first"), section("second")]);
+    let bytes = hwp(&Shapes::plain(), &[section("first"), section("second")]);
     let text = crate::to_markdown(&bytes).unwrap();
     assert!(text.contains("[^c1]: **Lee** first"), "{text}");
     assert!(text.contains("[^c2]: **Lee** second"), "{text}");
@@ -1917,21 +1820,28 @@ fn a_memo_field_finds_its_memo_in_another_section_when_its_own_has_none() {
         .control(3, b"%%me", memo_field("1"))
         .text("memo")
         .field_end();
-    let first =
-        crate::fixture::paragraphs(0, &[Para::new().text("one").records(memo_list(1, "kept"))]);
-    let second = crate::fixture::paragraphs(0, &[field]);
-    let bytes = crate::fixture::hwp(&Shapes::plain(), &[first, second]);
+    let first = paragraphs(0, &[Para::new().text("one").records(memo_list(1, "kept"))]);
+    let second = paragraphs(0, &[field]);
+    let bytes = hwp(&Shapes::plain(), &[first, second]);
     let text = crate::to_markdown(&bytes).unwrap();
     assert!(text.contains("memo[^c1]"), "{text}");
     assert_eq!(text.matches("[^c1]: **Lee** kept").count(), 1, "{text}");
 }
 
+fn master_pages_shown(text: &str) -> Vec<&str> {
+    text.split("<!-- page ")
+        .skip(1)
+        .map(|page| {
+            page.split("<!-- master page -->\n")
+                .nth(1)
+                .and_then(|rest| rest.split('\n').next())
+                .unwrap_or("")
+        })
+        .collect()
+}
+
 fn with_master_pages(attributes: u32, lists: &[&[Para]]) -> Para {
-    Para::new().control(
-        2,
-        b"secd",
-        crate::fixture::section_with_master_pages(1, attributes, lists),
-    )
+    Para::new().control(2, b"secd", section_with_master_pages(1, attributes, lists))
 }
 
 #[test]
@@ -1962,16 +1872,8 @@ fn a_numbered_master_page_wins_over_the_last_page_and_the_last_over_parity() {
         &[&[Para::new().text("even")], &[Para::new().text("odd")]],
     )
     .text("one")
-    .records(crate::fixture::extended_master_page(
-        1,
-        3,
-        &[Para::new().text("last")],
-    ))
-    .records(crate::fixture::extended_master_page(
-        1,
-        5,
-        &[Para::new().text("second")],
-    ));
+    .records(extended_master_page(1, 3, &[Para::new().text("last")]))
+    .records(extended_master_page(1, 5, &[Para::new().text("second")]));
     let paras = vec![
         first,
         Para::new().page_start().text("two"),
@@ -1979,29 +1881,17 @@ fn a_numbered_master_page_wins_over_the_last_page_and_the_last_over_parity() {
         Para::new().page_start().text("four"),
     ];
     let text = plain(&paras);
-    let pages: Vec<&str> = text.split("<!-- page ").skip(1).collect();
-    let shown: Vec<&str> = pages
-        .iter()
-        .map(|page| {
-            page.split("<!-- master page -->\n")
-                .nth(1)
-                .unwrap()
-                .split('\n')
-                .next()
-                .unwrap()
-        })
-        .collect();
-    assert_eq!(shown, ["odd", "second", "odd", "last"], "{text}");
+    assert_eq!(
+        master_pages_shown(&text),
+        ["odd", "second", "odd", "last"],
+        "{text}"
+    );
 }
 
 #[test]
 fn a_page_hiding_of_the_master_page_leaves_it_out_of_that_page() {
     let hide = Para::new()
-        .control(
-            16,
-            b"pghd",
-            crate::fixture::control_header(1, b"pghd", &4u32.to_le_bytes()),
-        )
+        .control(16, b"pghd", control_header(1, b"pghd", &4u32.to_le_bytes()))
         .text("cover");
     let paras = vec![
         with_master_pages(1 << 29, &[&[Para::new().text("back")]]).text("one"),
@@ -2019,20 +1909,12 @@ fn each_section_shows_its_own_last_and_numbered_master_pages() {
         let opening = Para::new()
             .page_start()
             .text("start")
-            .records(crate::fixture::extended_master_page(
-                1,
-                3,
-                &[Para::new().text(last)],
-            ))
-            .records(crate::fixture::extended_master_page(
-                1,
-                4,
-                &[Para::new().text(first)],
-            ));
+            .records(extended_master_page(1, 3, &[Para::new().text(last)]))
+            .records(extended_master_page(1, 4, &[Para::new().text(first)]));
         let paras = [opening, Para::new().page_start().text("end")];
-        crate::fixture::paragraphs(0, &paras)
+        paragraphs(0, &paras)
     };
-    let bytes = crate::fixture::hwp(
+    let bytes = hwp(
         &Shapes::plain(),
         &[
             section("last one", "first one"),
@@ -2040,18 +1922,8 @@ fn each_section_shows_its_own_last_and_numbered_master_pages() {
         ],
     );
     let text = crate::to_markdown(&bytes).unwrap();
-    let shown: Vec<&str> = text
-        .split("<!-- page ")
-        .skip(1)
-        .map(|page| {
-            page.split("<!-- master page -->\n")
-                .nth(1)
-                .and_then(|rest| rest.split('\n').next())
-                .unwrap_or("")
-        })
-        .collect();
     assert_eq!(
-        shown,
+        master_pages_shown(&text),
         ["first one", "last one", "first two", "last two"],
         "{text}"
     );
@@ -2059,12 +1931,12 @@ fn each_section_shows_its_own_last_and_numbered_master_pages() {
 
 #[test]
 fn a_list_header_without_a_text_area_is_no_master_page() {
-    let mut list = crate::fixture::list_header(1, 1, &{
+    let mut list = list_header(1, 1, &{
         let mut tail = vec![0u8; 20];
         tail[10..12].copy_from_slice(&3u16.to_le_bytes());
         tail
     });
-    list.extend(crate::fixture::paragraphs(1, &[Para::new().text("stray")]));
+    list.extend(paragraphs(1, &[Para::new().text("stray")]));
     let paras = [Para::new().text("body").records(list)];
     assert_eq!(plain(&paras), "body\n");
 }
@@ -2090,7 +1962,7 @@ fn a_line_higher_than_the_one_before_starts_a_page_in_one_column() {
 #[test]
 fn a_line_higher_than_the_one_before_starts_the_next_column_before_the_next_page() {
     let columns = Para::new()
-        .control(2, b"cold", crate::fixture::column_definition(1, 2))
+        .control(2, b"cold", column_definition(1, 2))
         .lines(&[(0, 0), (4000, 0)])
         .text("left");
     let paras = vec![
@@ -2107,7 +1979,7 @@ fn a_column_definition_below_a_title_starts_its_columns_on_that_page() {
     let paras = vec![
         Para::new().lines(&[(0, 0)]).text("title"),
         Para::new()
-            .control(2, b"cold", crate::fixture::column_definition(1, 2))
+            .control(2, b"cold", column_definition(1, 2))
             .lines(&[(5000, 0), (8000, 0)])
             .text("left"),
         Para::new().lines(&[(5000, 0), (8000, 0)]).text("right"),
@@ -2131,7 +2003,7 @@ fn a_page_that_starts_inside_a_paragraph_is_marked_after_it() {
 fn a_flagged_column_start_moves_to_the_next_column() {
     let paras = vec![
         Para::new()
-            .control(2, b"cold", crate::fixture::column_definition(1, 2))
+            .control(2, b"cold", column_definition(1, 2))
             .lines(&[(0, 0)])
             .text("left"),
         Para::new().lines(&[(0, 2), (4000, 0)]).text("right"),
@@ -2146,11 +2018,7 @@ fn pages_that_pass_inside_one_paragraph_still_count() {
     let long = Para::new()
         .lines(&[(0, 0), (60000, 0), (0, 0), (60000, 0), (0, 0)])
         .text("long")
-        .records(crate::fixture::extended_master_page(
-            1,
-            6,
-            &[Para::new().text("third")],
-        ));
+        .records(extended_master_page(1, 6, &[Para::new().text("third")]));
     let paras = vec![long, Para::new().lines(&[(1000, 0)]).text("after")];
     let text = plain(&paras);
     assert!(text.starts_with("<!-- page 1 -->\n\nlong\n"), "{text}");
@@ -2168,13 +2036,13 @@ fn a_note_reference_carries_the_marks_its_section_prints_around_the_number() {
     let section = Para::new().control(
         2,
         b"secd",
-        crate::fixture::section_with_note_marks(1, [('\0', ')'), ('\u{BB38}', '\u{FF09}')]),
+        section_with_note_marks(1, [('\0', ')'), ('\u{BB38}', '\u{FF09}')]),
     );
     let body = Para::new()
         .text("a")
-        .control(17, b"fn  ", note(1, b"fn  ", &[Para::new().text("foot")]))
+        .footnote(&[Para::new().text("foot")])
         .text(" b")
-        .control(17, b"en  ", note(1, b"en  ", &[Para::new().text("end")]));
+        .endnote(&[Para::new().text("end")]);
     assert_eq!(
         plain(&[section, body]),
         "a[^1]) b\u{BB38}[^2]\u{FF09}\n\n[^1]: foot\n[^2]: end\n"
@@ -2183,9 +2051,6 @@ fn a_note_reference_carries_the_marks_its_section_prints_around_the_number() {
 
 #[test]
 fn a_note_without_marks_is_a_bare_reference() {
-    let body =
-        Para::new()
-            .text("a")
-            .control(17, b"fn  ", note(1, b"fn  ", &[Para::new().text("foot")]));
+    let body = Para::new().text("a").footnote(&[Para::new().text("foot")]);
     assert_eq!(plain(&[body]), "a[^1]\n\n[^1]: foot\n");
 }

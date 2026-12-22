@@ -289,8 +289,8 @@ impl Written<'_> {
                     .get(*open)
                     .and_then(|event| event.mark.family())
                     .is_some()
-                    && opens_emphasis(self.side(*open, true), self.side(*open, false))
-                    && closes_emphasis(self.side(*close, true), self.side(*close, false))
+                    && flanks(self.side(*open, true), self.side(*open, false))
+                    && flanks(self.side(*close, false), self.side(*close, true))
             })
             .collect();
     }
@@ -407,25 +407,17 @@ fn may_close(before: Side, after: Side) -> bool {
     let after_breaks = match after {
         Side::Edge | Side::Tag | Side::StrikeBesideStar => true,
         Side::Text(character) => {
-            character_may_be_space(character) || character_may_be_punctuation(character)
+            character.is_whitespace() || character_may_be_punctuation(character)
         }
     };
     !before_is_punctuation || after_breaks
-}
-
-fn opens_emphasis(outside: Side, inside: Side) -> bool {
-    flanks(outside, inside)
-}
-
-fn closes_emphasis(inside: Side, outside: Side) -> bool {
-    flanks(outside, inside)
 }
 
 fn flanks(outside: Side, inside: Side) -> bool {
     let inside_may_be_punctuation = match inside {
         Side::Edge => return false,
         Side::Tag | Side::StrikeBesideStar => true,
-        Side::Text(character) if character_may_be_space(character) => return false,
+        Side::Text(character) if character.is_whitespace() => return false,
         Side::Text(character) => character_may_be_punctuation(character),
     };
     let outside_breaks = match outside {
@@ -434,10 +426,6 @@ fn flanks(outside: Side, inside: Side) -> bool {
         Side::Text(character) => is_space(character) || is_punctuation(character),
     };
     !inside_may_be_punctuation || outside_breaks
-}
-
-fn character_may_be_space(character: char) -> bool {
-    character.is_whitespace()
 }
 
 fn character_may_be_punctuation(character: char) -> bool {

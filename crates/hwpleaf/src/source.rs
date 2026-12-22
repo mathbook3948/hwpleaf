@@ -1,4 +1,6 @@
 use crate::budget::Budget;
+use crate::error::Error;
+use crate::limits::Limits;
 
 /// A document as Hancom's model holds it, whichever file format it was read from.
 ///
@@ -30,6 +32,36 @@ pub(crate) struct Document {
     pub(crate) master_pages: Vec<MasterPage>,
 }
 
+impl Document {
+    /// Reads the chart of every OLE storage that a shape of the body shows, getting the bytes
+    /// of a storage from `load` by its path.
+    pub(crate) fn read_storage_charts(
+        &mut self,
+        limits: &Limits,
+        budget: &mut Budget,
+        mut load: impl FnMut(&str) -> Option<Vec<u8>>,
+    ) -> Result<(), Error> {
+        let max_bytes = usize::try_from(limits.max_stream_bytes).unwrap_or(usize::MAX);
+        let used = ole_references(&self.sections, self.bin_items.len());
+        for (item, used) in self.bin_items.iter_mut().zip(used) {
+            let BinItem::Storage { path, chart } = item else {
+                continue;
+            };
+            let Some(data) = used.then(|| load(path)).flatten() else {
+                continue;
+            };
+            let read = crate::chart::from_storage(&data, max_bytes, limits.max_depth, budget);
+            drop(data);
+            budget.check()?;
+            if let Some(read) = read {
+                *chart = Some(self.charts.len());
+                self.charts.push(read);
+            }
+        }
+        Ok(())
+    }
+}
+
 /// The text of a memo kept apart from the field it annotates.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Memo {
@@ -37,22 +69,16 @@ pub(crate) struct Memo {
     pub(crate) section: usize,
     /// The number that its field gives.
     pub(crate) number: u32,
-    /// Its content.
     pub(crate) paragraphs: Vec<Paragraph>,
 }
 
-/// How a run of text looks.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct CharShape {
-    /// Bold.
     pub(crate) bold: bool,
-    /// Italic.
     pub(crate) italic: bool,
     /// Underlined below the text.
     pub(crate) underline: bool,
-    /// Struck through.
     pub(crate) strike: bool,
-    /// Raised or lowered.
     pub(crate) vertical: Baseline,
     /// The index of the font for Hangul text in [`Document::faces`], if the file names one.
     pub(crate) face: Option<usize>,
@@ -69,7 +95,6 @@ pub(crate) enum SymbolFont {
     /// symbol font.
     #[default]
     Wingdings,
-    /// The Symbol font.
     Symbol,
     /// Another symbol font, such as Wingdings 2, Wingdings 3, or Webdings.
     Other,
@@ -97,14 +122,11 @@ impl SymbolFont {
 /// The frame drawn around characters laid over one another.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Frame {
-    /// No frame.
     #[default]
     None,
-    /// A circle.
     Circle,
     /// A filled circle with the characters cut out of it.
     ReversedCircle,
-    /// A square.
     Square,
     /// A filled square with the characters cut out of it.
     ReversedSquare,
@@ -112,15 +134,11 @@ pub(crate) enum Frame {
     Other,
 }
 
-/// Where text sits relative to its baseline.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Baseline {
-    /// On the baseline.
     #[default]
     Normal,
-    /// Raised.
     Superscript,
-    /// Lowered.
     Subscript,
 }
 
@@ -140,22 +158,15 @@ pub(crate) enum Heading {
     #[default]
     None,
     /// An outline paragraph at a level from 0, counted by the section's outline numbering.
-    Outline {
-        /// The level, from 0.
-        level: u8,
-    },
-    /// A numbered paragraph.
+    Outline { level: u8 },
     Number {
         /// The index of its numbering, if it names one that exists.
         numbering: Option<usize>,
-        /// The level, from 0.
         level: u8,
     },
-    /// A bulleted paragraph.
     Bullet {
         /// The index of its bullet, if it names one that exists.
         bullet: Option<usize>,
-        /// The level, from 0.
         level: u8,
     },
 }
@@ -165,47 +176,32 @@ pub(crate) enum Heading {
 pub(crate) struct Style {
     /// Its name in the language of the program that saved the file.
     pub(crate) name: String,
-    /// Its English name.
     pub(crate) english_name: String,
-    /// The index of its paragraph shape.
     pub(crate) para_shape: Option<usize>,
-    /// The index of its character shape.
     pub(crate) char_shape: Option<usize>,
 }
 
 /// The way a numbering writes a number.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum NumberFormat {
-    /// `1, 2, 3`.
     #[default]
     Digit,
-    /// Circled digits.
     CircledDigit,
-    /// `I, II, III`.
     UpperRoman,
-    /// `i, ii, iii`.
     LowerRoman,
-    /// `A, B, C`.
     UpperLatin,
-    /// `a, b, c`.
     LowerLatin,
-    /// Circled `A, B, C`.
     CircledUpperLatin,
-    /// Circled `a, b, c`.
     CircledLowerLatin,
     /// Hangul syllables in the order of the alphabet.
     HangulSyllable,
-    /// Circled Hangul syllables.
     CircledHangulSyllable,
     /// Hangul consonants in the order of the alphabet.
     HangulJamo,
-    /// Circled Hangul consonants.
     CircledHangulJamo,
     /// Hangul numerals.
     HangulNumeral,
-    /// Chinese numerals.
     Ideograph,
-    /// Circled Chinese numerals.
     CircledIdeograph,
 }
 
@@ -252,7 +248,6 @@ impl NumberFormat {
     }
 }
 
-/// One level of a [`Numbering`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct NumberLevel {
     /// The text of the label, where `^1` to `^7` stand for the numbers of the levels and the
@@ -260,21 +255,16 @@ pub(crate) struct NumberLevel {
     pub(crate) format: String,
     /// How the level writes its number.
     pub(crate) number: NumberFormat,
-    /// The number the level starts at.
     pub(crate) start: u32,
 }
 
-/// A way of numbering paragraphs.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Numbering {
-    /// The levels from the top.
     pub(crate) levels: Vec<NumberLevel>,
 }
 
-/// A bullet that marks paragraphs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Bullet {
-    /// The character of the bullet.
     pub(crate) character: char,
 }
 
@@ -282,18 +272,13 @@ pub(crate) struct Bullet {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum BinItem {
     /// A file outside the document, by its path.
-    Link {
-        /// The path.
-        path: String,
-    },
+    Link { path: String },
     /// Data inside the document.
     Embedded {
         /// Where the file holds the data, which is also the target of a picture that shows it.
         path: String,
     },
-    /// An OLE storage inside the document.
     Storage {
-        /// Where the file holds the storage.
         path: String,
         /// The index of the chart it holds, when it holds one this crate reads.
         chart: Option<usize>,
@@ -313,7 +298,6 @@ pub(crate) struct Chart {
     pub(crate) axes: Vec<(ChartAxis, String)>,
 }
 
-/// One series of a chart.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ChartSeries {
     /// Its cached name, or empty.
@@ -324,21 +308,17 @@ pub(crate) struct ChartSeries {
     pub(crate) values: Vec<(u64, String)>,
 }
 
-/// The kind of a chart axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChartAxis {
     /// An axis of categories or dates.
     Category,
-    /// An axis of values.
     Value,
     /// The depth axis of series.
     Series,
 }
 
-/// A section of the body.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Section {
-    /// The paragraphs in reading order.
     pub(crate) paragraphs: Vec<Paragraph>,
     /// The index of the numbering that outline paragraphs count with.
     pub(crate) outline_numbering: Option<usize>,
@@ -356,27 +336,21 @@ pub(crate) struct Section {
 pub(crate) struct PageBody {
     /// How far below the top of the paper the body starts.
     pub(crate) top: i32,
-    /// How tall the body is.
     pub(crate) height: i32,
 }
 
 /// A master page: content that the pages of a section it applies to show behind the body.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MasterPage {
-    /// The pages it applies to.
     pub(crate) pages: MasterPages,
-    /// Its content.
     pub(crate) paragraphs: Vec<Paragraph>,
 }
 
 /// The pages of a section that a master page applies to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MasterPages {
-    /// Every page.
     Both,
-    /// Pages with an even number.
     Even,
-    /// Pages with an odd number.
     Odd,
     /// The last page of the section, in place of the others.
     Last,
@@ -384,18 +358,13 @@ pub(crate) enum MasterPages {
     Page(u32),
 }
 
-/// A paragraph.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Paragraph {
-    /// The index of its paragraph shape.
     pub(crate) para_shape: usize,
-    /// The index of its style.
     pub(crate) style: usize,
     /// The instance id that links of the form `?#id` point at, or 0 when the file gives none.
     pub(crate) id: u32,
-    /// Whether the paragraph starts a page.
     pub(crate) page_break: bool,
-    /// Whether the paragraph starts a column.
     pub(crate) column_break: bool,
     /// What its first line starts, as the program that saved the file laid the page out.
     pub(crate) first_line: Option<LineStart>,
@@ -412,7 +381,6 @@ pub(crate) struct Paragraph {
     pub(crate) extent: Extent,
     /// The number of columns of the column definition that the paragraph holds.
     pub(crate) columns: Option<u32>,
-    /// Its content in reading order.
     pub(crate) content: Vec<Inline>,
 }
 
@@ -426,19 +394,14 @@ impl Control {
     }
 }
 
-/// A piece of the content of a paragraph.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Inline {
     /// A run of text in one character shape.
     Text {
-        /// The text.
         text: String,
-        /// The index of the character shape.
         char_shape: usize,
     },
-    /// A line break inside the paragraph.
     LineBreak,
-    /// A tab.
     Tab,
     /// An object anchored at this point.
     Control(Box<Control>),
@@ -447,46 +410,33 @@ pub(crate) enum Inline {
 /// An object anchored in a paragraph.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Control {
-    /// A table.
     Table(Table),
-    /// A drawing object, picture, or group.
     Shape(Shape),
     /// An equation, as its Hancom script.
     Equation {
-        /// The script.
         script: String,
         /// The alternative text, or empty.
         description: String,
-        /// Its caption.
         caption: Caption,
     },
-    /// A footnote or an endnote.
     Note {
-        /// Which of the two.
         kind: NoteKind,
         /// The characters printed around its number.
         mark: NoteMark,
-        /// Its content.
         paragraphs: Vec<Paragraph>,
     },
-    /// A header or a footer.
     HeaderFooter {
-        /// Which of the two.
         kind: HeaderFooterKind,
-        /// The pages it applies to.
         pages: PageSet,
-        /// Its content.
         paragraphs: Vec<Paragraph>,
     },
     /// The start of a field, whose content runs to the matching [`Control::FieldEnd`].
     FieldBegin(Field),
     /// The end of the innermost open field.
     FieldEnd,
-    /// A bookmark.
     Bookmark(String),
     /// A number that the program counts, such as the number of a footnote.
     AutoNumber {
-        /// What it counts.
         kind: AutoNumberKind,
         /// The number it showed when the file was saved.
         number: u32,
@@ -509,16 +459,11 @@ pub(crate) enum Control {
     },
     /// A hiding of the header or the footer on the page that holds it.
     HidePage {
-        /// Whether the header is hidden.
         header: bool,
-        /// Whether the footer is hidden.
         footer: bool,
-        /// Whether the master page is hidden.
         master_page: bool,
     },
-    /// A hidden comment.
     Hidden {
-        /// Its content.
         paragraphs: Vec<Paragraph>,
     },
     /// A form control, such as a button, a check box, a radio button, an edit box, or a combo
@@ -576,12 +521,9 @@ impl Control {
     }
 }
 
-/// Footnote or endnote.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NoteKind {
-    /// A note at the foot of a page.
     Footnote,
-    /// A note at the end of the document or section.
     Endnote,
 }
 
@@ -589,18 +531,14 @@ pub(crate) enum NoteKind {
 /// `1)`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct NoteMark {
-    /// Printed before the number.
     pub(crate) prefix: String,
-    /// Printed after the number.
     pub(crate) suffix: String,
 }
 
 /// The note marks of a section, one for footnotes and one for endnotes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct NoteMarks {
-    /// Around footnote numbers.
     pub(crate) footnote: NoteMark,
-    /// Around endnote numbers.
     pub(crate) endnote: NoteMark,
 }
 
@@ -614,53 +552,36 @@ impl NoteMarks {
     }
 }
 
-/// Header or footer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HeaderFooterKind {
-    /// At the top of pages.
     Header,
-    /// At the bottom of pages.
     Footer,
 }
 
-/// The pages a header or footer applies to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PageSet {
-    /// Every page.
     Both,
-    /// Pages with an even number.
     Even,
-    /// Pages with an odd number.
     Odd,
 }
 
 /// What an automatic number counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AutoNumberKind {
-    /// Pages.
     Page,
-    /// Footnotes.
     Footnote,
-    /// Endnotes.
     Endnote,
-    /// Figures.
     Figure,
-    /// Tables.
     Table,
-    /// Equations.
     Equation,
-    /// Anything else.
     Other,
 }
 
-/// A field.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Field {
-    /// What kind of field.
     pub(crate) kind: FieldKind,
 }
 
-/// What a field is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum FieldKind {
     /// A link to a web address, a file, a bookmark (the target starts with `#`), or a paragraph
@@ -686,20 +607,14 @@ pub(crate) enum FieldKind {
         paragraphs: Vec<Paragraph>,
     },
     /// A bookmark that covers the field's content, which a link of the form `?name` targets.
-    Bookmark {
-        /// Its name.
-        name: String,
-    },
+    Bookmark { name: String },
     /// Any other field, by its four-letter code.
     Other(String),
 }
 
-/// A table.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Table {
-    /// The number of rows.
     pub(crate) rows: u32,
-    /// The number of columns.
     pub(crate) cols: u32,
     /// The cells in file order. A merged cell is listed once.
     pub(crate) cells: Vec<Cell>,
@@ -718,7 +633,6 @@ pub(crate) struct Table {
 /// How a table may be split where a page ends.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum TableSplit {
-    /// It is never split.
     #[default]
     Never,
     /// It is split only between rows.
@@ -734,7 +648,6 @@ pub(crate) struct Float {
     pub(crate) from: FloatEdge,
     /// How far below that edge its top is.
     pub(crate) offset: i32,
-    /// Its height.
     pub(crate) height: i32,
 }
 
@@ -764,7 +677,6 @@ impl Float {
     }
 }
 
-/// A cell of a table.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Cell {
     /// The row of its first grid slot.
@@ -779,7 +691,6 @@ pub(crate) struct Cell {
     pub(crate) header: bool,
     /// Its height as the program that saved the file laid it out, or 0 when the file gives none.
     pub(crate) height: i32,
-    /// Its content.
     pub(crate) paragraphs: Vec<Paragraph>,
 }
 
@@ -861,20 +772,14 @@ impl Extent {
 pub(crate) struct Caption {
     /// Where the caption sits relative to the object.
     pub(crate) side: CaptionSide,
-    /// The text of the caption.
     pub(crate) paragraphs: Vec<Paragraph>,
 }
 
-/// Where a caption sits relative to its object.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum CaptionSide {
-    /// Left of the object.
     Left,
-    /// Right of the object.
     Right,
-    /// Above the object.
     Top,
-    /// Below the object.
     #[default]
     Bottom,
 }
@@ -882,13 +787,11 @@ pub(crate) enum CaptionSide {
 /// A drawing object, a picture, or a group of them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Shape {
-    /// What it is.
     pub(crate) kind: ShapeKind,
     /// The text written inside it, as in a text box.
     pub(crate) paragraphs: Vec<Paragraph>,
     /// The description the author gave it, or empty.
     pub(crate) description: String,
-    /// Its caption.
     pub(crate) caption: Caption,
     /// Whether the shape sits in its line as a character does.
     pub(crate) in_line: bool,
@@ -896,17 +799,13 @@ pub(crate) struct Shape {
     pub(crate) float: Option<Float>,
 }
 
-/// What a shape is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) enum ShapeKind {
-    /// A picture.
     Picture {
         /// The index of its binary item, if the file names one that exists.
         bin_item: Option<usize>,
     },
-    /// A group of shapes.
     Group(Vec<Shape>),
-    /// A chart.
     Chart {
         /// The index of the chart, if the file holds one that was read.
         chart: Option<usize>,
@@ -916,7 +815,6 @@ pub(crate) enum ShapeKind {
         /// The index of its binary item, if the file names one that exists.
         bin_item: Option<usize>,
     },
-    /// Any other drawing object.
     #[default]
     Other,
 }
@@ -1066,14 +964,11 @@ pub(crate) fn without(text: &str, unwanted: impl Fn(char) -> bool) -> std::borro
     }
 }
 
-/// The text without its noncharacters.
 pub(crate) fn without_noncharacters(text: &str) -> std::borrow::Cow<'_, str> {
     without(text, is_noncharacter)
 }
 
-/// Whether an OLE object somewhere in the sections, in a table, a note, a text box, or a group
-/// too, refers to each of the first `items` binary items.
-pub(crate) fn ole_references(sections: &[Section], items: usize) -> Vec<bool> {
+fn ole_references(sections: &[Section], items: usize) -> Vec<bool> {
     let mut used = vec![false; items];
     let mut lists: Vec<&[Paragraph]> = sections
         .iter()

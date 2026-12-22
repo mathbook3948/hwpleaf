@@ -176,13 +176,7 @@ impl Converter<'_> {
             }
         }
         if !kept.is_empty() {
-            self.block(
-                out,
-                Block::Paragraph(model::Paragraph {
-                    role: Role::Body,
-                    inlines: kept,
-                }),
-            );
+            self.block(out, body(kept));
         }
     }
 
@@ -267,10 +261,7 @@ impl Converter<'_> {
     }
 
     fn block_at_start(&mut self, blocks: &mut Vec<Block>, inline: Inline) {
-        let block = Block::Paragraph(model::Paragraph {
-            role: Role::Body,
-            inlines: vec![inline],
-        });
+        let block = body(vec![inline]);
         if self.budget.node::<Block>(block.heap()) {
             blocks.insert(0, block);
         }
@@ -381,8 +372,6 @@ impl Converter<'_> {
         lone_equation_is_display(&mut inlines);
         if entry {
             toc::drop_page_number(&mut inlines);
-        }
-        if entry {
             Covering::of(&inlines).strip_all(&mut inlines);
         }
         out.append(&mut around.before);
@@ -770,11 +759,6 @@ impl Converter<'_> {
 
     fn control(&mut self, control: &Control, around: &mut Around) -> Vec<Inline> {
         match control {
-            Control::Table(table) => {
-                self.table(table, false, &mut around.after);
-                Vec::new()
-            }
-            Control::Shape(shape) => self.shape(shape, false, around),
             Control::Equation {
                 script, caption, ..
             } => {
@@ -893,7 +877,11 @@ impl Converter<'_> {
                 .map(Inline::CommentRef)
                 .into_iter()
                 .collect(),
-            Control::Bookmark(_) | Control::FieldBegin(_) | Control::FieldEnd => Vec::new(),
+            Control::Bookmark(_)
+            | Control::FieldBegin(_)
+            | Control::FieldEnd
+            | Control::Table(_)
+            | Control::Shape(_) => Vec::new(),
         }
     }
 }
@@ -906,6 +894,13 @@ fn lone_equation_is_display(inlines: &mut [Inline]) {
     if let (Some(Inline::Math { display, .. }), None) = (visible.next(), visible.next()) {
         *display = true;
     }
+}
+
+fn body(inlines: Vec<Inline>) -> Block {
+    Block::Paragraph(model::Paragraph {
+        role: Role::Body,
+        inlines,
+    })
 }
 
 fn readable(text: &str) -> String {

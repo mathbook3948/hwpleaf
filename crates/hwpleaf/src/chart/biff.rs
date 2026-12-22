@@ -161,6 +161,7 @@ struct Area {
     last_column: u16,
 }
 
+#[derive(Default)]
 struct Globals {
     sheets: Vec<(usize, u8)>,
     active: usize,
@@ -174,16 +175,7 @@ struct Globals {
 
 impl Globals {
     fn read(workbook: &[u8], budget: &mut Budget) -> Option<Self> {
-        let mut globals = Self {
-            sheets: Vec::new(),
-            active: 0,
-            from_1904: false,
-            strings: Vec::new(),
-            books: Vec::new(),
-            externs: Vec::new(),
-            cell_formats: Vec::new(),
-            codes: HashMap::new(),
-        };
+        let mut globals = Self::default();
         let mut records = Records::new(workbook, 0);
         let (kind, _) = records.next()?;
         if kind != BOF {

@@ -27,7 +27,7 @@ fn distribution_file_of(section: Vec<u8>) -> Vec<u8> {
 }
 
 fn one_table(rows: u16, cols: u16, cells: &[Cell]) -> Vec<u8> {
-    let para = Para::new().control(11, b"tbl ", table(1, rows, cols, cells, &[]));
+    let para = Para::new().table(table(1, rows, cols, cells, &[]));
     paragraphs(0, &[para])
 }
 
@@ -186,7 +186,7 @@ fn nested_tables_cost_work_in_proportion_and_stop_at_the_limit() {
         let mut inner = Para::new().text("core");
         for _ in 0..depth {
             let cells = vec![cell_at(0, 0, 1, 1).paras(vec![inner])];
-            inner = Para::new().control(11, b"tbl ", table(1, 1, 1, &cells, &[]));
+            inner = Para::new().table(table(1, 1, 1, &cells, &[]));
         }
         paragraphs(0, &[inner])
     }
@@ -233,9 +233,7 @@ fn many_text_runs_after_many_open_fields_cost_work_in_proportion() {
     assert_linear(|n| {
         let mut para = Para::new();
         for _ in 0..n {
-            para = para
-                .control(3, b"%hlk", crate::fixture::field(1, b"%hlk", "a"))
-                .text("t");
+            para = para.field(b"%hlk", "a").text("t");
         }
         paragraphs(0, &[para])
     });
@@ -313,11 +311,14 @@ fn a_tall_table_on_a_tiny_page_passes_no_more_pages_than_its_lines() {
             0,
             &[
                 Para::new().control(2, b"secd", crate::fixture::section_with_paper(1, 1, 0, 0)),
-                Para::new().lines(&[(0, 0)]).control(
-                    11,
-                    b"tbl ",
-                    crate::fixture::split_table(1, u16::try_from(n).unwrap(), &cells, 1),
-                ),
+                Para::new()
+                    .lines(&[(0, 0)])
+                    .table(crate::fixture::split_table(
+                        1,
+                        u16::try_from(n).unwrap(),
+                        &cells,
+                        1,
+                    )),
             ],
         )
     };

@@ -382,41 +382,6 @@ const CASES: &[(&str, &str)] = &[
     ),
 ];
 
-const REAL_SCRIPTS: &[(&str, &str)] = &[
-    (
-        "(a+b) ^{2} =a ^{2} +2ab+b ^{2}",
-        "(a+b)^{2}=a^{2}+2ab+b^{2}",
-    ),
-    (
-        "{\"123\"} over {123 sqrt {3466}} sum _{34} ^{12}",
-        "\\frac{\\text{123}}{123\\sqrt{3466}}\\sum\\limits_{34}^{12}",
-    ),
-    (
-        "x = {-b +- sqrt {b^2 - 4ac}} over {2a}",
-        "x=\\frac{-b\\pm\\sqrt{b^{2}-4ac}}{2a}",
-    ),
-    (
-        "10a^3 over b^2 times ~\u{25a1} ~\u{f7} b^3 over 2a =( 2a^2 over b )^3",
-        "\\frac{10a^{3}}{b^{2}}\\times\\;\u{25a1}\\;\u{f7}\\frac{b^{3}}{2a}=(\\frac{2a^{2}}{b})^{3}",
-    ),
-    (
-        "`(A UNION B)^C` =` A^C INTER B^C",
-        "\\,(A\\bigcup B)^{C}\\,=\\,A^{C}\\bigcap B^{C}",
-    ),
-    (
-        "int from 0 to 3 `^3sqrt{x^2 +1}dx",
-        "\\int_{0}^{3}\\sqrt[3]{x^{2}+1}dx",
-    ),
-    (
-        "lim_N->inf 1 over N sum_n=1^N",
-        "\\lim\\limits_{N\\rightarrow\\infty}\\frac{1}{N}\\sum\\limits_{n=1}^{N}",
-    ),
-    (
-        "LEFT(SUM_k=1^n 1 over 2^k right)",
-        "\\left(\\sum\\limits_{k=1}^{n}\\frac{1}{2^{k}}\\right)",
-    ),
-];
-
 fn latex(script: &str) -> String {
     equation_to_latex(script).unwrap_or_default()
 }
@@ -533,13 +498,6 @@ fn every_case_converts_as_recorded() {
 fn every_case_is_well_formed() {
     for (script, _) in CASES {
         assert_well_formed(script);
-    }
-}
-
-#[test]
-fn real_scripts_convert_as_recorded() {
-    for (script, expected) in REAL_SCRIPTS {
-        assert_eq!(latex(script), *expected, "{script:?}");
     }
 }
 

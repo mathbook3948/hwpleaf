@@ -8,14 +8,11 @@ mod stream;
 
 use crate::budget::Budget;
 use crate::cfb::Compound;
-use crate::chart;
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::limits::Limits;
-use crate::source::BinItem;
 use crate::source::Document;
 use crate::source::Memo;
-use crate::source::ole_references;
 
 use self::stream::Streams;
 
@@ -29,8 +26,8 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
     })?;
     let mut streams = Streams::new(compound, limits);
     let header = header::read(&mut streams)?;
-    streams.set_compressed(header.compressed);
-    streams.set_distribution(header.distribution);
+    streams.compressed = header.compressed;
+    streams.distribution = header.distribution;
     let info = streams
         .read(&["DocInfo"])?
         .ok_or_else(|| Error::new(ErrorKind::Damaged, "the document has no DocInfo stream"))?;
@@ -63,38 +60,11 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, budget: &mut Budget) -> Result
         };
         return Err(Error::new(ErrorKind::Damaged, message));
     }
-    read_charts(&mut streams, &mut document, limits, budget)?;
-    Ok(document)
-}
-
-fn read_charts(
-    streams: &mut Streams<'_>,
-    document: &mut Document,
-    limits: &Limits,
-    budget: &mut Budget,
-) -> Result<(), Error> {
-    let max_bytes = usize::try_from(limits.max_stream_bytes).unwrap_or(usize::MAX);
-    let used = ole_references(&document.sections, document.bin_items.len());
-    for (item, used) in document.bin_items.iter_mut().zip(used) {
-        let BinItem::Storage { path, chart } = item else {
-            continue;
-        };
-        if !used {
-            continue;
-        }
+    document.read_storage_charts(limits, budget, |path| {
         let parts: Vec<&str> = path.split('/').collect();
-        let Some(data) = streams.read_storage(&parts).ok().flatten() else {
-            continue;
-        };
-        let read = chart::from_storage(&data, max_bytes, limits.max_depth, budget);
-        drop(data);
-        budget.check()?;
-        if let Some(read) = read {
-            *chart = Some(document.charts.len());
-            document.charts.push(read);
-        }
-    }
-    Ok(())
+        streams.read_storage(&parts).ok().flatten()
+    })?;
+    Ok(document)
 }
 
 #[cfg(test)]

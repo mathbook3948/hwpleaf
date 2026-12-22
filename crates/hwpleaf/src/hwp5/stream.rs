@@ -14,8 +14,10 @@ const STORAGE_PREFIX: usize = 4;
 /// The streams of a compound file, each read within the [`Limits`].
 pub(crate) struct Streams<'b> {
     compound: Compound<'b>,
-    compressed: bool,
-    distribution: bool,
+    /// Whether the streams are compressed.
+    pub(crate) compressed: bool,
+    /// Whether the body is in encrypted `ViewText` streams.
+    pub(crate) distribution: bool,
     limits: &'b Limits,
     total: u64,
 }
@@ -31,30 +33,22 @@ impl<'b> Streams<'b> {
         }
     }
 
-    pub(crate) fn set_compressed(&mut self, compressed: bool) {
-        self.compressed = compressed;
-    }
-
-    pub(crate) fn set_distribution(&mut self, distribution: bool) {
-        self.distribution = distribution;
-    }
-
     /// The bytes of a stream that the file stores as they are, or `None` when it has none.
     pub(crate) fn read_plain(&mut self, path: &[&str]) -> Result<Option<Vec<u8>>, Error> {
-        self.fetch(path, false)
+        self.fetch(path, false, false)
     }
 
     /// The content of a stream, decompressed when the document is compressed, or `None` when it
     /// has none.
     pub(crate) fn read(&mut self, path: &[&str]) -> Result<Option<Vec<u8>>, Error> {
-        self.fetch(path, self.compressed)
+        self.fetch(path, self.compressed, false)
     }
 
     /// The content of an OLE storage item, which the document compresses or not by the item's
     /// own setting, so the data shows which: a compound file, after a four-byte length or not,
     /// is stored as it is, and anything else is compressed.
     pub(crate) fn read_storage(&mut self, path: &[&str]) -> Result<Option<Vec<u8>>, Error> {
-        let Some(raw) = self.fetch(path, false)? else {
+        let Some(raw) = self.fetch(path, false, false)? else {
             return Ok(None);
         };
         let stored = is_compound(&raw) || raw.get(STORAGE_PREFIX..).is_some_and(is_compound);
@@ -62,29 +56,22 @@ impl<'b> Streams<'b> {
             return Ok(Some(raw));
         }
         let data = self.inflate(&raw)?;
-        self.total = self.total.saturating_add(data.len() as u64);
-        if self.total > self.limits.max_total_bytes {
-            return Err(too_big());
-        }
-        Ok(Some(data))
+        self.counted(data)
     }
 
     /// The content of one section of the body, whether the document keeps it in `BodyText` or,
     /// as a distribution document does, encrypted in `ViewText`, or `None` when it has none.
     pub(crate) fn read_section(&mut self, index: usize) -> Result<Option<Vec<u8>>, Error> {
         let name = format!("Section{index}");
-        if self.distribution {
-            self.fetch_with(&["ViewText", &name], self.compressed, true)
+        let storage = if self.distribution {
+            "ViewText"
         } else {
-            self.fetch_with(&["BodyText", &name], self.compressed, false)
-        }
+            "BodyText"
+        };
+        self.fetch(&[storage, &name], self.compressed, self.distribution)
     }
 
-    fn fetch(&mut self, path: &[&str], compressed: bool) -> Result<Option<Vec<u8>>, Error> {
-        self.fetch_with(path, compressed, false)
-    }
-
-    fn fetch_with(
+    fn fetch(
         &mut self,
         path: &[&str],
         compressed: bool,
@@ -98,11 +85,10 @@ impl<'b> Streams<'b> {
         if size > self.limits.max_stream_bytes {
             return Err(too_big());
         }
-        let raw = self
+        let mut raw = self
             .compound
             .read(index, max)
             .ok_or_else(|| Error::new(ErrorKind::Damaged, "a stream of the document is damaged"))?;
-        let mut raw = raw;
         if encrypted && distribution::decrypt(&mut raw).is_none() {
             return Err(Error::new(
                 ErrorKind::Damaged,
@@ -110,6 +96,10 @@ impl<'b> Streams<'b> {
             ));
         }
         let data = if compressed { self.inflate(&raw)? } else { raw };
+        self.counted(data)
+    }
+
+    fn counted(&mut self, data: Vec<u8>) -> Result<Option<Vec<u8>>, Error> {
         self.total = self.total.saturating_add(data.len() as u64);
         if self.total > self.limits.max_total_bytes {
             return Err(too_big());
