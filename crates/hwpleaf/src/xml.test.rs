@@ -3,7 +3,7 @@ use crate::limits::Limits;
 
 const HP: &str = "http://www.hancom.co.kr/hwpml/2011/paragraph";
 
-fn parse(text: &str) -> Tree {
+fn parse(text: &str) -> Tree<'_> {
     Tree::parse(text.as_bytes(), 64, &mut Budget::unlimited(), &["t"]).unwrap()
 }
 
@@ -13,9 +13,10 @@ fn names(element: Element<'_>) -> Vec<String> {
 
 #[test]
 fn elements_attributes_and_text_are_read_in_order() {
-    let tree = parse(&format!(
+    let text = format!(
         "<hp:p xmlns:hp=\"{HP}\" a=\"1\" x:b=\"2\" xmlns:x=\"urn:x\"><hp:t>one</hp:t><hp:t>two</hp:t></hp:p>"
-    ));
+    );
+    let tree = parse(&text);
     let root = tree.root().unwrap();
     assert!(root.is(Ns::Paragraph, "p"));
     assert_eq!(root.attribute("a"), Some("1"));
@@ -32,7 +33,8 @@ fn a_namespace_is_matched_by_uri_whatever_the_prefix_and_year() {
         "http://www.hancom.co.kr/hwpml/2016/paragraph",
         "http://www.hancom.co.kr/hwpml/2010/paragraph",
     ] {
-        let tree = parse(&format!("<zz:p xmlns:zz=\"{uri}\"/>"));
+        let text = format!("<zz:p xmlns:zz=\"{uri}\"/>");
+        let tree = parse(&text);
         assert_eq!(tree.root().unwrap().ns(), Ns::Paragraph, "{uri}");
     }
     let tree = parse("<p xmlns=\"http://www.hancom.co.kr/hwpml/2011/section\"/>");
@@ -45,7 +47,8 @@ fn a_namespace_is_matched_by_uri_whatever_the_prefix_and_year() {
 
 #[test]
 fn a_prefix_declared_in_an_element_ends_with_it() {
-    let tree = parse(&format!("<r><a:x xmlns:a=\"{HP}\"/><a:y/></r>"));
+    let text = format!("<r><a:x xmlns:a=\"{HP}\"/><a:y/></r>");
+    let tree = parse(&text);
     let kinds: Vec<Ns> = tree.root().unwrap().elements().map(Element::ns).collect();
     assert_eq!(kinds, [Ns::Paragraph, Ns::Other]);
 }
@@ -158,4 +161,72 @@ fn every_node_is_charged_to_the_memory_budget() {
     let error = Tree::parse(text.as_bytes(), 64, &mut small(4096), &[]).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::LimitExceeded);
     Tree::parse(text.as_bytes(), 64, &mut small(1 << 20), &[]).unwrap();
+}
+
+#[test]
+fn an_attribute_is_read_however_it_is_spelled() {
+    let tree = parse(
+        "<r a = \"1\"\n\tb='two \"2\"' c=\"x&amp;y&#65;\" d=\"p\tq\nr\" e=\"k\u{1}l\u{FFFE}m\" f=\"\" g=\"가>나\"/>",
+    );
+    let root = tree.root().unwrap();
+    assert_eq!(root.attribute("a"), Some("1"));
+    assert_eq!(root.attribute("b"), Some("two \"2\""));
+    assert_eq!(root.attribute("c"), Some("x&yA"));
+    assert_eq!(root.attribute("d"), Some("p q r"));
+    assert_eq!(root.attribute("e"), Some("klm"));
+    assert_eq!(root.attribute("f"), Some(""));
+    assert_eq!(root.attribute("g"), Some("가>나"));
+}
+
+#[test]
+fn an_attribute_with_an_unknown_entity_keeps_its_spelling() {
+    let tree = parse("<r a=\"x&nope;y\"/>");
+    assert_eq!(tree.root().unwrap().attribute("a"), Some("x&nope;y"));
+}
+
+#[test]
+fn a_malformed_attribute_ends_the_part_where_it_stands() {
+    for (broken, reason) in [
+        ("<r><a x=\"1\" y/></r>", "directly followed by `=`"),
+        ("<r><a x=\"1\" y z=\"2\"/></r>", "directly followed by `=`"),
+        ("<r><a x=\"1\" y=2/></r>", "must be enclosed"),
+        ("<r><a x=\"1\" y=/></r>", "followed by an attribute value"),
+        ("<r><a x=\"1\" y= /></r>", "followed by an attribute value"),
+    ] {
+        let tree = parse(broken);
+        assert_eq!(tree.root().unwrap().children().count(), 0, "{broken}");
+        let alone = broken.strip_prefix("<r>").unwrap();
+        let error = Tree::parse(alone.as_bytes(), 64, &mut Budget::unlimited(), &[]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Damaged, "{broken}");
+        assert!(error.to_string().contains(reason), "{broken}: {error}");
+    }
+}
+
+#[test]
+fn text_around_references_and_comments_is_one_run() {
+    let tree = parse("<r><t>a&amp;b<!-- c -->d<![CDATA[<e>]]>&#x46;</t><t>g</t></r>");
+    let root = tree.root().unwrap();
+    let first = root.child(Ns::None, "t").unwrap();
+    assert_eq!(first.children().count(), 1);
+    assert_eq!(first.text(), "a&bd<e>F");
+    assert_eq!(root.elements().nth(1).unwrap().text(), "g");
+}
+
+fn smallest_memory_limit(text: &str) -> u64 {
+    let parses = |bytes: u64| {
+        let limits = Limits {
+            max_memory_bytes: bytes,
+            ..Limits::default()
+        };
+        Tree::parse(text.as_bytes(), 64, &mut Budget::new(&limits), &["t"]).is_ok()
+    };
+    (0..4096).find(|bytes| parses(*bytes)).unwrap()
+}
+
+#[test]
+fn a_changed_value_is_charged_like_an_unchanged_one() {
+    assert_eq!(
+        smallest_memory_limit("<r a=\"x y\"><t>k l</t></r>"),
+        smallest_memory_limit("<r a=\"x&#32;y\"><t>k&#32;l</t></r>")
+    );
 }

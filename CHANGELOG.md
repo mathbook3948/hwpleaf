@@ -4,6 +4,8 @@ All notable changes to `hwpleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+- Read HWPX documents about 1.3 times as fast, such as 125 ms instead of 165 ms for a report whose section is 12 MB of XML, by keeping the names and values of the XML where the part has them instead of copying each one.
+
 ## 0.2.1
 
 - Count the pages a table row taller than a page runs over, such as a regulation's comparison table whose one row of amended articles fills three pages, instead of counting the row as one page.
