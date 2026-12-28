@@ -17,7 +17,7 @@ workspace = true
 
 [dependencies]
 miniz_oxide = "0.9.1"
-quick-xml = "0.42.0"
+quick-xml = "0.43.0"
 
 [package.metadata.docs.rs]
 targets = ["x86_64-unknown-linux-gnu"]
